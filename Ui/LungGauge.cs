@@ -1,0 +1,134 @@
+using System;
+using Godot;
+
+namespace OstatniaLawka;
+
+/// Płuca napełniane dymem i pierścień wstrzymywanego oddechu z czerwoną strefą przed atakiem kaszlu. Pod spodem podpowiedź.
+public partial class LungGauge : Control
+{
+    public const float W = 460f, H = 204f;
+    public const float BreathLimit = 4.5f, BreathDanger = 3.3f;
+    const float R = 64f;
+    static readonly Vector2 C = new(W * 0.5f, 76f);
+
+    // lewy płat, wypukły, względem środka pierścienia; prawy to lustro
+    static readonly Vector2[] Lobe =
+    {
+        new(-8f, -22f), new(-15f, -27f), new(-23f, -21f), new(-30f, -5f), new(-34f, 13f), new(-33f, 29f), new(-26f, 35f), new(-15f, 31f), new(-7f, 23f), new(-6f, 2f),
+    };
+
+    readonly Vector2[] _left = new Vector2[Lobe.Length], _right = new Vector2[Lobe.Length];
+    string _hint = "";
+    bool _urgent;
+    int _key;
+
+    public LungGauge()
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+        for (int i = 0; i < Lobe.Length; i++)
+        {
+            _left[i] = C + Lobe[i];
+            _right[i] = C + new Vector2(-Lobe[i].X, Lobe[i].Y);
+        }
+    }
+
+    public void Reset()
+    {
+        Modulate = Colors.White;
+        QueueRedraw();
+    }
+
+    public void Tick(float dt)
+    {
+        var s = G.S;
+        _hint = Hint(s, out _urgent);
+        bool idle = s.Lung < 0.01f && !s.Inhaling && !s.Coughing && _hint.Length == 0;
+        float a = MeshKit.Damp(Modulate.A, idle ? 0.6f : 1f, 8f, dt);
+        if (Mathf.Abs(a - Modulate.A) > 0.002f) Modulate = new Color(1f, 1f, 1f, a);
+
+        int pulse = _urgent ? (int)(Time.GetTicksMsec() / 110) % 2 : 0;
+        int key = HashCode.Combine((int)(s.Lung * 90f), (int)(s.BreathHeld * 30f), _hint, _urgent, pulse, s.Coughing);
+        if (key == _key) return;
+        _key = key;
+        QueueRedraw();
+    }
+
+    /// Jedna najważniejsza rzecz do zrobienia teraz.
+    static string Hint(GameState s, out bool urgent)
+    {
+        urgent = false;
+        if (s.Coughing) { urgent = true; return "Kaszel!"; }
+        if (s.Inhaling)
+        {
+            urgent = s.Lung > 0.97f;
+            return urgent ? "Puść LPM, płuca pełne!" : "Puść LPM, kiedy wystarczy";
+        }
+        if (s.Exhaling) return "";
+        if (s.Lung > 0.02f)
+        {
+            urgent = s.BreathHeld > BreathDanger;
+            return urgent ? "PPM: wypuść, zaraz kaszel!" : "PPM: wypuść";
+        }
+        if (s.GoalReached) return s.Smoke >= 0.25f ? "F: machaj zeszytem, Q: okno" : "";
+        if (s.Puffs == 0 && s.Goal < 0.01f && s.Gaze < 0.05f) return "Przytrzymaj LPM: wdech";
+        if (s.Smoke > 0.4f && !s.Fanning) return "F: machaj zeszytem";
+        return "";
+    }
+
+    public override void _Draw()
+    {
+        var s = G.S;
+        for (int i = 3; i >= 1; i--) DrawCircle(C + new Vector2(1.5f * i, 2.4f * i), R + 9f, new Color(0f, 0f, 0f, 0.08f));
+        DrawCircle(C, R + 9f, UiKit.Paper);
+
+        // pierścień oddechu, od góry zgodnie z zegarem
+        const float top = -Mathf.Pi * 0.5f;
+        float danger = top + Mathf.Tau * BreathDanger / BreathLimit;
+        DrawArc(C, R, 0f, Mathf.Tau, 64, UiKit.InkFaint, 9f, true);
+        DrawArc(C, R, danger, top + Mathf.Tau, 24, UiKit.RedSoft, 9f, true);
+        for (int i = 0; i < 7; i++)
+        {
+            float a = Mathf.Lerp(danger, top + Mathf.Tau, i / 6f);
+            var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            DrawLine(C + d * (R - 5f), C + d.Rotated(0.05f) * (R + 6f), UiKit.RedPen, 2f, true);
+        }
+        float held = Mathf.Clamp(s.BreathHeld / BreathLimit, 0f, 1f);
+        if (held > 0.005f)
+        {
+            float end = top + Mathf.Tau * held;
+            DrawArc(C, R, top, end, 64, s.BreathHeld > BreathDanger ? UiKit.RedPen : UiKit.Ink, 9f, true);
+            DrawCircle(C + new Vector2(Mathf.Cos(end), Mathf.Sin(end)) * R, 7f, s.BreathHeld > BreathDanger ? UiKit.RedPen : UiKit.Ink);
+        }
+
+        DrawLobe(_left, s.Lung);
+        DrawLobe(_right, s.Lung);
+        var ink = s.Coughing ? UiKit.RedPen : UiKit.Ink;
+        DrawLine(C + new Vector2(0f, -42f), C + new Vector2(0f, -20f), ink, 6f, true);
+        DrawLine(C + new Vector2(0f, -21f), C + new Vector2(-9f, -9f), ink, 4f, true);
+        DrawLine(C + new Vector2(0f, -21f), C + new Vector2(9f, -9f), ink, 4f, true);
+
+        if (_hint.Length > 0) DrawHint();
+    }
+
+    void DrawLobe(Vector2[] lobe, float lung)
+    {
+        DrawColoredPolygon(lobe, new Color("f3cfc6"));
+        if (lung > 0.02f)
+        {
+            float y = Mathf.Lerp(C.Y + 35f, C.Y - 28f, Mathf.Clamp(lung, 0f, 1f));
+            var smoke = UiKit.ClipBelow(lobe, y);
+            if (smoke.Length >= 3) DrawColoredPolygon(smoke, lung > 0.97f ? new Color("6f7c95") : UiKit.SmokeInk);
+        }
+        UiKit.Outline(this, lobe, G.S.Coughing ? UiKit.RedPen : UiKit.Ink, 2.4f);
+    }
+
+    void DrawHint()
+    {
+        int size = UiKit.FitSize(UiKit.Hand, _hint, W - 50f, 24);
+        float w = UiKit.TextWidth(UiKit.Hand, _hint, size) + 40f;
+        bool flash = _urgent && Time.GetTicksMsec() / 110 % 2 == 0;
+        var r = new Rect2((W - w) * 0.5f, 156f, w, 42f);
+        UiKit.Sheet(this, r, _urgent ? UiKit.NotePink : UiKit.Note, 0f);
+        UiKit.Write(this, UiKit.Hand, _hint, r.Position.X + 20f, r.Position.Y + 29f, size, _urgent && !flash ? UiKit.RedPen : UiKit.Ink);
+    }
+}

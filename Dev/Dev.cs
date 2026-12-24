@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Godot;
+
+namespace OstatniaLawka;
+
+/// Tryb testowy, tylko z linii poleceń:
+///   godot --path . -- --shots=KATALOG            zrzuty kluczowych scen
+///   godot --headless --path . -- --bot=200       bot rozgrywa po 200 lekcji na poziom i drukuje statystyki
+public sealed class Dev
+{
+    readonly Game _g;
+    readonly string? _shots;
+    readonly int _bot;
+    public int Seed = 7;
+    string? _only; // --only=14,15 robi tylko zrzuty o tych początkach nazw
+
+    Dev(Game g, string? shots, int bot) { _g = g; _shots = shots; _bot = bot; }
+
+    public static Dev? FromArgs(Game g)
+    {
+        string? shots = null, only = null; int bot = 0;
+        foreach (var a in OS.GetCmdlineUserArgs())
+        {
+            if (a.StartsWith("--shots=")) shots = a[8..];
+            if (a.StartsWith("--only=")) only = a[7..];
+            if (a.StartsWith("--bot=")) bot = int.Parse(a[6..], CultureInfo.InvariantCulture);
+        }
+        return shots == null && bot == 0 ? null : new Dev(g, shots, bot) { _only = only };
+    }
+
+    public void Start()
+    {
+        _g.GetViewport().GuiDisableInput = true; // klawisze człowieka nie mieszają w teście
+        if (_shots != null) BuildShots();
+    }
+
+    public void Frame(float dt)
+    {
+        if (_shots != null) ShotFrame();
+        else BotFrame();
+    }
+
+    // ---------- zrzuty ----------
+    readonly List<(string name, Action setup, float simulate)> _list = new();
+    int _i = -1, _wait;
+
+    void Sim(float seconds) { for (float t = 0; t < seconds; t += 1f / 60f) _g.Step(1f / 60f); }
+    static void Keys(bool inhale = false, bool exhale = false, bool duck = false, bool fan = false)
+    { G.In.Inhale = inhale; G.In.Exhale = exhale; G.In.Duck = duck; G.In.Fan = fan; G.In.Look = Vector2.Zero; G.In.WindowPressed = false; }
+
+    void Play(int level) { Keys(); _g.StartLevel(level); Sim(3f); _g.SetPhase(GamePhase.Playing); Sim(0.5f); }
+
+    void BuildShots()
+    {
+        SaveData.Unlocked = 5;
+        _list.Add(("01_menu", () => { Keys(); _g.ToMenu(); }, 2.5f));
+        _list.Add(("02_intro", () => { Keys(); _g.StartLevel(0); }, 1.6f));
+        _list.Add(("03_pisze", () => Play(0), 2.5f));
+        _list.Add(("04_wdech", () => { Play(0); Keys(inhale: true); }, 1.6f));
+        _list.Add(("05_chmura", () => { Play(0); Keys(inhale: true); Sim(2.2f); Keys(exhale: true); }, 0.9f));
+        _list.Add(("06_skan_dym", () => { Play(1); Keys(inhale: true); Sim(2.2f); Keys(exhale: true); Sim(0.8f); Keys(); _g.Teacher.DebugForce(TeacherState.Scanning); }, 0.9f));
+        _list.Add(("07_schylony", () => { Play(2); Keys(duck: true); }, 1.0f));
+        _list.Add(("08_macha", () => { Play(2); Keys(inhale: true); Sim(2.2f); Keys(exhale: true); Sim(0.9f); Keys(fan: true); }, 0.7f));
+        _list.Add(("09_spacer", () => { Play(3); _g.Teacher.DebugForce(TeacherState.Walking); }, 2.4f));
+        _list.Add(("10_kapus", () => { Play(3); G.In.Look = new Vector2(300, 0); _g.Step(1f / 60f); Keys(); _g.Students.DebugSnitch(); }, 1.2f));
+        _list.Add(("11_okno", () => { Play(1); G.In.WindowPressed = true; _g.Step(1f / 60f); Keys(); G.In.Look = new Vector2(-560, 0); _g.Step(1f / 60f); Keys(); }, 1.2f));
+        _list.Add(("12_zlapany", () => { Play(4); G.S.Suspicion = 0.999f; Keys(inhale: true); Sim(0.5f); _g.Teacher.DebugForce(TeacherState.Scanning); }, 1.15f));
+        _list.Add(("13_uwaga", () => { }, 2.5f));
+        _list.Add(("14_wygrana", () => { Play(0); G.S.Goal = 1f; G.S.GoalReached = true; G.S.Score = 640; }, 4f));
+        _list.Add(("15_dzwonek", () => { Play(2); G.S.TimeLeft = 0.1f; }, 4f));
+        _list.Add(("16_pauza", () => { Play(1); _g.SetPhase(GamePhase.Paused); }, 0f));
+        for (int l = 1; l < 5; l++)
+        {
+            int lv = l;
+            _list.Add(($"2{lv}_poziom", () => { Play(lv); _g.Teacher.DebugForce(TeacherState.Scanning); Sim(0.5f); Bus.RaiseTeacherSaid(G.Level.ScanLines[1]); }, 0.4f));
+        }
+        if (_only != null) _list.RemoveAll(x => !Array.Exists(_only.Split(','), o => x.name.StartsWith(o)));
+        DirAccess.MakeDirRecursiveAbsolute(_shots!);
+    }
+
+    void ShotFrame()
+    {
+        // Po symulacji czekamy kilka klatek, żeby dogoniły się TAA, mgła i tweeny UI.
+        if (_wait > 0)
+        {
+            _wait--;
+            if (_wait > 0) return;
+            var img = _g.GetViewport().GetTexture().GetImage();
+            img.SaveJpg($"{_shots}/{_list[_i].name}.jpg", 0.88f);
+            GD.Print($"zrzut {_list[_i].name} faza={G.S.Phase} podejrzenie={G.S.Suspicion:0.00} dym={G.S.Smoke:0.00} gaze={G.S.Gaze:0.00} nauczyciel={G.S.Teacher}");
+        }
+        if (++_i >= _list.Count) { _g.GetTree().Quit(); return; }
+        _list[_i].setup();
+        Sim(_list[_i].simulate);
+        _wait = _list[_i].name.StartsWith("1") && _list[_i].simulate >= 2.5f ? 260 : 45;
+    }
+
+    // ---------- boty ----------
+    /// skill 0 = początkujący (wolny refleks), 1 = dobry gracz
+    sealed class Bot
+    {
+        public float Skill;
+        float _react, _hold, _target;
+        bool _danger;
+        public void Think(float dt)
+        {
+            var s = G.S;
+            Keys();
+            bool dangerNow = s.Teacher != TeacherState.Writing || s.SnitchWatching;
+            if (dangerNow != _danger) { _react += dt; if (_react > Mathf.Lerp(0.42f, 0.2f, Skill)) { _danger = dangerNow; _react = 0; } }
+            else _react = 0;
+
+            if (s.Lung <= 0.01f && !s.Inhaling) { _target = Mathf.Lerp(G.Rand(0.4f, 1f), G.Rand(0.75f, 0.97f), Skill); _hold = Skill > 0.5f ? G.Rand(1.6f, 2.8f) : G.Rand(0f, 1.2f); }
+            if (_danger)
+            {
+                if (s.BreathHeld > 3.9f) { G.In.Duck = true; G.In.Exhale = s.Duck > 0.5f; }
+                return;
+            }
+            if (s.Exhaling && s.Lung > 0.01f) { G.In.Exhale = true; return; }
+            if (s.Lung > 0.05f && !s.Inhaling && s.VapeRaise < 0.5f) { G.In.Exhale = s.BreathHeld >= _hold; return; }
+            if (s.Smoke > Mathf.Lerp(0.5f, 0.28f, Skill)) { G.In.Fan = true; if (Skill > 0.5f && s.WindowCooldown <= 0 && s.WindowOpen < 0.01f && s.Smoke > 0.45f) G.In.WindowPressed = true; return; }
+            if (!s.GoalReached && s.Lung < _target) G.In.Inhale = true;
+        }
+    }
+
+    readonly List<string> _log = new();
+    readonly float[] _skills = { 0f, 0.5f, 1f };
+    int _si, _lv, _n, _won, _caught, _time, _puffs, _nodes0;
+    float _left, _susp, _stars;
+
+    /// Kilka lekcji na klatkę, żeby kolejka QueueFree miała kiedy się opróżnić.
+    void BotFrame()
+    {
+        if (_nodes0 == 0 && _n == 5) _nodes0 = Nodes();
+        for (int k = 0; k < 5 && _si < _skills.Length; k++) OneLesson();
+        if (_si < _skills.Length) return;
+        foreach (var s in _log) GD.Print(s);
+        GD.Print($"wezly: na poczatku {_nodes0}, na koncu {Nodes()}");
+        _g.GetTree().Quit();
+    }
+
+    static int Nodes() => (int)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
+
+    void OneLesson()
+    {
+        G.Rng = new Random(1000 * _lv + _n);
+        Keys();
+        _g.StartLevel(_lv);
+        var bot = new Bot { Skill = _skills[_si] };
+        float peak = 0;
+        for (int f = 0; f < 60 * 140 && G.S.Phase is GamePhase.Intro or GamePhase.Playing; f++)
+        {
+            if (G.S.Phase == GamePhase.Playing) bot.Think(1f / 60f);
+            _g.Step(1f / 60f);
+            var s = G.S;
+            peak = Mathf.Max(peak, s.Suspicion);
+            if (float.IsNaN(s.Smoke + s.Suspicion + s.Gaze + s.Lung) || s.Lung < -0.001f || s.Lung > 1.001f || s.Gaze is < 0 or > 1.001f || s.Smoke is < 0 or > 1.001f)
+                throw new Exception($"Zły stan: poziom {_lv} próba {_n} lung={s.Lung} gaze={s.Gaze} dym={s.Smoke}");
+        }
+        _susp += peak; _puffs += G.S.Puffs;
+        if (G.S.Phase == GamePhase.Won) { _won++; _left += G.S.TimeLeft; _stars += Results.Stars; }
+        else if (G.S.Phase == GamePhase.Caught) { _caught++; _why[G.S.CaughtReason] = _why.GetValueOrDefault(G.S.CaughtReason) + 1; }
+        else _time++;
+
+        if (++_n < _bot) return;
+        string why = "";
+        foreach (var (r, c) in _why) why += $" [{c}x {r}]";
+        _log.Add($"skill={_skills[_si]:0.0} poziom={_lv + 1}  wygrane={100f * _won / _bot:0}%  zlapany={100f * _caught / _bot:0}%  czas={100f * _time / _bot:0}%  buchy={(float)_puffs / _bot:0.0}  zapas={(_won > 0 ? _left / _won : 0):0}s  szczyt={_susp / _bot:0.00}  gwiazdki={(_won > 0 ? _stars / _won : 0):0.0}{why}");
+        _n = _won = _caught = _time = _puffs = 0; _left = _susp = _stars = 0; _why.Clear();
+        if (++_lv < Levels.All.Length) return;
+        _lv = 0; _si++;
+    }
+
+    readonly Dictionary<string, int> _why = new();
+}
