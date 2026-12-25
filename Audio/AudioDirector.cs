@@ -187,16 +187,30 @@ public partial class AudioDirector : Node3D, IModule
         return i;
     }
 
+    /// Prawdziwe nagranie z Audio/Nagrania (bez .wav). null = nie ma pliku albo Godot go jeszcze nie zaimportował, wtedy gra synteza.
+    static AudioStreamWav? Recorded(string? file)
+    {
+        if (file == null) return null;
+        string path = $"res://Audio/Nagrania/{file}.wav";
+        return ResourceLoader.Exists(path) ? GD.Load<AudioStreamWav>(path) : null;
+    }
+
     /// Synteza na wątkach (czyste tablice), strumienie i węzły na głównym.
     void Render()
     {
         var jobs = new List<(Func<float[]> make, bool loop, Action<AudioStreamWav> set)>();
-        void One(Func<float[]> make, Action<AudioStreamWav> set) => jobs.Add((make, false, set));
-        void Long(Func<float[]> make, Action<AudioStreamWav> set) => jobs.Add((make, true, set));
-        AudioStreamWav[] Bank(int n, Func<int, float[]> make)
+        void One(Func<float[]> make, Action<AudioStreamWav> set, string? file = null)
+        {
+            if (Recorded(file) is { } w) set(w); else jobs.Add((make, false, set));
+        }
+        void Long(Func<float[]> make, Action<AudioStreamWav> set, string? file = null)
+        {
+            if (Recorded(file) is { } w) set(w); else jobs.Add((make, true, set));
+        }
+        AudioStreamWav[] Bank(int n, Func<int, float[]> make, params string?[] files)
         {
             var a = new AudioStreamWav[n];
-            for (int i = 0; i < n; i++) { int k = i; jobs.Add((() => make(k), false, w => a[k] = w)); }
+            for (int i = 0; i < n; i++) { int k = i; One(() => make(k), w => a[k] = w, k < files.Length ? files[k] : null); }
             return a;
         }
 
@@ -207,11 +221,11 @@ public partial class AudioDirector : Node3D, IModule
         Long(Synth.WindLoop, w => wind = w);
         Long(Synth.Drone, w => drone = w);
         One(Synth.Won, w => _won = w);
-        One(Synth.SchoolBell, w => _bell = w);
+        One(Synth.SchoolBell, w => _bell = w, "dzwonek");
         Long(Synth.RoomTone, w => room = w);
         Long(Synth.MusicBrushes, w => brush = w);
-        Long(Synth.ExhaleLoop, w => exhale = w);
-        Long(Synth.InhaleLoop, w => inhale = w);
+        Long(Synth.ExhaleLoop, w => exhale = w, "wydech");
+        Long(Synth.InhaleLoop, w => inhale = w, "wdech");
         Long(Synth.LampHum, w => hum = w);
         One(Synth.WindowSqueak, w => _squeak = w);
         One(Synth.WindowSlam, w => _slam = w);
@@ -221,7 +235,7 @@ public partial class AudioDirector : Node3D, IModule
         One(Synth.CheckMark, w => _check = w);
         One(Synth.Plink, w => _plink = w);
         _alarm = Bank(2, i => Synth.Alarm(i == 1));
-        _cough = Bank(3, Synth.Cough);
+        _cough = Bank(2, Synth.Cough, "kaszel_1", "kaszel_2");
         _syl = Bank(Synth.Onsets * Synth.Vowels, i => Synth.Syllable(i / Synth.Vowels, i % Synth.Vowels));
         _step = Bank(4, Synth.Step);
         _creak = Bank(3, i => Synth.Creak(0, i));
@@ -291,12 +305,15 @@ public partial class AudioDirector : Node3D, IModule
     void RenderLater()
     {
         var jobs = new List<(Func<float[]> make, bool loop, Action<AudioStreamWav> set)>();
-        void One(Func<float[]> make, Action<AudioStreamWav> set) => jobs.Add((make, false, set));
+        void One(Func<float[]> make, Action<AudioStreamWav> set, string? file = null)
+        {
+            if (Recorded(file) is { } w) set(w); else jobs.Add((make, false, set));
+        }
         void Long(Func<float[]> make, Loop l) => jobs.Add((make, true, w => l.Stream = w));
-        AudioStreamWav[] Bank(int n, Func<int, float[]> make)
+        AudioStreamWav[] Bank(int n, Func<int, float[]> make, params string?[] files)
         {
             var a = new AudioStreamWav[n];
-            for (int i = 0; i < n; i++) { int k = i; jobs.Add((() => make(k), false, w => a[k] = w)); }
+            for (int i = 0; i < n; i++) { int k = i; One(() => make(k), w => a[k] = w, k < files.Length ? files[k] : null); }
             return a;
         }
 
@@ -318,7 +335,7 @@ public partial class AudioDirector : Node3D, IModule
         Long(SynthEvents.KettleBoil, _boil);
         One(SynthEvents.Gong, w => _gong = w);
         One(SynthEvents.DoorSlam, w => _doorSlam = w);
-        One(SynthEvents.PowerDown, w => _powerDown = w);
+        One(SynthEvents.PowerDown, w => _powerDown = w, "prad_awaria");
         One(SynthEvents.PowerUp, w => _powerUp = w);
         One(SynthEvents.Wings, w => _wings = w);
         One(SynthEvents.PaperTear, w => _tear = w);
@@ -336,13 +353,13 @@ public partial class AudioDirector : Node3D, IModule
         One(SynthEvents.HeadThud, w => _thud = w);
         One(SynthEvents.Busted, w => _busted = w);
         One(SynthEvents.Tin, w => _tin = w);
-        One(SynthEvents.Hic, w => _hic = w);
+        One(SynthEvents.Hic, w => _hic = w, "czkawka");
         _ow = Bank(2, SynthEvents.Ow);
-        _door = Bank(2, SynthEvents.DoorCreak);
+        _door = Bank(2, SynthEvents.DoorCreak, null, "drzwi_zamkniecie");
         _sneak = Bank(2, SynthEvents.Sneak);
         _shoe = Bank(2, SynthEvents.Squeak);
-        _flutter = Bank(2, SynthEvents.PaperFlutter);
-        _coo = Bank(2, SynthEvents.Coo);
+        _flutter = Bank(2, SynthEvents.PaperFlutter, "kartki_1", "kartki_2");
+        _coo = Bank(2, SynthEvents.Coo, "golab_1", "golab_2");
         _deal = Bank(2, SynthEvents.PaperDeal);
         _tock2 = Bank(2, SynthEvents.Tock);
         _plask = Bank(3, SynthEvents.PelletWall);

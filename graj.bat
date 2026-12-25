@@ -15,6 +15,16 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist ".godot\imported" "%GODOT%" --headless --path . --import > import.log 2>&1
+rem Import tylko za pierwszym razem i po zmianie nagran (nazwa, rozmiar, data).
+set "LISTA=%TEMP%\ostatnialawka_nagrania.txt"
+(for %%F in (Audio\Nagrania\*.wav) do @echo %%~nxF %%~zF %%~tF) > "%LISTA%"
+set "IMPORT="
+if not exist ".godot\imported" set "IMPORT=1"
+fc "%LISTA%" ".godot\nagrania.txt" >nul 2>nul || set "IMPORT=1"
+if defined IMPORT (
+  echo Wczytuje nagrania...
+  "%GODOT%" --headless --path . --import > import.log 2>&1
+  if exist ".godot\imported" copy /y "%LISTA%" ".godot\nagrania.txt" >nul
+)
 echo Gra dziala. Log: gra.log
 "%GODOT%" --path . > gra.log 2>&1
