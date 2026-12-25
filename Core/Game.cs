@@ -25,26 +25,6 @@ public partial class Game : Node3D
     int _pending = -1; // lekcja, na którą idziemy po wyjściu ze sklepiku; -1 = menu
     float _phaseTime;
     Dev? _dev;
-    OnlineRoom? _online;
-
-    public void OpenOnline()
-    {
-        if (_online != null || G.S.Phase != GamePhase.Menu) return;
-        Hud.Visible = false;
-        _online = new OnlineRoom(this);
-        AddChild(_online);
-        _online.Open();
-    }
-
-    public void CloseOnline()
-    {
-        if (_online == null) return;
-        _online.QueueFree();
-        _online = null;
-        Hud.Visible = Player.Visible = Students.Visible = Teacher.Visible = true;
-        Player.Cam.Current = true;
-        ToMenu();
-    }
 
     /// Na pierwszej lekcji dłużej, bo gracz czyta sterowanie. Spacja lub Enter pomija.
     static float IntroTime => G.Level.Index == 0 ? 7f : 4.5f;
@@ -200,7 +180,6 @@ public partial class Game : Node3D
 
     public override void _Input(InputEvent e)
     {
-        if (_online != null) { _online.Handle(e); return; }
         if (_dev != null) return;
         if (e is InputEventMouseMotion mm && Input.MouseMode == Input.MouseModeEnum.Captured) _look += mm.Relative;
         var phase = G.S.Phase;
@@ -245,7 +224,6 @@ public partial class Game : Node3D
 
     public override void _Process(double delta)
     {
-        if (_online != null) { _online.Tick((float)delta); return; }
         if (_dev != null) { _dev.Frame((float)delta); return; }
         ReadInput();
         ApplySettings();
