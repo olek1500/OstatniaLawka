@@ -141,6 +141,10 @@ public partial class TeacherModel : Node3D
     readonly Node3D[] _lips = new Node3D[7];
     StandardMaterial3D? _glass;
     readonly List<MeshInstance3D> _panes = new();
+    readonly List<Node3D> _capillaries = new();
+    Node3D _foreheadVein = null!;
+    StandardMaterial3D _blood = null!;
+    float _pulse;
     Loft _headLoft = null!;
     Color _skin, _hair;
     readonly Dictionary<Color, StandardMaterial3D> _cloth = new();
@@ -314,7 +318,8 @@ public partial class TeacherModel : Node3D
         _blinkIn -= dt;
         if (_blinkIn <= 0f) { _blinkIn = 1.4f + (float)_vis.NextDouble() * 3.4f; _blink = 1f; }
         _blink = Mathf.Max(0f, _blink - dt / 0.15f);
-        float b = Mathf.Sin(_blink * Mathf.Pi);
+        float g = Mathf.Clamp(V(Ch.Glare), 0f, 1f);
+        float b = Mathf.Sin(_blink * Mathf.Pi) * (1f - g);
 
         Vector3 look = _head.ToLocal(LookAtPoint);
         AimPupil(_pupR, look, 1f);
@@ -336,10 +341,24 @@ public partial class TeacherModel : Node3D
 
         if (_glass != null)
         {
-            float g = Mathf.Clamp(V(Ch.Glare), 0f, 1f);
             foreach (var p in _panes) p.Visible = g > 0.03f;
             _glass.AlbedoColor = new Color(1f, 1f, 1f, g * 0.95f);
         }
+        else
+        {
+            // Bez okularów tęczówka chowa się w białku oka.
+            _pupR.Scale = _pupL.Scale = Vector3.One * (1f - 0.18f * g);
+        }
+
+        bool angry = g > 0.03f;
+        foreach (var veins in _capillaries) veins.Visible = angry;
+        _foreheadVein.Visible = angry;
+        if (!angry) { _pulse = 0f; return; }
+        _pulse += dt * 3f * Mathf.Tau;
+        float beat = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(_pulse), 4f);
+        // Puls delikatnie unosi grzbiet żyły. Brzegi pozostają pod skórą.
+        _foreheadVein.Position = Vector3.Back * (_f.HeadH * (0.012f * (1f - g) - 0.0012f * beat * g));
+        _blood.AlbedoColor = new Color(0.82f + 0.13f * beat, 0.045f, 0.095f, g);
     }
 
     void AimPupil(Node3D pivot, Vector3 look, float side)
@@ -636,6 +655,9 @@ public partial class TeacherModel : Node3D
         _eyeR = 0.0535f * f.Eye;
         _eyeX = Mathf.Max(w * 0.44f, _eyeR + 0.007f);
         _eyeZ = FaceZ(_eyeX, _eyeY) + _eyeR * 0.32f;
+        _blood = MeshKit.NewMat(new Color("d10b18ee"));
+        _blood.RenderPriority = 1; // po przezroczystym błysku szkieł
+        BuildForeheadVein(skinMat);
         _pupR = BuildEye(1f, out _lidUR, out _lidLR);
         _pupL = BuildEye(-1f, out _lidUL, out _lidLL);
 
@@ -661,6 +683,7 @@ public partial class TeacherModel : Node3D
     {
         float r = _eyeR;
         var eye = MeshKit.Pivot(_head, new Vector3(side * _eyeX, _eyeY, _eyeZ), side > 0 ? "EyeR" : "EyeL");
+        if (!_k.Glasses) BuildCapillaries(eye, side, r);
         Quiet(MeshKit.Add(eye, new SphereMesh { Radius = r, Height = r * 2f, RadialSegments = 24, Rings = 12 }, MeshKit.Mat(new Color("fbf8f0"), 0.35f), Vector3.Zero));
         var pup = MeshKit.Pivot(eye, Vector3.Zero, "Pupil");
         Quiet(MeshKit.Ball(pup, new Vector3(r * 1.08f, r * 1.08f, r * 0.64f), _f.Iris, new Vector3(0f, 0f, -r * 0.72f)));
@@ -778,6 +801,83 @@ public partial class TeacherModel : Node3D
         for (int i = 0; i < _lips.Length; i++) _lips[i].Visible = i == 0;
     }
 
+    // Rozgałęzienia przy krawędzi błysku. Środek pozostaje biały.
+    void BuildCapillaries(Node3D parent, float side, float radius)
+    {
+        var root = MeshKit.Pivot(parent, Vector3.Zero, "Capillaries");
+        root.RotationDegrees = new Vector3(0f, 0f, side > 0f ? 8f : 0f);
+        root.Visible = false;
+        _capillaries.Add(root);
+        Vector3 Point(float x, float y)
+        {
+            float z = _k.Glasses ? -0.003f : -radius * Mathf.Sqrt(1f - x * x - y * y);
+            return new Vector3(side * x * radius, y * radius, z);
+        }
+        void Vessel(float width, params Vector3[] path)
+            => Put(root, Tube(path, t => radius * width * (1f - 0.9f * t), 6), _blood, false);
+
+        Vessel(0.063f, Point(0.96f, 0.12f), Point(0.79f, 0.06f), Point(0.66f, 0.17f), Point(0.43f, 0.09f));
+        Vessel(0.041f, Point(0.79f, 0.06f), Point(0.72f, -0.13f), Point(0.55f, -0.21f));
+        Vessel(0.052f, Point(-0.94f, -0.15f), Point(-0.78f, -0.04f), Point(-0.61f, -0.09f), Point(-0.48f, 0.05f));
+        Vessel(0.035f, Point(-0.78f, -0.04f), Point(-0.74f, 0.13f), Point(-0.6f, 0.22f));
+        Vessel(0.05f, Point(0.51f, -0.78f), Point(0.42f, -0.59f), Point(0.28f, -0.55f), Point(0.21f, -0.37f));
+        Vessel(0.045f, Point(-0.32f, 0.87f), Point(-0.22f, 0.7f), Point(-0.28f, 0.58f), Point(-0.18f, 0.44f));
+    }
+
+    void BuildForeheadVein(StandardMaterial3D tissue)
+    {
+        _foreheadVein = MeshKit.Pivot(_head, Vector3.Zero, "ForeheadVein");
+        _foreheadVein.Visible = false;
+        float radius = _f.HeadH * 0.013f;
+
+        Vector3 Point(float u, float v)
+        {
+            float x = u * _f.HeadW, y = Yv(v);
+            return new Vector3(x, y, FaceZ(x, y));
+        }
+        var fork = Point(0.036f, 0.782f);
+        var trunk = new[] {
+            Point(0.055f, 0.902f), Point(0.032f, 0.876f), Point(0.028f, 0.846f),
+            Point(0.042f, 0.808f), fork, Point(0.014f, 0.761f),
+            Point(-0.034f, 0.742f), Point(-0.073f, 0.718f), Point(-0.083f, 0.687f),
+            Point(-0.074f, 0.655f)
+        };
+        var branch = new[] {
+            fork, Point(-0.012f, 0.792f), Point(-0.061f, 0.793f),
+            Point(-0.106f, 0.788f), Point(-0.163f, 0.789f), Point(-0.204f, 0.8f)
+        };
+        // Płaski, łagodnie zaokrąglony profil wtapia się w czoło po obu stronach.
+        void Ridge(Vector3[] path, bool side)
+        {
+            int steps = (path.Length - 1) * 4;
+            var surface = new Vector3[steps + 1, 9];
+            var axis = new Vector3[steps + 1];
+            for (int i = 0; i <= steps; i++)
+            {
+                int j = Math.Min(i / 4, path.Length - 2);
+                var a = path[j];
+                var b = path[j + 1];
+                var pos = a.CubicInterpolate(b, path[Math.Max(0, j - 1)], path[Math.Min(path.Length - 1, j + 2)], i * 0.25f - j);
+                float t = (float)i / steps;
+                float taper = side ? 0.68f * (1f - t) : Mathf.Sin(t * Mathf.Pi);
+                float width = radius * (0.4f + 0.85f * taper);
+                axis[i] = pos + Vector3.Back * radius;
+                for (int k = 0; k <= 8; k++)
+                {
+                    float u = (k - 4) * 0.25f;
+                    float x = pos.X + (side ? 0f : u * width);
+                    float y = pos.Y + (side ? u * width : 0f);
+                    float profile = (1f - u * u) * (1f - u * u);
+                    float lift = radius * (0.84f * taper * profile - 0.26f);
+                    surface[i, k] = new Vector3(x, y, FaceZ(x, y) - lift);
+                }
+            }
+            Put(_foreheadVein, Grid(surface, axis, null), tissue, false);
+        }
+        Ridge(trunk, false);
+        Ridge(branch, true);
+    }
+
     void BuildGlasses()
     {
         bool square = _k.Moustache && _k.Style != HairStyle.Bald, cat = _k.Skirt;
@@ -788,6 +888,7 @@ public partial class TeacherModel : Node3D
         {
             var p = MeshKit.Pivot(_head, new Vector3(s * (_eyeX + 0.003f), _eyeY, z), "Lens");
             p.RotationDegrees = new Vector3(0f, s * -7f, 0f);
+            BuildCapillaries(p, s, r - bar);
             if (square)
             {
                 foreach (float e in new[] { -1f, 1f })
