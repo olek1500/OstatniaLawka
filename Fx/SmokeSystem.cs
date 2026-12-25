@@ -15,6 +15,7 @@ namespace OstatniaLawka;
 //   1.00 (lekcja 3)    7.4      4.2    2.7       1.5          4.3          1.5
 //   0.95 (lekcja 4)    7.9      4.4    2.9       1.6          4.6          1.6
 //   0.90 (lekcja 5)    8.3      4.6    3.1       1.7          4.9          1.7
+//   1.50 (WF)          4.7      (na boisku nie ma okna, zeszytu ani ławki)
 //
 // Buch cloud = 0.25 na poziomie z mnożnikiem 1.0 schodzi poniżej 0.25 w 1.1..1.6 s bez pomocy.
 
@@ -38,6 +39,11 @@ public partial class SmokeSystem : Node3D, IModule
     const float QuadScale = 1.3f;         // połowa boku billboardu względem promienia
     const float BoardTau = 0.5f;          // limit gęstości na linii oko -> tablica (krycie ok. 0.4..0.6)
     const int Cell = 128;                 // piksele jednego wariantu w atlasie 2x2
+
+    // --- WF: pod gołym niebem nie ma ścian ani ławek, dym odlatuje z wiatrem i rozchodzi się szerzej ---
+    const float OpenCap = 1.2f, OpenGrow = 1.3f, OpenTurbulence = 1.7f;
+    static readonly Vector3 OpenTint = new(0.94f, 0.99f, 1.06f);
+    const float OpenSun = 0.72f;
 
     struct Puff
     {
@@ -63,8 +69,14 @@ public partial class SmokeSystem : Node3D, IModule
 
     float _gust, _gustT;                  // siła podmuchu i czas od jego startu
     float _dark, _tau = BoardTau;         // 0..1 wygładzona ciemność sali
+    bool _open;                           // ta lekcja toczy się na boisku
+
+    static readonly Aabb RoomBox = new(new Vector3(-Layout.HalfW - 1.5f, -0.5f, -Layout.HalfL - 0.5f),
+                                       new Vector3(2f * Layout.HalfW + 2f, Layout.Height + 1f, 2f * Layout.HalfL + 1f));
+    static readonly Aabb PitchBox = new(new Vector3(-16f, -0.5f, -12f), new Vector3(24f, 10f, 20f));
 
     MultiMesh _mm = null!;
+    MultiMeshInstance3D _node = null!;
     ShaderMaterial _mat = null!;
     Callable _render;
     bool _renderQueued, _needSun = true;
@@ -79,7 +91,7 @@ public partial class SmokeSystem : Node3D, IModule
     /// Kierunek DO słońca. Domyślnie czytany z DirectionalLight3D sali.
     public Vector3 SunDir => _sun;
 
-    static readonly StringName PTint = "room_tint", PSun = "sun_level", PDark = "dark", PBeam = "beam_power", PSteam = "steam";
+    static readonly StringName PTint = "room_tint", PSun = "sun_level", PDark = "dark", PBeam = "beam_power", PSteam = "steam", POpen = "outdoors";
 
     // ================= cykl życia =================
 
@@ -108,15 +120,15 @@ public partial class SmokeSystem : Node3D, IModule
         _mm.InstanceCount = MaxPuffs + HazeCount;
         _mm.VisibleInstanceCount = 0;
 
-        AddChild(new MultiMeshInstance3D
+        _node = new MultiMeshInstance3D
         {
             Name = "Kleby",
             Multimesh = _mm,
             MaterialOverride = _mat,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            CustomAabb = new Aabb(new Vector3(-Layout.HalfW - 1.5f, -0.5f, -Layout.HalfL - 0.5f),
-                                  new Vector3(2f * Layout.HalfW + 2f, Layout.Height + 1f, 2f * Layout.HalfL + 1f)),
-        });
+            CustomAabb = RoomBox,
+        };
+        AddChild(_node);
 
         _render = Callable.From(Render);
         Bus.SmokeEmitted += OnSmoke;
@@ -126,6 +138,9 @@ public partial class SmokeSystem : Node3D, IModule
 
     public void ResetForLevel(LevelConfig cfg)
     {
+        _open = cfg.Where == Place.Pitch;
+        _node.CustomAabb = _open ? PitchBox : RoomBox;
+        _mat.SetShaderParameter(POpen, _open ? 1f : 0f);
         _count = 0;
         _acc = 0f; _nextUnit = Unit; _sinceEmit = 0f;
         _time = _fan = _haze = 0f;
@@ -161,6 +176,12 @@ public partial class SmokeSystem : Node3D, IModule
         _decoLeft = 0; _decoGap = 0f; _decoTimer = 0.6f;
         if (p == GamePhase.Shop) { _count = 0; _acc = _gust = _haze = 0f; }
         if (p != GamePhase.Won) return;
+        if (_open)
+        {
+            _swirl = new Vector3(G.S.KeeperX - 0.5f, PitchState.Eye + 0.1f, PitchState.KeeperZ - 1.6f); // przed bramkarzem
+            _decoLeft = 26;
+            return;
+        }
         // Środek wiru leży w smudze słońca z trzeciego okna, przed graczem.
         const float x = -2.4f;
         float k = (-Layout.HalfW - x) / MathF.Min(_sun.X, -0.2f);
@@ -252,7 +273,8 @@ public partial class SmokeSystem : Node3D, IModule
             if (_decoGap > 0f) return;
             _decoGap = 0.09f; _decoLeft--;
             var dir = new Vector3(Rnd(true, -0.15f, 0.15f), 0.22f, -1f).Normalized();
-            Spawn(0.018f, Layout.PlayerEye + new Vector3(0f, -0.12f, -0.12f), dir, false, true, 1.1f);
+            var eye = _open ? new Vector3(G.S.KeeperX, PitchState.Eye, PitchState.KeeperZ) : Layout.PlayerEye;
+            Spawn(0.018f, eye + new Vector3(0f, -0.12f, -0.12f), dir, false, true, 1.1f);
         }
         else if (_phase == GamePhase.Won)
         {
@@ -299,6 +321,8 @@ public partial class SmokeSystem : Node3D, IModule
         right = right.LengthSquared() > 1e-4f ? right.Normalized() : Vector3.Right;
         var fanSwing = right * (0.45f * MathF.Sin(_time * 20f));
         var windowOut = new Vector3(-Layout.HalfW - 0.3f, Layout.PlayerWindow.Y, Layout.PlayerWindow.Z);
+        // Wiatr na boisku oddycha: raz ledwo ciągnie, raz mocniej zawieje.
+        var wind = _open ? Pitch.Wind * (1f + 0.35f * MathF.Sin(0.9f * _time) + 0.2f * MathF.Sin(2.3f * _time + 1f)) : Vector3.Zero;
 
         for (int i = _count - 1; i >= 0; i--)
         {
@@ -306,7 +330,7 @@ public partial class SmokeSystem : Node3D, IModule
             p.Age += dt;
             p.Rot += p.Spin * dt;
             bool held = p.Low && p.Age < p.Hold && !caught && !won;
-            bool under = p.Pos.Y <= deskY && OverDesk(p.Pos);
+            bool under = !_open && p.Pos.Y <= deskY && OverDesk(p.Pos);
 
             var fromMouth = p.Pos - mouth;
             float dist = fromMouth.Length();
@@ -315,6 +339,11 @@ public partial class SmokeSystem : Node3D, IModule
 
             // Prędkość powietrza w miejscu kłębu.
             var flow = Turbulence(p.Pos, _time, p.Phase) * (0.035f + 0.075f * MathF.Min(1f, p.Age));
+            if (_open && !won)
+            {
+                // Świeży kłąb leci jeszcze z rozpędu, dopiero potem porywa go wiatr. Wyżej wieje mocniej.
+                flow = flow * OpenTurbulence + wind * (Smooth(0.1f, 1.1f, p.Age) * (0.75f + 0.2f * MathF.Min(p.Pos.Y, 4f)));
+            }
             if (held) flow *= 0.35f;
             if (caught) flow.Y -= 1.05f;
             else if (won) flow += Swirl(p.Pos, p.Phase);
@@ -346,22 +375,27 @@ public partial class SmokeSystem : Node3D, IModule
             var pos = p.Pos + p.Vel * dt;
 
             // Blat gracza: kto był pod spodem, zostaje pod spodem.
-            if (OverDesk(pos))
+            if (!_open && OverDesk(pos))
                 pos.Y = held || p.Pos.Y <= deskY ? MathF.Min(pos.Y, deskY - 0.06f) : MathF.Max(pos.Y, deskY + 0.04f);
 
             // Ściany, sufit, podłoga. Przez uchylone okno dym może wylecieć.
             float m = MathF.Min(0.3f * p.Radius, 0.15f);
-            bool outside = pos.X < -Layout.HalfW - 0.02f;
-            bool gap = wo > 0.15f && MathF.Abs(pos.Z - Layout.PlayerWindow.Z) < 0.6f
-                       && pos.Y > Layout.WindowSillY + 0.05f && pos.Y < Layout.WindowTopY - 0.05f;
-            if (!outside && !gap) pos.X = MathF.Max(pos.X, -Layout.HalfW + m);
-            pos.X = MathF.Min(pos.X, Layout.HalfW - m);
-            pos.Y = Mathf.Clamp(pos.Y, 0.05f + m, Layout.Height - m);
-            pos.Z = Mathf.Clamp(pos.Z, -Layout.HalfL + m, Layout.HalfL - m);
+            bool outside = !_open && pos.X < -Layout.HalfW - 0.02f;
+            if (_open) pos.Y = MathF.Max(pos.Y, 0.05f + m);       // na dworze jest tylko ziemia
+            else
+            {
+                bool gap = wo > 0.15f && MathF.Abs(pos.Z - Layout.PlayerWindow.Z) < 0.6f
+                           && pos.Y > Layout.WindowSillY + 0.05f && pos.Y < Layout.WindowTopY - 0.05f;
+                if (!outside && !gap) pos.X = MathF.Max(pos.X, -Layout.HalfW + m);
+                pos.X = MathF.Min(pos.X, Layout.HalfW - m);
+                pos.Y = Mathf.Clamp(pos.Y, 0.05f + m, Layout.Height - m);
+                pos.Z = Mathf.Clamp(pos.Z, -Layout.HalfL + m, Layout.HalfL - m);
+            }
             p.Pos = pos;
 
             float grow = 0.072f / MathF.Sqrt(p.Age + 0.05f) * (1f + 0.8f * inFan) * (held ? 0.7f : 1f);
-            float cap = won ? 0.38f : 0.6f; // w wirze mniejsze, wyraźniejsze kłęby
+            if (_open && !won) grow *= 1f + (OpenGrow - 1f) * Smooth(0.2f, 1.2f, p.Age) + 0.25f * p.Radius;
+            float cap = won ? 0.38f : _open ? OpenCap : 0.6f; // w wirze mniejsze, wyraźniejsze kłęby
             if (p.Radius < cap) p.Radius = MathF.Min(cap, p.Radius + grow * dt);
 
             float rate;
@@ -467,8 +501,9 @@ public partial class SmokeSystem : Node3D, IModule
     /// przygasają kłęby leżące na tych liniach. Reszta chmury zostaje.
     void LimitOverBoard(Vector3 cam, int n)
     {
-        var c = Layout.BoardCenter;
-        float w = Layout.BoardSize.X * 0.5f, h = Layout.BoardSize.Y * 0.5f;
+        // Na boisku zamiast tablicy czytelna ma być gra: pas murawy, po którym biegają zawodnicy.
+        var c = _open ? new Vector3(0f, 1f, -13f) : Layout.BoardCenter;
+        float w = _open ? 6f : Layout.BoardSize.X * 0.5f, h = _open ? 1f : Layout.BoardSize.Y * 0.5f;
         for (int k = 0; k < 9; k++) _rays[k] = c + new Vector3((k % 3 - 1) * w, (k / 3 - 1) * h, 0f);
         _rays[9] = G.S.TeacherHead;
 
@@ -517,8 +552,8 @@ public partial class SmokeSystem : Node3D, IModule
         float beam = RoomFx.Beam;
         var tint = new Vector3(1f, 1f, 1f).Lerp(new Vector3(0.10f, 0.125f, 0.185f), _dark);
         tint = tint.Lerp(new Vector3(1.05f, 0.16f, 0.10f), 0.8f * RoomFx.Alarm);
-        _mat.SetShaderParameter(PTint, tint);
-        _mat.SetShaderParameter(PSun, RoomFx.Sun);
+        _mat.SetShaderParameter(PTint, _open ? OpenTint : tint);
+        _mat.SetShaderParameter(PSun, _open ? OpenSun : RoomFx.Sun);
         _mat.SetShaderParameter(PDark, _dark);
         _mat.SetShaderParameter(PBeam, beam);
         _mat.SetShaderParameter(PSteam, RoomFx.Steam);
@@ -529,10 +564,16 @@ public partial class SmokeSystem : Node3D, IModule
     void SyncSun()
     {
         _needSun = false;
+        if (_open)
+        {
+            _sun = Pitch.ToSun;
+            _mat.SetShaderParameter("sun_dir", _sun);
+            return;
+        }
         float best = 0f;
         foreach (var node in GetTree().Root.FindChildren("*", "DirectionalLight3D", true, false))
         {
-            if (node is not DirectionalLight3D light || light.LightEnergy <= best) continue;
+            if (node is not DirectionalLight3D light || light.LightEnergy <= best || !light.IsVisibleInTree()) continue; // ukryte jest słońce boiska
             var to = light.GlobalTransform.Basis.Z.Normalized(); // światło świeci w -Z
             if (to.X > -0.1f) continue;
             best = light.LightEnergy;

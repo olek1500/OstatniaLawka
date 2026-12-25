@@ -55,7 +55,7 @@ public partial class WindowCard : Control
 
         DrawNotebook(new Vector2(38f, 92f), s.Fanning);
         UiKit.KeyCap(this, new Rect2(74f, 72f, 38f, 38f), "F");
-        UiKit.WriteIn(this, UiKit.Hand, s.Fanning ? "machasz" : "machaj zeszytem", 124f, 100f, W - 136f, 22, s.Fanning ? UiKit.RedPen : UiKit.Ink);
+        UiKit.WriteIn(this, UiKit.Hand, s.Fanning ? "machasz" : G.X.On ? "machaj arkuszem" : "machaj zeszytem", 124f, 100f, W - 136f, 22, s.Fanning ? UiKit.RedPen : UiKit.Ink);
     }
 
     void DrawWindow(Rect2 r, float open, bool waiting)

@@ -5,10 +5,26 @@ namespace OstatniaLawka;
 /// Kwestie prowadzącego i sali na paskach papieru, każda przez 3 sekundy. Komunikat z radiowęzła wisi dłużej, bo jest dłuższy.
 public partial class SubtitleStrip : VBoxContainer
 {
-    const float Hold = 3f, MaxTextWidth = 900f;
+    const float Hold = 3f, MaxTextWidth = 900f, SideTextWidth = 330f;
     PanelContainer _teacherBox = null!, _studentBox = null!, _radioBox = null!;
     Label _teacherName = null!, _teacherText = null!, _studentName = null!, _studentText = null!, _radioName = null!, _radioText = null!;
     float _teacherLeft, _studentLeft, _radioLeft;
+    bool _column;
+
+    /// Wąska kolumna przy lewej krawędzi, rosnąca w dół (egzamin z telefonem w ręce), zamiast pasków na środku, rosnących w górę.
+    public bool Column
+    {
+        get => _column;
+        set
+        {
+            if (value == _column) return;
+            _column = value;
+            GrowHorizontal = value ? GrowDirection.End : GrowDirection.Both;
+            GrowVertical = value ? GrowDirection.End : GrowDirection.Begin;
+            foreach (var box in new[] { _radioBox, _studentBox, _teacherBox }) box.SizeFlagsHorizontal = value ? SizeFlags.ShrinkBegin : SizeFlags.ShrinkCenter;
+            foreach (var l in new[] { _radioText, _studentText, _teacherText }) SetText(l, l.Text);
+        }
+    }
 
     public void Build()
     {
@@ -19,7 +35,6 @@ public partial class SubtitleStrip : VBoxContainer
         (_radioBox, _radioName, _radioText) = MakeRow(UiKit.StampInk, UiKit.Note);
         (_studentBox, _studentName, _studentText) = MakeRow(UiKit.InkSoft, UiKit.PaperWhite);
         (_teacherBox, _teacherName, _teacherText) = MakeRow(UiKit.RedPen, UiKit.Paper);
-        _studentName.Text = "Z sali:";
         _radioName.Text = "Radiowęzeł:";
         Clear();
     }
@@ -50,6 +65,7 @@ public partial class SubtitleStrip : VBoxContainer
 
     public void Student(string what)
     {
+        _studentName.Text = G.B.On ? "Z boiska:" : "Z sali:";
         SetText(_studentText, what);
         _studentLeft = Hold;
         _studentBox.Visible = true;
@@ -70,11 +86,12 @@ public partial class SubtitleStrip : VBoxContainer
         _teacherBox.Visible = false;
     }
 
-    static void SetText(Label l, string text)
+    void SetText(Label l, string text)
     {
-        bool wide = UiKit.TextWidth(UiKit.Plain, text, 22) > MaxTextWidth;
+        float max = _column ? SideTextWidth : MaxTextWidth;
+        bool wide = UiKit.TextWidth(UiKit.Plain, text, 22) > max;
         l.AutowrapMode = wide ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
-        l.CustomMinimumSize = new Vector2(wide ? MaxTextWidth : 0f, 0f);
+        l.CustomMinimumSize = new Vector2(wide ? max : 0f, 0f);
         l.Text = text;
     }
 

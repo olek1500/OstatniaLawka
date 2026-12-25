@@ -10,21 +10,15 @@ public sealed class Rules
     float _calm;           // sekundy bez wzrostu podejrzeń
     float _peak;           // szczyt podejrzeń od ostatniego buchu
     float _maxSuspicion;
-    bool _touched;         // gracz choć raz zaczął wdech
-    int _right, _bad;      // odpowiedzi na pytania
 
-    /// Ani jednego bucha i same dobre odpowiedzi: sekretne zakończenie egzaminu.
-    public bool Clean => !_touched && _right > 0 && _bad == 0;
-    public void OnInhale() => _touched = true;
-    public void OnAnswered(AnswerResult r) { if (r == AnswerResult.Right) _right++; else _bad++; }
+    /// Komplet na egzaminie bez ani jednego bucha: sekretne zakończenie. Game puszcza je dopiero, gdy gracz widział już wybór po egzaminie.
+    public static bool Clean => G.X.On && !G.X.Smoked && G.X.Right >= ExamState.Count;
 
     public void Reset()
     {
         RiskBonus = BestCombo = 0;
         _emptySeat = _calm = _peak = _maxSuspicion = 0;
         System.Array.Clear(_blame);
-        _touched = false;
-        _right = _bad = 0;
     }
 
     public void OnPuffed(float mass, float cloud)
@@ -37,7 +31,7 @@ public sealed class Rules
         BestCombo = Mathf.Max(BestCombo, s.Combo);
 
         float combo = 1f + 0.1f * Mathf.Min(s.Combo - 1, 5);
-        s.Goal = Mathf.Min(1f, s.Goal + G.Level.GainPerPuff * mass * Mathf.Min(combo, 1.3f) * (s.BoostLeft > 0f ? Inventory.BoostGain : 1f));
+        if (!G.X.On) s.Goal = Mathf.Min(1f, s.Goal + G.Level.GainPerPuff * mass * Mathf.Min(combo, 1.3f) * (s.BoostLeft > 0f ? Inventory.BoostGain : 1f));
         int pts = Mathf.RoundToInt(100f * mass * combo);
         if (s.Watch > 0.25f)
         {
@@ -77,9 +71,13 @@ public sealed class Rules
         "Zero wiedzy, dużo podejrzeń.",
         "Kulka z papieru w potylicy prowadzącego.",
         "Rurka przy ustach. To nie był flet.",
+        "Telefon pod ławką. Komisja też takie miała.",
+        "Wpuszczony gol. Bramkarz był myślami gdzie indziej.",
+        "Gol z urządzeniem w ręku. Rękawice są do czego innego.",
+        "Hospitant wszystko zanotował.",
     };
-    const int Cough = 5, Snitch = 6, Window = 7, TubeSeen = 12;
-    public const int Alarm = 8, Spoke = 9, Silent = 10, Pellet = 11;
+    const int Cough = 5, Snitch = 6, Window = 7, TubeSeen = 12, PhoneSeen = 13, Hosp = 16;
+    public const int Alarm = 8, Spoke = 9, Silent = 10, Pellet = 11, GoalIn = 14, GoalBusy = 15;
 
     /// Skok podejrzeń z konkretnej przyczyny; ujemny uspokaja.
     public void Blame(float amount, int reason)
@@ -113,14 +111,16 @@ public sealed class Rules
         var m = s.Mod;
         float glow = 1f + (Inventory.Has(ItemId.LedCap) > 0 ? 0f : 0.7f * m.Dark); // dioda w ciemności
         _heat[0] = s.VapeRaise * (1f - 0.85f * s.Duck) * 1.9f * Inventory.VapeVisible * glow;
-        _heat[1] = Mathf.Max(0f, Mathf.Min(1.3f, s.Smoke * m.SmokeVisible) - 0.12f) * 1.05f;
-        _heat[2] = s.Exhaling ? 0.9f * (1f - 0.6f * s.Duck) * Mathf.Min(1f, m.SmokeVisible) : 0f;
+        _heat[1] = Mathf.Max(0f, Mathf.Min(1.3f, s.Smoke * m.SmokeVisible * G.Level.SmokeSeen) - 0.12f) * 1.05f;
+        _heat[2] = s.Exhaling ? 0.9f * (1f - 0.6f * s.Duck) * Mathf.Min(1f, m.SmokeVisible) * G.Level.SmokeSeen : 0f;
         _heat[3] = s.Fanning ? 0.10f + 0.25f * s.Smoke : 0f;
         _heat[4] = _emptySeat > 0.9f ? 0.30f : 0f;
         _tube = s.TubeRaise * 0.7f * (1f - 0.85f * s.Duck);
-        return _heat[0] + _heat[1] + _heat[2] + _heat[3] + _heat[4] + _tube + (s.Coughing ? 0.15f : 0f);
+        _phone = s.PhoneRaise * PhoneHeat * (1f + 0.8f * m.Dark);          // po ciemku ekran świeci na pół sali
+        return _heat[0] + _heat[1] + _heat[2] + _heat[3] + _heat[4] + _tube + _phone + (s.Coughing ? 0.15f : 0f);
     }
-    float _tube;
+    const float PhoneHeat = 2.2f;
+    float _tube, _phone;
 
     string Reason()
     {
@@ -135,7 +135,8 @@ public sealed class Rules
         var s = G.S;
         s.TimeLeft = Mathf.Max(0f, s.TimeLeft - dt);
 
-        s.Watch = Mathf.Clamp(Mathf.Max(s.Gaze * s.Mod.Sight, s.Mod.Crowd), 0f, 1f);
+        float teacher = Mathf.Max(s.Gaze * s.Mod.Sight, s.Mod.Crowd), others = Mathf.Max(G.H.Gaze, G.B.On ? G.B.Eyes : 0f);
+        s.Watch = Mathf.Clamp(Mathf.Max(teacher, others), 0f, 1f);
         s.SensorHeat = s.Mod.Sensor ? Mathf.Clamp(s.SensorHeat + (s.Smoke > 0.35f ? dt / 0.6f : -1.5f * dt), 0f, 1f) : 0f;
 
         _emptySeat = s.Duck > 0.6f && s.Watch > 0.1f ? _emptySeat + dt : Mathf.Max(0f, _emptySeat - 2f * dt);
@@ -143,8 +144,10 @@ public sealed class Rules
         if (heat > 0.02f)
         {
             s.Suspicion += heat * dt;
-            for (int i = 0; i < _heat.Length; i++) _blame[i] += _heat[i] * s.Watch * G.Level.SuspicionMul * dt;
+            if (G.H.Gaze > teacher) _blame[Hosp] += heat * dt;
+            else for (int i = 0; i < _heat.Length; i++) _blame[i] += _heat[i] * s.Watch * G.Level.SuspicionMul * dt;
             _blame[TubeSeen] += _tube * s.Watch * G.Level.SuspicionMul * dt;
+            _blame[PhoneSeen] += _phone * s.Watch * G.Level.SuspicionMul * dt;
             _calm = 0;
         }
         else
@@ -162,6 +165,14 @@ public sealed class Rules
         _maxSuspicion = Mathf.Max(_maxSuspicion, s.Suspicion);
 
         if (s.Suspicion >= 1f) { s.CaughtReason = Reason(); Finish(false); return GamePhase.Caught; }
+        if (G.X.On)
+        {
+            if (!G.X.Done && s.TimeLeft > 0f) return GamePhase.Playing;
+            bool passed = G.X.Right >= ExamState.Pass;
+            if (!passed) s.CaughtReason = G.X.Done ? $"Dobrych: {G.X.Right} z {ExamState.Count}. Trzeba było {ExamState.Pass}." : $"Dzwonek był szybszy. Dobrych: {G.X.Right}, a trzeba było {ExamState.Pass}.";
+            Finish(passed);
+            return passed ? GamePhase.Won : GamePhase.TimeUp;
+        }
         if (s.GoalReached && s.Lung < 0.02f && !s.Exhaling && !s.Coughing && s.Smoke < 0.25f) { Finish(true); return GamePhase.Won; }
         if (s.TimeLeft <= 0f) { s.CaughtReason = "Dzwonek był szybszy."; Finish(false); return GamePhase.TimeUp; }
         return GamePhase.Playing;
@@ -177,7 +188,9 @@ public sealed class Rules
         Results.RiskBonus = RiskBonus;
         Results.Puffs = s.Puffs;
         Results.BestCombo = BestCombo;
-        Results.Stars = !won ? 0 : _maxSuspicion < 0.35f ? 3 : _maxSuspicion < 0.7f ? 2 : 1;
+        Results.Right = G.X.Right;
+        Results.Peeks = G.X.Peeks;
+        Results.Stars = !won ? 0 : G.X.On ? (G.X.Right >= 10 ? 3 : G.X.Right >= 8 ? 2 : 1) : _maxSuspicion < 0.35f ? 3 : _maxSuspicion < 0.7f ? 2 : 1;
         Results.Money = won ? 20 + s.Score / 12 + 10 * Results.Stars : 5 + s.Score / 40;
         Inventory.Earn(Results.Money);
         Results.NewBest = won && SaveData.Record(G.Level.Index, s.Score, Results.Stars);

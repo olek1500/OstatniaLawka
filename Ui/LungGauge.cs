@@ -22,6 +22,9 @@ public partial class LungGauge : Control
     bool _urgent;
     int _key;
 
+    /// Na egzaminie płuca milczą: jedną, najważniejszą podpowiedź wybiera ExamHint.
+    public bool Quiet;
+
     public LungGauge()
     {
         MouseFilter = MouseFilterEnum.Ignore;
@@ -42,6 +45,7 @@ public partial class LungGauge : Control
     {
         var s = G.S;
         _hint = Hint(s, out _urgent);
+        if (Quiet) { _hint = ""; _urgent = false; }
         bool idle = s.Lung < 0.01f && !s.Inhaling && !s.Coughing && _hint.Length == 0;
         float a = MeshKit.Damp(Modulate.A, idle && s.Mod.Dark < 0.3f ? 0.6f : 1f, 8f, dt);    // po ciemku półprzezroczysty papier gaśnie
         if (Mathf.Abs(a - Modulate.A) > 0.002f) Modulate = new Color(1f, 1f, 1f, a);
@@ -53,11 +57,15 @@ public partial class LungGauge : Control
         QueueRedraw();
     }
 
+    static string Fan => G.X.On ? "arkuszem" : "zeszytem";       // na egzaminie leży tylko test
+
     /// Jedna najważniejsza rzecz do zrobienia teraz.
-    static string Hint(GameState s, out bool urgent)
+    public static string Hint(GameState s, out bool urgent)
     {
         urgent = false;
+        bool pitch = G.B.On, attack = pitch && G.B.Phase is PitchPhase.Attack or PitchPhase.Shot;
         if (s.Coughing) { urgent = true; return "Kaszel!"; }
+        if (attack && s.VapeRaise > 0.35f) { urgent = true; return "Puść LPM, idą na Ciebie!"; }     // z vape'em w ręku nic nie złapie
         if (s.Inhaling)
         {
             urgent = s.Lung > 0.97f;
@@ -70,9 +78,11 @@ public partial class LungGauge : Control
             urgent = s.BreathHeld > BreathDanger;
             return urgent ? "PPM: wypuść, zaraz kaszel!" : "PPM: wypuść";
         }
-        if (s.GoalReached) return s.Smoke >= 0.25f ? "F: machaj zeszytem, Q: okno" : "";
+        if (attack && G.B.Saves + G.B.Conceded == 0) return "A i D: ruch na bramce";
+        if (pitch && s.Smoke > (s.GoalReached ? 0.25f : 0.4f)) return "Poczekaj, aż dym zniknie";     // na boisku nie ma zeszytu ani okna
+        if (s.GoalReached) return s.Smoke >= 0.25f && !pitch ? $"F: machaj {Fan}, Q: okno" : "";
         if (s.Puffs == 0 && s.Goal < 0.01f && s.Watch < 0.05f) return "Przytrzymaj LPM: wdech";
-        if (s.Smoke > 0.4f && !s.Fanning) return "F: machaj zeszytem";
+        if (s.Smoke > 0.4f && !s.Fanning) return $"F: machaj {Fan}";
         return "";
     }
 
@@ -108,7 +118,7 @@ public partial class LungGauge : Control
         DrawLine(C + new Vector2(0f, -21f), C + new Vector2(-9f, -9f), ink, 4f, true);
         DrawLine(C + new Vector2(0f, -21f), C + new Vector2(9f, -9f), ink, 4f, true);
 
-        if (_hint.Length > 0) DrawHint();
+        if (_hint.Length > 0) Slip(this, _hint, 156f, _urgent);
     }
 
     void DrawLobe(Vector2[] lobe, float lung)
@@ -123,13 +133,14 @@ public partial class LungGauge : Control
         UiKit.Outline(this, lobe, G.S.Coughing ? UiKit.RedPen : UiKit.Ink, 2.4f);
     }
 
-    void DrawHint()
+    /// Karteczka z podpowiedzią na środku kontrolki szerokiej na room. Na egzaminie tę samą rysuje ExamHint.
+    public static void Slip(CanvasItem ci, string hint, float y, bool urgent, float room = W)
     {
-        int size = UiKit.FitSize(UiKit.Hand, _hint, W - 50f, 24);
-        float w = UiKit.TextWidth(UiKit.Hand, _hint, size) + 40f;
-        bool flash = _urgent && Time.GetTicksMsec() / 110 % 2 == 0;
-        var r = new Rect2((W - w) * 0.5f, 156f, w, 42f);
-        UiKit.Sheet(this, r, _urgent ? UiKit.NotePink : UiKit.Note, 0f);
-        UiKit.Write(this, UiKit.Hand, _hint, r.Position.X + 20f, r.Position.Y + 29f, size, _urgent && !flash ? UiKit.RedPen : UiKit.Ink);
+        int size = UiKit.FitSize(UiKit.Hand, hint, room - 50f, 24);
+        float w = UiKit.TextWidth(UiKit.Hand, hint, size) + 40f;
+        bool flash = urgent && Time.GetTicksMsec() / 110 % 2 == 0;
+        var r = new Rect2((room - w) * 0.5f, y, w, 42f);
+        UiKit.Sheet(ci, r, urgent ? UiKit.NotePink : UiKit.Note, 0f);
+        UiKit.Write(ci, UiKit.Hand, hint, r.Position.X + 20f, r.Position.Y + 29f, size, urgent && !flash ? UiKit.RedPen : UiKit.Ink);
     }
 }

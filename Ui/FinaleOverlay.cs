@@ -2,15 +2,12 @@ using Godot;
 
 namespace OstatniaLawka;
 
-/// Zakończenia: czarny ekran, kinowe pasy, napisy, a w epilogu oczy (tym razem gracza), tablica i dzwonek.
+/// Zakończenia: czarny ekran, kinowe pasy, plansze, kwestie i karta z wyborem A/D.
 /// Obraz bierze z G.F, nic sama nie decyduje.
 public partial class FinaleOverlay : Control
 {
     const float BarH = 92f;
-    Control _live = null!;
-    TeacherEyes _eyes = null!;
-    GoalCard _goal = null!;
-    BellCard _bell = null!;
+    const float Drop = QuestionCard.Bottom - BarH - 12f;    // nie ma tu wskaźnika płuc, więc karta schodzi nad dolny pas i nie zasłania sceny
     ColorRect _top = null!, _bottom = null!, _fade = null!;
     Label _big = null!, _small = null!, _hint = null!;
     SubtitleStrip _subs = null!;
@@ -21,13 +18,6 @@ public partial class FinaleOverlay : Control
     public void Build()
     {
         MouseFilter = MouseFilterEnum.Ignore;
-        _live = UiKit.Full(new Control { MouseFilter = MouseFilterEnum.Ignore });
-        AddChild(_live);
-        _goal = UiKit.Place(new GoalCard(), 0f, 0f, 26f, 26f, GoalCard.W, GoalCard.H);
-        _bell = UiKit.Place(new BellCard(), 1f, 0f, -BellCard.W - 26f, 26f, BellCard.W, BellCard.H);
-        _eyes = UiKit.Place(new TeacherEyes(), 0.5f, 0f, -TeacherEyes.W * 0.5f, 0f, TeacherEyes.W, TeacherEyes.H);
-        foreach (var c in new Control[] { _goal, _bell, _eyes }) _live.AddChild(c);
-
         _top = Bar(0f);
         _bottom = Bar(1f);
         _fade = UiKit.Full(new ColorRect { Color = new Color(0.03f, 0.03f, 0.05f), MouseFilter = MouseFilterEnum.Ignore });
@@ -85,9 +75,6 @@ public partial class FinaleOverlay : Control
 
     public void ResetForLevel(LevelConfig cfg)
     {
-        _goal.Reset(cfg);
-        _bell.Reset(cfg);
-        _eyes.Reset();
         _subs.Clear();
         _question.Drop();
     }
@@ -102,31 +89,27 @@ public partial class FinaleOverlay : Control
         _question.Drop();
     }
 
+    /// Pusta kwestia zdejmuje poprzednią.
     void OnSaid(string who, string what)
     {
         if (!Visible) return;
         _subs.Clear();
-        _subs.Teacher(who, what, 1.7f + what.Length * 0.055f);
+        if (what != "") _subs.Teacher(who, what, 1.7f + what.Length * 0.055f);
     }
 
     void OnChoice(Question? q, float time)
     {
-        if (q == null) _question.Drop();
-        else if (Visible) _question.Ask(q, time);
+        if (q == null) { _question.Drop(); return; }
+        if (!Visible) return;
+        _question.Ask(q, time);
+        _question.OffsetTop += Drop;
+        _question.OffsetBottom += Drop;
     }
 
     public void Tick(float dt)
     {
         if (!Visible) return;
         var f = G.F;
-        bool play = G.S.Phase == GamePhase.Epilogue;
-        _live.Visible = play;
-        if (play)
-        {
-            _eyes.Tick(dt);
-            _goal.Tick();
-            _bell.Tick();
-        }
         _top.OffsetTop = 0f; _top.OffsetBottom = BarH * f.Bars;
         _bottom.OffsetTop = -BarH * f.Bars; _bottom.OffsetBottom = 0f;
         _fade.Visible = f.Fade > 0.003f;
@@ -139,7 +122,7 @@ public partial class FinaleOverlay : Control
         _big.Modulate = new Color(1f, 1f, 1f, f.BigA);
         _small.Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(f.BigA * 1.6f - 0.6f, 0f, 1f));
         _question.Tick(dt);
-        PlaceSubs(_question.Shown ? -_question.Room - 6f : -BarH - 26f);
+        PlaceSubs(_question.Shown ? Drop - _question.Room - 6f : -BarH - 26f);
         _subs.Tick(dt);
     }
 }

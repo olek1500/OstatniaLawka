@@ -15,6 +15,7 @@ public sealed class HandModel
 
     // Ugięcie: wskazujący, środkowy, serdeczny z małym, kciuk (0 = prosty, 1 = zaciśnięty) i rozstaw palców.
     float _i, _m, _r, _t, _s;
+    float _flat;
     bool _dirty = true;
 
     static readonly float[] FingerX = { -0.029f, -0.0095f, 0.0100f, 0.0285f };
@@ -62,6 +63,18 @@ public sealed class HandModel
 
     public Vector3 Elbow => Root.Transform * new Vector3(0f, 0f, ElbowZ);
 
+    /// 0 = palce zginają się w obu stawach, 1 = tylko w drugim: płasko pod telefonem i dopiero za krawędzią w górę.
+    public float Flat
+    {
+        get => _flat;
+        set
+        {
+            if (value == _flat) return;
+            _flat = value;
+            _dirty = true;
+        }
+    }
+
     /// Ustawia chwyt natychmiast.
     public void Snap(float index, float middle, float ring, float thumb, float spread)
     {
@@ -94,7 +107,7 @@ public sealed class HandModel
         {
             float c = k == 0 ? _i : k == 1 ? _m : k == 2 ? _r : Mathf.Min(1f, _r * 1.06f);
             float fan = -FingerX[k] * _side * 350f * _s * (1f - c);
-            _base[k].RotationDegrees = new Vector3(-80f * c, fan, 0f);
+            _base[k].RotationDegrees = new Vector3(-80f * c * (1f - _flat), fan, 0f);
             _tip[k].RotationDegrees = new Vector3(-95f * c, 0f, 0f);
         }
         _thumbBase.RotationDegrees = new Vector3(-10f - 38f * _t, (52f - 30f * _t) * _side, 0f);

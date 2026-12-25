@@ -3,18 +3,22 @@ using Godot;
 namespace OstatniaLawka;
 
 /// Ściąga ze sterowaniem: narysowane klawisze i myszka z podpisami. Czwarty wiersz tylko dla tego, co gracz ma i co go spotka.
+/// Egzamin i WF mają własne: telefon, litery i próg zdania albo ruch na bramce i jedna rada.
 public partial class ControlsSheet : Control
 {
     public const float W = 800f, H = 222f, ExtraH = 70f;
     const float Row = 76f, ColB = 462f;
-    bool _tube, _pouch, _answer;
+    bool _tube, _pouch, _answer, _exam, _pitch;
 
-    public bool HasExtras => _tube || _pouch || _answer;
+    /// Czy potrzebny jest czwarty wiersz. Egzamin ma go zawsze.
+    public bool HasExtras => _exam || (_pitch ? _pouch : _tube || _pouch || _answer);
 
     public ControlsSheet() => MouseFilter = MouseFilterEnum.Ignore;
 
     public void Fill(LevelConfig cfg)
     {
+        _exam = cfg.Exam;
+        _pitch = cfg.Where == Place.Pitch;
         _tube = Inventory.Has(ItemId.Tube) > 0;
         _pouch = Inventory.Has(ItemId.Pouches) > 0;
         _answer = cfg.Index >= 1;
@@ -23,6 +27,8 @@ public partial class ControlsSheet : Control
 
     public override void _Draw()
     {
+        if (_exam) { DrawExam(); return; }
+        if (_pitch) { DrawPitch(); return; }
         MouseRow(0f, 0, "LPM", "Spacja", 92f, "wdech");
         MouseRow(Row, 1, "PPM", "E", 44f, "wydech");
         UiKit.KeyCap(this, new Rect2(0f, Row * 2f + 10f, 62f, 46f), "Ctrl");
@@ -36,6 +42,61 @@ public partial class ControlsSheet : Control
         UiKit.Pen(this, new Vector2(ColB - 26f, 6f), new Vector2(ColB - 26f, H - 14f), UiKit.InkFaint, 2f, 7);
         if (HasExtras) DrawExtras();
     }
+
+    void DrawExam()
+    {
+        // lewa kolumna jak na zwykłej lekcji, środkowa to test i telefon
+        const float mid = 238f;
+        MouseShort(0f, 0, "LPM", "wdech");
+        MouseShort(Row, 1, "PPM", "wydech");
+        KeyShort(0f, Row * 2f, "Ctrl", 62f, "pod ławkę", 134f);
+        KeyShort(0f, Row * 3f, "Esc", 62f, "pauza", 134f);
+        UiKit.Pen(this, new Vector2(mid - 20f, 6f), new Vector2(mid - 20f, H + ExtraH - 14f), UiKit.InkFaint, 2f, 7);
+
+        KeyShort(mid, 0f, "Spacja", 92f, "telefon pod ławką", 262f);
+        for (int i = 0; i < 4; i++) UiKit.KeyCap(this, new Rect2(mid + i * 50f, Row + 10f, 44f, 46f), ExamState.Letter(i + 1));
+        Caption(mid + 210f, Row, 150f, "zaznacz");
+        KeyShort(mid, Row * 2f, "F", 44f, "arkusz", 100f);
+        KeyShort(mid + 186f, Row * 2f, "Q", 44f, "okno", 100f);
+        if (_tube) KeyShort(mid, Row * 3f, "1", 44f, "spluwka", 116f);
+        if (_pouch) KeyShort(mid + (_tube ? 186f : 0f), Row * 3f, "2", 44f, "saszetka", 130f);
+
+        DrawSetTransform(new Vector2(714f, 126f), 0.04f, Vector2.One);
+        UiKit.Sheet(this, new Rect2(-84f, -72f, 168f, 144f), UiKit.Note, 0f);
+        UiKit.WriteIn(this, UiKit.HandBold, "Zdaje się", -76f, -18f, 152f, 27, UiKit.Ink, HorizontalAlignment.Center);
+        UiKit.WriteIn(this, UiKit.HandBold, $"od {ExamState.Pass} z {ExamState.Count}", -76f, 32f, 152f, 30, UiKit.RedPen, HorizontalAlignment.Center);
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        UiKit.Tape(this, new Vector2(716f, 54f), 84f, 26f, -0.05f);
+    }
+
+    void DrawPitch()
+    {
+        UiKit.KeyCap(this, new Rect2(0f, 10f, 44f, 46f), "A");
+        UiKit.KeyCap(this, new Rect2(50f, 10f, 44f, 46f), "D");
+        Or(102f, 40f);
+        UiKit.ArrowCap(this, new Rect2(140f, 10f, 44f, 46f), -1f);
+        UiKit.ArrowCap(this, new Rect2(190f, 10f, 44f, 46f), 1f);
+        Caption(250f, 0f, 220f, "ruch na bramce");
+        MouseRow(Row, 0, "LPM", "Spacja", 92f, "wdech");
+        MouseRow(Row * 2f, 1, "PPM", "E", 44f, "wydech");
+        if (_pouch)
+        {
+            UiKit.Pen(this, new Vector2(0f, Row * 3f - 1f), new Vector2(W - 20f, Row * 3f - 1f), UiKit.InkFaint, 2f, 11);
+            Extra(0f, Row * 3f, "2", "", "saszetka");
+        }
+        const float x = 492f;
+        UiKit.Pen(this, new Vector2(x - 20f, 6f), new Vector2(x - 20f, H - 14f), UiKit.InkFaint, 2f, 7);
+        KeyShort(x, 0f, "Esc", 62f, "pauza", 120f);
+
+        DrawSetTransform(new Vector2(x + 142f, 146f), 0.018f, Vector2.One);
+        UiKit.Sheet(this, new Rect2(-148f, -62f, 296f, 124f), UiKit.Note, 0f);
+        for (int i = 0; i < PitchTip.Length; i++)
+            UiKit.WriteIn(this, UiKit.Hand, PitchTip[i], -136f, -31f + i * 27f, 272f, 21, i < 2 ? UiKit.Ink : UiKit.RedPen, HorizontalAlignment.Center);
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        UiKit.Tape(this, new Vector2(x + 144f, 84f), 84f, 26f, -0.05f);
+    }
+
+    static readonly string[] PitchTip = { "Zaciągaj się, gdy piłka", "jest daleko.", "Z vape'em w ręku", "nic nie złapiesz." };
 
     void DrawExtras()
     {
@@ -62,12 +123,26 @@ public partial class ControlsSheet : Control
         return x + 4f + Mathf.Min(UiKit.TextWidth(UiKit.Hand, action, 25), 160f) + 36f;
     }
 
-    void MouseRow(float y, int button, string name, string key, float keyWidth, string action)
+    void MouseRow(float y, int button, string name, string key, float keyWidth, string action, float width = 212f)
     {
         UiKit.MouseCap(this, new Rect2(2f, y + 4f, 40f, 58f), button);
         UiKit.Write(this, UiKit.PlainBold, name, 48f, y + 40f, 20, UiKit.Ink);
         UiKit.KeyCap(this, new Rect2(108f, y + 10f, keyWidth, 46f), key);
-        Caption(216f, y, 212f, action);
+        Caption(216f, y, width, action);
+    }
+
+    /// Mysz bez drugiego klawisza i sam klawisz, oba z podpisem tuż obok: ciasne wiersze egzaminu i WF.
+    void MouseShort(float y, int button, string name, string action)
+    {
+        UiKit.MouseCap(this, new Rect2(2f, y + 4f, 40f, 58f), button);
+        UiKit.Write(this, UiKit.PlainBold, name, 48f, y + 40f, 20, UiKit.Ink);
+        Caption(102f, y, 110f, action);
+    }
+
+    void KeyShort(float x, float y, string key, float keyWidth, string action, float width)
+    {
+        UiKit.KeyCap(this, new Rect2(x, y + 10f, keyWidth, 46f), key);
+        Caption(x + keyWidth + 12f, y, width, action);
     }
 
     void KeyRow(float y, string key, float keyWidth, string action)
