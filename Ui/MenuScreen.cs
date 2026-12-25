@@ -24,16 +24,18 @@ public partial class MenuScreen : UiScreen
         _title = UiKit.Place(new MenuTitle(), 0f, 0f, 64f, 22f, MenuTitle.W, MenuTitle.H);
         book.AddChild(_title);
 
-        var side = UiKit.Place(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 0f, 0f, 62f, 512f, 268f, 248f);
-        side.AddThemeConstantOverride("separation", 8);
+        var side = UiKit.Place(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 0f, 0f, 62f, 484f, 268f, 300f);
+        side.AddThemeConstantOverride("separation", 2);
         book.AddChild(side);
         _start = AddBtn(side, "Zacznij", true, StartChosen, 30);
+        var online = AddBtn(side, "Multiplayer", false, () => ((Game)GetTree().CurrentScene).OpenOnline());
+        online.Alignment = HorizontalAlignment.Left;
         var shop = AddBtn(side, "Sklepik", false, Bus.RaiseUiShop);
         _options = AddBtn(side, "Ustawienia", false, OpenSettings);
         var quit = AddBtn(side, "Wyjdź", false, Bus.RaiseUiQuit);
         shop.Alignment = _options.Alignment = quit.Alignment = HorizontalAlignment.Left;
         // portfel w tym samym wierszu co "Sklepik"
-        _wallet = UiKit.Place(new WalletTag(), 0f, 0f, 62f + 268f - WalletTag.W, 512f + 64f + 5f, WalletTag.W, WalletTag.H);
+        _wallet = UiKit.Place(new WalletTag(), 0f, 0f, 62f + 268f - WalletTag.W, 484f + 116f + 5f, WalletTag.W, WalletTag.H);
         book.AddChild(_wallet);
 
         const float px = NotebookSpread.Spine + 34f, pw = 440f;
