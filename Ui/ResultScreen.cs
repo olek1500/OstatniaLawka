@@ -15,7 +15,7 @@ public partial class ResultScreen : UiScreen
     ScoreTable _table = null!;
     StampMark _stamp = null!;
     InkButton _next = null!, _again = null!, _shop = null!;
-    bool _last;     // po ostatniej lekcji nie ma dokąd iść, więc główny przycisk otwiera sam sklepik
+    bool _last;     // egzamin: główny przycisk prowadzi do zakończenia
     GamePhase _kind = GamePhase.Caught;
 
     public override void Build()
@@ -52,11 +52,8 @@ public partial class ResultScreen : UiScreen
         AddBtn(row, "Menu", false, Bus.RaiseUiMenu, 24);
     }
 
-    void GoOn()
-    {
-        if (_last) Bus.RaiseUiShop();
-        else Bus.RaiseUiNext();
-    }
+    /// Po egzaminie nie ma następnej lekcji, jest zakończenie. Rozdziela to Game.
+    void GoOn() => Bus.RaiseUiNext();
 
     /// Wołane tuż przed Open(): wybiera wariant strony.
     public void Prepare(GamePhase kind) => _kind = kind;
@@ -74,8 +71,8 @@ public partial class ResultScreen : UiScreen
         _stamp.Visible = won && Results.NewBest;
         _last = cfg.Index >= Levels.All.Length - 1;
         _next.Visible = won;
-        _next.Text = _last ? "Sklepik" : "Na przerwę";
-        _shop.Visible = !won;
+        _next.Text = _last ? "„Pan zostanie”" : "Na przerwę";
+        _shop.Visible = !won || _last;
         _again.Primary = !won;
         _again.QueueRedraw();
 

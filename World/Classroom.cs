@@ -57,6 +57,8 @@ public partial class Classroom : Node3D, IModule
     public void ResetForLevel(LevelConfig cfg)
     {
         _lvl = Mathf.Clamp(cfg.Index, 0, SunY.Length - 1);
+        _summer = false;
+        if (_snowfall != null) _snowfall.Visible = true;
         ResetEvents(cfg);
         ResetWindow();
         SetupBoardText(cfg);
@@ -853,8 +855,28 @@ void fragment() {
         Outside(4, _treeMat, new Color("4a4040").Lerp(haze, 0.16f).Darkened(0.05f * i));
         Outside(5, _snowMat, SkyHor[i].Lerp(new Color("f6f9ff"), 0.6f - 0.09f * i).Darkened(0.05f * i));
         Outside(6, _flakeMat, new Color("ffffff").Darkened(0.05f * i));
+        if (_summer)
+        {
+            Outside(4, _treeMat, new Color("5f8a45"));
+            Outside(5, _snowMat, new Color("9cb86a"));
+        }
         _outLit = _hallLit = -1f;                              // PoseLight ma ustawić wszystko od nowa
     }
+
+    GpuParticles3D? _snowfall;
+    bool _summer;
+
+    /// Scena wrześniowa: bez śniegu, trawa i drzewa w liściach. Znika przy ResetForLevel.
+    public void SetSummer()
+    {
+        _summer = true;
+        if (_snowfall != null) _snowfall.Visible = false;
+        ApplyDaytime();
+        Pose();
+    }
+
+    /// Nowy tekst na tablicy bez resetu sali (napisy końcowe).
+    public void SetBoard(LevelConfig cfg) => SetupBoardText(cfg);
 
     void Outside(int slot, StandardMaterial3D m, Color c)
     {
@@ -914,6 +936,7 @@ void fragment() {
         snow.Position = V(-10.8f, 6.5f, -4f);
         snow.VisibilityAabb = new Aabb(V(-9f, -13f, -22f), V(18f, 15f, 42f));
         root.AddChild(snow);
+        _snowfall = snow;
     }
 
     GpuParticles3D Snow(int amount, float life, Vector3 extents, Vector3 dir, float spread, float v0, float v1, float size)

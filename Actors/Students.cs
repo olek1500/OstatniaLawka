@@ -125,6 +125,7 @@ public partial class Students : Node3D, IModule
                 new[] { Act.Listen, Act.Write, Act.PenSpin }),
         };
         foreach (var a in _late) { a.Late = true; a.M.Visible = false; }
+        BuildRookie();
 
         _phoneCast = new[] { dj, plaid, curly, tour };
         _askCast = new[] { plaid, dj, tour };
@@ -180,6 +181,7 @@ public partial class Students : Node3D, IModule
         G.S.SnitchStunned = 0f;
         _stunT = 0f;
 
+        StageCast(true, true, false);
         _phoneBy = _askBy = _walker = null;
         _pointLeft = _darkT = 0f;
         _latePos = Layout.DoorPos;
@@ -418,7 +420,7 @@ public partial class Students : Node3D, IModule
         if (_headless) return;                    // boty liczą tylko mechanikę
 
         // Distracted: prowadzący zajęty czymś innym, więc sala odpuszcza
-        bool facing = s.Teacher is TeacherState.Turning or TeacherState.Scanning or TeacherState.Walking or TeacherState.Investigating or TeacherState.Catching or TeacherState.Asking;
+        bool facing = _phase == GamePhase.Epilogue ? StageFacing : s.Teacher is TeacherState.Turning or TeacherState.Scanning or TeacherState.Walking or TeacherState.Investigating or TeacherState.Catching or TeacherState.Asking;
         if (facing != _facing)
         {
             _facing = facing;
@@ -440,6 +442,7 @@ public partial class Students : Node3D, IModule
             a.M.Animate(dt);
         }
         if (_screenLamp.Visible != _lampOn) _screenLamp.Visible = _lampOn;
+        PoseRookieDevice();
     }
 
     void TickMood(float dt)
@@ -633,6 +636,8 @@ public partial class Students : Node3D, IModule
 
         m.Neutral();
         bool crouch = a.Low, knocked = a.Snitch && _step == SnitchStep.Stunned;
+        if (a == _rookie) { RookiePose(a); return; }
+        if (a.Snitch && _snitchTalks) { SnitchTalk(a); return; }
         if (a.Walk) Sneak(a);
         else if (_phase == GamePhase.Caught && _phaseT > a.EndDelay && !knocked) { Stare(a); crouch = false; }
         else if (_phase == GamePhase.TimeUp && _phaseT > a.EndDelay) { Pack(a, _phaseT - a.EndDelay); crouch = false; }
@@ -1692,4 +1697,120 @@ public partial class Students : Node3D, IModule
     }
 
     static Vector3 Rummage(Actor a) => new(0.018f * Mathf.Sin(a.Clock * 15f), 0.022f * Mathf.Sin(a.Clock * 19f), 0f);
+
+    // ---------- sceny końcowe ----------
+
+    Actor _rookie = null!;
+    Node3D _rookDevice = null!;
+    bool _snitchTalks;
+    /// Epilog: prowadzący (gracz) właśnie patrzy na salę.
+    public bool StageFacing;
+    public RookieAct Rookie;
+    /// Wrzesień: kapuś odwraca się do gracza i mówi.
+    public void StageSnitchTalk(bool on) => _snitchTalks = on;
+
+    /// Student, który za pięć lat siedzi w ławce gracza.
+    void BuildRookie()
+    {
+        var c = Palette.Clothes;
+        _rookie = Seat(Layout.PlayerCol, Layout.PlayerRow, new() { Style = StudentHair.Curly, Cut = StudentTop.Hoodie, Skin = Palette.Skin[1], Hair = Palette.Hair[2], Top = c[0], Accent = c[2], Trousers = c[1], Bag = c[4], Brow = 1.2f },
+            new[] { Act.Write });
+        _rookie.Late = true;                          // poza mechaniką sali
+        _rookie.M.Visible = false;
+        _rookDevice = MeshKit.Pivot(this, Vector3.Zero, "UrzadzenieNastepcy");
+        MeshKit.Box(_rookDevice, new Vector3(0.036f, 0.022f, 0.11f), Palette.Clothes[2], Vector3.Zero);
+        MeshKit.Box(_rookDevice, new Vector3(0.02f, 0.013f, 0.03f), Palette.VapeTip, new Vector3(0f, 0f, 0.066f));
+        MeshKit.Add(_rookDevice, new BoxMesh { Size = new Vector3(0.02f, 0.004f, 0.05f) }, MeshKit.Mat(Palette.VapeLed, 0.5f, 0f, 2.5f), new Vector3(0f, 0.012f, -0.01f));
+        _rookDevice.Visible = false;
+    }
+
+    /// Kto siedzi na sali: zwykła obsada, kapuś i następca gracza.
+    public void StageCast(bool everyone, bool snitch, bool rookie)
+    {
+        foreach (var a in _all) if (!a.Late && !a.Snitch && a != _snitchStandIn) a.M.Visible = everyone;
+        _snitch.M.Visible = _snitchOn && snitch;
+        _snitchStandIn.M.Visible = !_snitchOn && everyone;
+        _rookie.M.Visible = rookie;
+        _rookDevice.Visible = false;
+        _snitchTalks = StageFacing = false;
+        Rookie = RookieAct.Write;
+        if (rookie) _rookie.M.ResetPose(_rookie.Seed);
+    }
+
+    public Vector3 RookieHead => _rookie.Pos + _rookie.M.HeadCenter;
+    public Vector3 RookieMouth => RookieHead + new Vector3(0f, -0.055f, -0.13f);
+
+    void RookiePose(Actor a)
+    {
+        var m = a.M;
+        switch (Rookie)
+        {
+            case RookieAct.Write:
+                Writing(a, 1f);
+                break;
+            case RookieAct.Inhale:
+            case RookieAct.Hold:
+                Spring(m, 15f, 0.8f);
+                m.Put(Ch.Lean, 24f);
+                m.Put(Ch.LookPitch, 6f);
+                m.HandR(m.HeadPoint(new Vector3(0.03f, -0.075f, -0.215f)), new Vector3(58f, 10f, 0f), 0.85f);
+                m.Pen = false;
+                m.Face(Rookie == RookieAct.Hold ? 0.2f : -0.1f, 0f, 0.5f, 0.1f, Rookie == RookieAct.Hold ? 1f : 0.55f);
+                break;
+            case RookieAct.Exhale:
+                Spring(m, 13f, 0.8f);
+                m.Put(Ch.Lean, 8f);
+                m.Put(Ch.LookPitch, -14f);
+                m.Pen = false;
+                m.Face(0.1f, 0.45f, 0.4f, 0f, 0.5f);
+                break;
+            case RookieAct.Innocent:
+                // wzór cnót: dłonie splecione, wzrok w suficie, pogwizduje
+                Spring(m, 20f, 0.72f);
+                m.Put(Ch.Lean, -2f);
+                m.Put(Ch.LookYaw, 16f * Mathf.Sin(a.Clock * 1.3f));
+                m.Put(Ch.LookPitch, -9f);
+                m.Put(Ch.PupY, 0.8f);
+                m.HandL(new Vector3(-0.03f, 0.786f, -0.44f), new Vector3(-4f, -62f, 0f), 0.4f);
+                m.HandR(new Vector3(0.04f, 0.800f, -0.44f), new Vector3(-4f, 62f, 0f), 0.4f);
+                m.Pen = false;
+                m.Face(0.05f, 0.28f + 0.1f * Mathf.Sin(a.Clock * 8f), 0.9f);
+                break;
+            case RookieAct.Caught:
+                Spring(m, 18f, 0.6f);
+                m.Put(Ch.Lean, -7f);
+                Turn(m, YawTo(a, G.S.CameraPos), 14f, 0.2f);
+                m.HandL(new Vector3(-0.44f, 1.10f, -0.10f), new Vector3(82f, 0f, 0f), 0f);
+                m.HandR(new Vector3(0.44f, 1.10f, -0.10f), new Vector3(82f, 0f, 0f), 0f);
+                m.Pen = false;
+                m.Face(-0.7f, 0.35f, 1f, 0.8f);
+                break;
+            case RookieAct.Relief:
+                Turn(m, YawTo(a, G.S.CameraPos), 10f, 0.2f);
+                m.Put(Ch.Lean, 6f);
+                m.Face(0.8f, 0.1f, 0.6f);
+                break;
+        }
+    }
+
+    void PoseRookieDevice()
+    {
+        bool shown = _rookie.M.Visible && Rookie is RookieAct.Inhale or RookieAct.Hold;
+        if (_rookDevice.Visible != shown) _rookDevice.Visible = shown;
+        if (!shown) return;
+        var m = _rookie.M;
+        var hand = _rookie.Pos + new Vector3(m.Now(Ch.RX), m.Now(Ch.RY), m.Now(Ch.RZ));
+        var mouth = RookieMouth;
+        var dir = (mouth - hand).Normalized();
+        _rookDevice.Position = hand.Lerp(mouth, 0.35f);
+        if (dir.LengthSquared() > 0.5f) _rookDevice.LookAt(_rookDevice.GlobalPosition - dir, Vector3.Up);
+    }
+
+    void SnitchTalk(Actor a)
+    {
+        Turn(a.M, a.YawToPlayer, 0f, 0.45f);
+        a.M.Put(Ch.Lean, 2f);
+        a.M.Pen = false;
+        a.M.Face(-0.35f, 0.18f + 0.18f * Mathf.Max(0f, Mathf.Sin(a.Clock * 11f)), 0.7f, 0.7f);
+    }
 }

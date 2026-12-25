@@ -111,6 +111,8 @@ public partial class Teacher : Node3D, IModule
         _m = new TeacherModel { Name = "Model" };
         AddChild(_m);
         _m.Construct(cfg.Look);
+        _stage = TeacherStage.None;
+        Visible = true;
         PlanBoardRate();
         ResetAi();
         _phase = G.S.Phase;
@@ -160,6 +162,7 @@ public partial class Teacher : Node3D, IModule
             _phase = s.Phase;
             OnPhase(from, _phase);
         }
+        if (_stage == TeacherStage.Off) return;
         _clock += dt;
         _t += dt;
         _legT += dt;
@@ -171,7 +174,8 @@ public partial class Teacher : Node3D, IModule
         _m.Neutral();
         Vector3 before = _pos;
         float gaze = 0f;
-        if (_farewell) TickFarewell(dt);
+        if (_stage != TeacherStage.None) TickStage(dt);
+        else if (_farewell) TickFarewell(dt);
         else
             switch (_st)
             {
@@ -1917,5 +1921,68 @@ public partial class Teacher : Node3D, IModule
         _forced = true;
         Place();
         _m.Settle();
+    }
+
+    // ------------------------------------------------------------------ sceny końcowe
+
+    TeacherStage _stage;
+    /// Na kogo patrzy w scenie (zwykle kamera).
+    public Vector3 StageLook = Layout.PlayerEye;
+
+    /// Wstawia prowadzącego w scenę końcową. None oddaje go zwykłej AI, Off chowa.
+    public void Stage(TeacherStage s)
+    {
+        if (_m == null) return;
+        bool jump = _stage is TeacherStage.None or TeacherStage.Off || s == TeacherStage.Front;
+        _stage = s;
+        Visible = s != TeacherStage.Off;
+        _legT = 0f;
+        if (s is TeacherStage.None or TeacherStage.Off || !jump) return;
+        _farewell = false;
+        _pos = s == TeacherStage.Front ? new Vector3(1.15f, 0f, -3.35f) : new Vector3(Layout.AisleX - 0.12f, 0f, 2.75f);
+        _yaw = _headYaw = _headAim = YawTo(_pos, StageLook);
+        _look = StageLook;
+        Place();
+        _m.Settle();
+    }
+
+    void TickStage(float dt)
+    {
+        _look = StageLook;
+        TurnTo(YawTo(_pos, _look), 6f, dt);
+        AimHead(dt, 8f);
+        _m.ChalkInHand = false;
+        if (_stage == TeacherStage.Front)
+        {
+            StandArms();
+            Face(Lip.Frown, 0.004f, 6f, 0.5f);
+            return;
+        }
+        Behind(false);
+        _m.Goal(Ch.Lean, 5f);
+        if (_stage == TeacherStage.Linger)
+        {
+            Behind(true);
+            Face(Lip.Flat, 0.012f, 2f, _legT % 5f > 3.4f ? 1f : 0f);
+            return;
+        }
+
+        // Vape: do ust (0-0.7), wdech (do 2.2), opuszczenie i długi, zadowolony wydech (2.7-4.3), od nowa po 6.5 s
+        float t = _legT % 6.5f;
+        Vector3 f = Forward(_headYaw), mouth = _m.HeadPos + f * 0.13f - new Vector3(0f, 0.115f, 0f);
+        Vector3 side = f.Cross(Vector3.Up), rest = _pos + f * 0.34f + side * 0.2f + new Vector3(0f, _m.ShoulderY - 0.20f, 0f);
+        float up = Smooth(0f, 0.7f, t) * (1f - Smooth(2.2f, 2.8f, t));
+        _m.DeviceInHand = true;
+        _m.HoldR = Hold.World;
+        _m.HandR = rest.Lerp(mouth - new Vector3(0f, 0.085f, 0f), up) + side * 0.05f * Mathf.Sin(up * Pi);
+        _m.PoleR = new Vector3(0.9f, -0.7f, 0.2f);
+        _m.Goal(Ch.IkR, 1f);
+        _m.Goal(Ch.CurlR, 0.75f);
+        bool pull = t > 0.7f && t < 2.2f, blow = t > 2.7f && t < 4.3f;
+        _m.Goal(Ch.HeadPitch, blow ? 14f : 0f);
+        Face(blow ? Lip.Small : pull ? Lip.Small : Lip.Smirk, blow ? 0.02f : 0.006f, blow ? -6f : 0f, blow ? 0f : 0.6f);
+        if (!blow) return;
+        Vector3 dir = (f + new Vector3(0f, 0.55f, 0f) + side * 0.5f).Normalized();
+        Bus.RaiseSmoke(0.75f * dt / 1.6f, mouth + dir * 0.06f, dir, false);
     }
 }

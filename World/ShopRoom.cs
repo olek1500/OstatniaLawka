@@ -96,12 +96,13 @@ public partial class ShopRoom : Node3D, IModule
     /// Wejście do sklepiku samo resetuje lekcję, więc trwającej wizyty nie wolno tu przerwać.
     public void ResetForLevel(LevelConfig cfg)
     {
+        Stage(false);
         if (_open) RefreshPrices();
     }
 
     void OnPhase(GamePhase from, GamePhase to)
     {
-        if (to == GamePhase.Shop) Open(); else Close();
+        if (to == GamePhase.Shop) Open(); else if (!_staged) Close();
     }
 
     void Open()
@@ -137,7 +138,8 @@ public partial class ShopRoom : Node3D, IModule
 
     public void Tick(float dt)
     {
-        if (G.S.Phase != GamePhase.Shop) { Close(); return; }
+        if (_staged && G.S.Phase != GamePhase.Ending) Stage(false);
+        if (G.S.Phase != GamePhase.Shop && !_staged) { Close(); return; }
         Open();
         _time += dt;
         _enter += dt;
@@ -147,7 +149,7 @@ public partial class ShopRoom : Node3D, IModule
         if (!_greeted && _enter > 0.45f)
         {
             _greeted = true;
-            if (_busy <= 0f)
+            if (_busy <= 0f && !_staged)
             {
                 _krysia.Greet();
                 Say(Welcome[_welcome++ % Welcome.Length], 3.4f);
@@ -167,6 +169,72 @@ public partial class ShopRoom : Node3D, IModule
         PoseSlots(dt);
         PoseLight(dt);
         PoseCat(dt);
+        PoseBin();
+    }
+
+    // ================= zakończenie "Rzuciłem" =================
+
+    static readonly Vector3 BinAt = new(-1.72f, 0f, 0.35f);
+    bool _staged;
+    float _toss = -1f, _binLook;
+    Node3D? _bin, _junk;
+
+    /// Scena końcowa w fazie Ending: ten sam sklepik, ale z koszem i bez zakupów.
+    public void Stage(bool on)
+    {
+        if (on == _staged) return;
+        _staged = on;
+        if (on)
+        {
+            if (_bin == null) BuildBin();
+            _open = false;
+            Open();
+            _toss = -1f;
+            foreach (var s in _slots) s.Price.Visible = false;
+        }
+        else
+        {
+            foreach (var s in _slots) s.Price.Visible = true;
+            Close();
+        }
+        _bin!.Visible = on;
+        _junk!.Visible = false;
+    }
+
+    public void StageSay(string text, float time) => Say(text, time);
+    public void StageGift() { _busy = 3f; _krysia.Sell(); }
+    /// Urządzenie leci z ręki gracza do kosza.
+    public void StageToss() => _toss = _time;
+    public bool Tossing => _toss >= 0f;
+    public bool Tossed => _toss >= 0f && _time - _toss > 0.75f;
+
+    void BuildBin()
+    {
+        _bin = MeshKit.Pivot(this, BinAt, "Kosz");
+        var steel = new Color("5d6f73");
+        MeshKit.Cyl(_bin, 0.24f, 0.19f, 0.66f, steel, V(0f, 0.33f, 0f), null, 24);
+        MeshKit.Cyl(_bin, 0.215f, 0.215f, 0.012f, new Color("15181a"), V(0f, 0.662f, 0f), null, 24);
+        MeshKit.Add(_bin, new TorusMesh { InnerRadius = 0.215f, OuterRadius = 0.255f }, MeshKit.Mat(steel.Lightened(0.25f)), V(0f, 0.665f, 0f));
+        MeshKit.Box(_bin, V(0.2f, 0.13f, 0.006f), Palette.Paper, V(0f, 0.42f, 0.222f), V(-4f, 0f, 2f));
+        MeshKit.Box(_bin, V(0.13f, 0.014f, 0.008f), Palette.Red, V(0f, 0.445f, 0.226f), V(-4f, 0f, 2f));
+        MeshKit.Box(_bin, V(0.09f, 0.012f, 0.008f), Palette.Ink, V(0f, 0.405f, 0.223f), V(-4f, 0f, 2f));
+        _junk = MeshKit.Pivot(this, Vector3.Zero, "Urzadzenie");
+        MeshKit.Box(_junk, V(0.05f, 0.15f, 0.03f), Palette.Vape, Vector3.Zero);
+        MeshKit.Box(_junk, V(0.028f, 0.04f, 0.018f), Palette.VapeTip, V(0f, 0.092f, 0f));
+        MeshKit.Add(_junk, new BoxMesh { Size = V(0.012f, 0.05f, 0.004f) }, MeshKit.Mat(Palette.VapeLed, 0.5f, 0f, 2f), V(0f, 0.02f, 0.017f));
+    }
+
+    void PoseBin()
+    {
+        if (!_staged || _junk == null) return;
+        float k = _toss < 0f ? -1f : (_time - _toss) / 0.75f;
+        _junk.Visible = k is >= 0f and < 1f;
+        if (!_junk.Visible) return;
+        var from = Cam.Position + V(0.28f, -0.34f, -0.7f);
+        var p = from.Lerp(BinAt + V(0f, 0.66f, 0f), k);
+        p.Y += 0.75f * 4f * k * (1f - k) * 0.5f;
+        _junk.Position = p;
+        _junk.RotationDegrees = V(420f * k, 60f * k, 200f * k);
     }
 
     void Say(string text, float time)
@@ -245,7 +313,9 @@ public partial class ShopRoom : Node3D, IModule
         _zoom = MeshKit.Damp(_zoom, want, 3.2f, dt);
         var sway = V(0.007f * Mathf.Sin(_time * 0.53f), 0.005f * Mathf.Sin(_time * 0.81f + 1f), 0f);
         Cam.Position = CamFrom.Lerp(CamAt, k) + _zoom + sway;
-        Cam.RotationDegrees = V(Mathf.Lerp(-6f, CamPitch, k), Mathf.Lerp(-7f, 0f, k), 0f);
+        // scena końcowa: wzrok idzie za urządzeniem do kosza i wraca
+        _binLook = MeshKit.Damp(_binLook, _staged && _toss >= 0f && _time - _toss < 2.1f ? 1f : 0f, 5f, dt);
+        Cam.RotationDegrees = V(Mathf.Lerp(-6f, CamPitch, k) - 12f * _binLook, Mathf.Lerp(-7f, 0f, k) + 9f * _binLook, 0f);
 
         // przy ekranie węższym niż 16:9 poszerzamy kąt, żeby towary nie uciekły za prawy brzeg
         var size = GetViewport().GetVisibleRect().Size;

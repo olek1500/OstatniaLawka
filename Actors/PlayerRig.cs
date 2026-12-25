@@ -422,7 +422,7 @@ public partial class PlayerRig : Node3D, IModule
         _phaseT += dt;
         bool playing = _phase == GamePhase.Playing;
         if (!playing) StopMechanics(false);
-        if (_phase == GamePhase.Shop) return;   // sala czeka, kamerą rządzi ShopRoom
+        if (Phases.Away(_phase)) return;   // sala czeka, kamerą rządzi ShopRoom albo Finale
 
         _duck = Mathf.MoveToward(_duck, playing && G.In.Duck ? 1f : 0f, dt / DuckTime);
         UpdateLook(dt);
@@ -447,7 +447,7 @@ public partial class PlayerRig : Node3D, IModule
     {
         bool skippedIntro = from == GamePhase.Intro && to == GamePhase.Playing && _phaseT < IntroTime;
         _phaseT = 0f;
-        if (to == GamePhase.Shop)
+        if (Phases.Away(to))
         {
             _raise = _tube = _duck = 0f;
             _body.Visible = _dots.Visible = false;
@@ -455,7 +455,7 @@ public partial class PlayerRig : Node3D, IModule
             UpdateVivid();
             return;
         }
-        if (from == GamePhase.Shop) _cut = 1f;   // kamera wraca ze sklepiku cięciem, nie ma z czego płynąć
+        if (Phases.Away(from)) _cut = 1f;   // kamera wraca ze sklepiku cięciem, nie ma z czego płynąć
         else if (to == GamePhase.Menu || skippedIntro)
         {
             _cutFrom = _pose;
@@ -958,7 +958,7 @@ public partial class PlayerRig : Node3D, IModule
 
     void UpdateBody(float dt)
     {
-        bool shown = _phase is not (GamePhase.Menu or GamePhase.Shop) && (_phase != GamePhase.Intro || _phaseT > IntroTime * 0.85f);
+        bool shown = _phase != GamePhase.Menu && !Phases.Away(_phase) && (_phase != GamePhase.Intro || _phaseT > IntroTime * 0.85f);
         if (_body.Visible != shown) _body.Visible = shown;
         _reachT = Mathf.Max(0f, _reachT - dt);
 

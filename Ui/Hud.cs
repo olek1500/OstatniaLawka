@@ -10,6 +10,7 @@ public partial class Hud : CanvasLayer, IModule
 
     Control _root = null!;
     PlayOverlay _play = null!;
+    FinaleOverlay _finale = null!;
     MenuScreen _menu = null!;
     IntroScreen _intro = null!;
     PauseScreen _pause = null!;
@@ -34,6 +35,8 @@ public partial class Hud : CanvasLayer, IModule
         AddChild(_root);
         _play = Add(new PlayOverlay());
         _play.Build();
+        _finale = Add(new FinaleOverlay());
+        _finale.Build();
         _menu = AddScreen(new MenuScreen());
         _intro = AddScreen(new IntroScreen());
         _pause = AddScreen(new PauseScreen());
@@ -76,6 +79,7 @@ public partial class Hud : CanvasLayer, IModule
     public void ResetForLevel(LevelConfig cfg)
     {
         _play.ResetForLevel(cfg);
+        _finale.ResetForLevel(cfg);
         _intro.Fill(cfg);
         _resultIn = -1f;
     }
@@ -88,6 +92,7 @@ public partial class Hud : CanvasLayer, IModule
         if (_menu.Active) _menu.Tick(dt);
         if (_shop.Active) _shop.Tick(dt);
         _play.Tick(dt, _phase == GamePhase.Playing);
+        _finale.Tick(dt);
 
         if (_resultIn < 0f) return;
         _resultIn -= dt;
@@ -137,9 +142,15 @@ public partial class Hud : CanvasLayer, IModule
         if (p != GamePhase.Paused) _pause.Close();
         if (p != GamePhase.Shop) _shop.Close();
         _result.Close();
+        if (p is not (GamePhase.Epilogue or GamePhase.Ending or GamePhase.Paused)) _finale.Leave();
 
         switch (p)
         {
+            case GamePhase.Epilogue:
+            case GamePhase.Ending:
+                _play.Leave();
+                _finale.Enter();
+                break;
             case GamePhase.Menu:
                 _play.Leave();
                 if (!_menu.Active) _menu.Open();

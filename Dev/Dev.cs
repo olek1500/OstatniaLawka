@@ -14,20 +14,22 @@ public sealed class Dev
     readonly string? _shots;
     readonly int _bot;
     public int Seed = 7;
+    bool _final;   // --final przechodzi wszystkie zakończenia bez okna
     string? _only; // --only=14,15 robi tylko zrzuty o tych początkach nazw
 
     Dev(Game g, string? shots, int bot) { _g = g; _shots = shots; _bot = bot; }
 
     public static Dev? FromArgs(Game g)
     {
-        string? shots = null, only = null; int bot = 0;
+        string? shots = null, only = null; int bot = 0; bool final = false;
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--shots=")) shots = a[8..];
             if (a.StartsWith("--only=")) only = a[7..];
+            if (a == "--final") final = true;
             if (a.StartsWith("--bot=")) bot = int.Parse(a[6..], CultureInfo.InvariantCulture);
         }
-        return shots == null && bot == 0 ? null : new Dev(g, shots, bot) { _only = only };
+        return shots == null && bot == 0 && !final ? null : new Dev(g, shots, bot) { _only = only, _final = final };
     }
 
     public void Start()
@@ -38,8 +40,9 @@ public sealed class Dev
 
     public void Frame(float dt)
     {
+        if (_final) { RunFinales(); _g.GetTree().Quit(); _final = false; return; }
         if (_shots != null) ShotFrame();
-        else BotFrame();
+        else if (_bot > 0) BotFrame();
     }
 
     // ---------- zrzuty ----------
@@ -51,6 +54,110 @@ public sealed class Dev
     { G.In.Inhale = inhale; G.In.Exhale = exhale; G.In.Duck = duck; G.In.Fan = fan; G.In.Look = Vector2.Zero; G.In.WindowPressed = false; G.In.Tube = false; G.In.PouchPressed = false; G.In.Answer = 0; }
 
     void Play(int level) { Keys(); _g.StartLevel(level); Sim(3f); _g.SetPhase(GamePhase.Playing); Sim(0.5f); }
+
+    /// Przewija od razu do epilogu i czeka, aż zniknie czarny ekran.
+    void Teach()
+    {
+        Keys();
+        _g.PlayFinale(EndingKind.Zastepstwo);
+        _g.Finale.RestartEpilogue();
+        while (G.S.Phase != GamePhase.Epilogue) _g.Step(1f / 60f);
+        Sim(1.2f);
+    }
+
+    void LookAtKid()
+    {
+        for (int i = 0; i < 12; i++)
+        {
+            Vector3 f = G.S.CameraForward, to = _g.Students.RookieHead - G.S.CameraPos;
+            G.In.Look = new Vector2((Mathf.Atan2(f.X, f.Z) - Mathf.Atan2(to.X, to.Z)) * 500f, 0f);
+            _g.Step(1f / 60f);
+        }
+        G.In.Look = Vector2.Zero;
+    }
+
+    /// Pilnuje klasy: czeka na wdech, odwraca się i celuje w ławkę. delay i hand opisują, jak bardzo jest człowiekiem.
+    bool CatchKid(float delay = 0f, float hand = 1f)
+    {
+        float heard = 0f, look = 0f;
+        while (G.S.Phase == GamePhase.Epilogue)
+        {
+            bool busy = _g.Students.Rookie is RookieAct.Inhale or RookieAct.Hold or RookieAct.Exhale;
+            heard = busy ? heard + 1f / 60f : 0f;
+            if (heard > delay) look = 0.9f;
+            look -= 1f / 60f;
+            Keys(inhale: look <= 0f, exhale: look > 0f);
+            var f = G.S.CameraForward;
+            if (look > 0f && f.Z > 0.7f)
+            {
+                var to = _g.Students.RookieHead - G.S.CameraPos;
+                G.In.Look = new Vector2(Mathf.Clamp((Mathf.Atan2(f.X, f.Z) - Mathf.Atan2(to.X, to.Z)) * 500f * hand, -40f * hand, 40f * hand), 0f);
+            }
+            _g.Step(1f / 60f);
+        }
+        Keys();
+        return G.S.Suspicion >= 1f;
+    }
+
+    /// Przechodzi wszystkie zakończenia do menu i drukuje, czy każde się domyka.
+    void RunFinales()
+    {
+        void Finish(string name, int expect)
+        {
+            int f = 0;
+            while (G.S.Phase != GamePhase.Menu && f++ < 60 * 240)
+            {
+                if (f % 60 == 0) _g.Finale.Skip();
+                _g.Step(1f / 60f);
+            }
+            GD.Print($"{name}: faza={G.S.Phase} po {f / 60} s, poziom={G.Level.Index}, zakonczenia={SaveData.Endings}, ok={G.S.Phase == GamePhase.Menu && (SaveData.Endings & expect) != 0}");
+        }
+        SaveData.Endings = 0;
+        Teach(); bool a = CatchKid(); Sim(5f); G.In.Answer = 1; Sim(0.1f); Keys(); Finish($"zlapany={a}, uwaga", 1);
+        Teach(); a = CatchKid(); Sim(5f); G.In.Answer = 2; Sim(0.1f); Keys(); Finish($"zlapany={a}, nic nie widzialem", 1);
+        Teach(); Keys(inhale: true); while (G.S.Phase == GamePhase.Epilogue) _g.Step(1f / 60f); GD.Print($"tablica={G.S.BoardProgress:0.00}"); Finish("niezlapany", 1);
+        Keys(); _g.PlayFinale(EndingKind.Zastepstwo); Finish("calosc bez grania", 1);
+        Keys(); _g.PlayFinale(EndingKind.Rzucilem); Finish("rzucilem", 2);
+        Keys(); _g.PlayFinale(EndingKind.Wrzesien); Finish("wrzesien", 4);
+        // czy gra sama trafia we właściwe zakończenie
+        void Check(string what, bool ok) => GD.Print($"{(ok ? "OK  " : "BLAD")} {what} (faza={G.S.Phase}, {G.F.Big})");
+        void Exam(bool touch, bool right)
+        {
+            Play(4);
+            if (touch) Bus.RaiseInhaleStarted();
+            if (right) Bus.RaiseQuestionAnswered(AnswerResult.Right);
+            G.S.TimeLeft = 0.05f;
+            Sim(0.3f);
+        }
+        SaveData.ExamFails = 0; SaveData.Endings = 0;
+        Exam(false, true); Check("czysty egzamin -> Rzucilem", G.S.Phase == GamePhase.Ending && G.F.Big == "Egzamin zdany"); _g.ToMenu();
+        Exam(false, false); Check("bez odpowiedzi -> zwykle oblanie", G.S.Phase == GamePhase.TimeUp && SaveData.ExamFails == 1);
+        Exam(true, true); Check("buch na egzaminie -> zwykle oblanie", G.S.Phase == GamePhase.TimeUp && SaveData.ExamFails == 2);
+        Bus.RaiseUiRestart(); Check("druga powtorka -> egzamin", G.S.Phase == GamePhase.Intro);
+        Exam(true, false); Bus.RaiseUiRestart(); Sim(0.1f); Check("trzecia powtorka -> Wrzesien", G.S.Phase == GamePhase.Ending && G.F.Big == "Wrzesień" && SaveData.ExamFails == 0); _g.ToMenu();
+        Play(4); Bus.RaiseUiNext(); Check("po egzaminie -> Zastepstwo", G.S.Phase == GamePhase.Ending && _g.Finale.Cam.Current); _g.ToMenu();
+        Play(1); Bus.RaiseUiNext(); Check("po zwyklej lekcji -> sklepik", G.S.Phase == GamePhase.Shop); _g.ToMenu();
+        Teach(); Keys(inhale: true); Sim(2f); float b0 = G.S.BoardProgress; _g.PauseNow(); Sim(1f); Check("pauza w epilogu", G.S.Phase == GamePhase.Paused);
+        Bus.RaiseUiResume(); Check("powrot do epilogu", G.S.Phase == GamePhase.Epilogue && G.S.BoardProgress == b0 && b0 > 0.01f);
+        _g.PauseNow(); Bus.RaiseUiRestart(); Keys(); Sim(0.5f); Check("od nowa w epilogu", G.S.Phase == GamePhase.Epilogue && G.S.BoardProgress < 0.01f); _g.ToMenu();
+        Check("menu po epilogu", G.S.Phase == GamePhase.Menu && G.Level == Levels.All[4] && _g.Player.Cam.Current);
+        Play(0); Check("zwykla lekcja po wszystkim", G.S.Phase == GamePhase.Playing && _g.Player.Cam.Current && _g.Teacher.Visible); _g.ToMenu();
+        // ile zajmuje złapanie przy różnych ziarnach
+        foreach (var (who, delay, hand) in new[] { ("idealny", 0f, 1f), ("czlowiek", 0.35f, 0.5f), ("spozniony", 0.8f, 0.4f) })
+        {
+            int won = 0; float sum = 0f, board = 0f;
+            for (int i = 0; i < 40; i++)
+            {
+                G.Rng = new Random(i);
+                Teach();
+                float t0 = G.S.TimeLeft;
+                bool c = CatchKid(delay, hand);
+                board += G.S.BoardProgress;
+                if (c) { won++; sum += t0 - G.S.TimeLeft; }
+            }
+            GD.Print($"epilog, {who}: zlapany {won}/40, srednio po {(won > 0 ? sum / won : 0):0} s, tablica {board / 40:0.00}");
+        }
+    }
 
     void BuildShots()
     {
@@ -93,6 +200,23 @@ public sealed class Dev
         _list.Add(("4_saszetka", () => { Play(3); G.In.PouchPressed = true; _g.Step(1f / 60f); Keys(); }, 0.5f));
         _list.Add(("5_sklepik", () => { Keys(); Inventory.Money = 180; _g.OpenShop(2); }, 2.5f));
         _list.Add(("5_sklepik_wybor", () => { Bus.RaiseUiShopHover(ItemId.Tube); }, 1f));
+        _list.Add(("6_zostanie", () => { Keys(); _g.PlayFinale(EndingKind.Zastepstwo); }, 4.4f));
+        _list.Add(("6_wdech", () => { Keys(); _g.PlayFinale(EndingKind.Zastepstwo); }, 10.4f));
+        _list.Add(("6_komisja", () => { Keys(); _g.PlayFinale(EndingKind.Zastepstwo); }, 13.2f));
+        _list.Add(("6_lata", () => { Keys(); _g.PlayFinale(EndingKind.Zastepstwo); while (G.F.Big == "") _g.Step(1f / 60f); }, 1.5f));
+        _list.Add(("6_tablica", () => { Teach(); Keys(inhale: true); }, 9f));
+        _list.Add(("6_sala", () => { Teach(); while (_g.Students.Rookie != RookieAct.Inhale) _g.Step(1f / 60f); Sim(0.5f); Keys(exhale: true); Sim(0.3f); LookAtKid(); }, 0.03f));
+        _list.Add(("6_wybor", () => { Teach(); CatchKid(); }, 5.2f));
+        _list.Add(("6_napisy", () => { Teach(); CatchKid(); Sim(5f); G.In.Answer = 2; Sim(0.1f); Keys(); while (G.F.Music <= 0f) _g.Step(1f / 60f); }, 4.5f));
+        _list.Add(("6_kosz", () => { Keys(); _g.PlayFinale(EndingKind.Rzucilem); while (!_g.Shop.Tossing) _g.Step(1f / 60f); }, 0.4f));
+        _list.Add(("6_drozdzowka", () => { Keys(); _g.PlayFinale(EndingKind.Rzucilem); while (!_g.Shop.Tossed) _g.Step(1f / 60f); }, 5.4f));
+        _list.Add(("6_dym_z_ust", () => { Teach(); Keys(inhale: true); while (G.S.Phase == GamePhase.Epilogue) _g.Step(1f / 60f); }, 6f));
+        _list.Add(("6_karta", () => { Keys(); _g.PlayFinale(EndingKind.Rzucilem); while (!G.F.Big.StartsWith("Rzuci")) _g.Step(1f / 60f); }, 1.5f));
+        _list.Add(("6_xpauza", () => { Teach(); Keys(inhale: true); Sim(6f); _g.PauseNow(); }, 0f));
+        _list.Add(("6_xwygrana", () => { Play(4); G.S.Goal = 1f; G.S.GoalReached = true; G.S.Score = 640; }, 4f));
+        _list.Add(("6_xmenu", () => { Keys(); SaveData.Endings = 1; SaveData.Unlocked = 5; _g.ToMenu(); }, 2.5f));
+        _list.Add(("6_wrzesien", () => { Keys(); _g.PlayFinale(EndingKind.Wrzesien); }, 7.5f));
+        _list.Add(("6_kapus", () => { Keys(); _g.PlayFinale(EndingKind.Wrzesien); }, 12.4f));
         if (_only != null) _list.RemoveAll(x => !Array.Exists(_only.Split(','), o => x.name.StartsWith(o)));
         DirAccess.MakeDirRecursiveAbsolute(_shots!);
     }

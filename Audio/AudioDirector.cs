@@ -63,7 +63,7 @@ public partial class AudioDirector : Node3D, IModule
     AudioStreamPlayer[] _flatPool = null!;
     AudioStreamPlayer3D[] _spacePool = null!;
     AudioStreamPlayer _ui = null!;
-    Loop _inhale = null!, _exhale = null!, _windIn = null!, _windOut = null!, _room = null!, _hum = null!, _drone = null!, _bass = null!, _brush = null!;
+    Loop _rookIn = null!, _rookOut = null!, _inhale = null!, _exhale = null!, _windIn = null!, _windOut = null!, _room = null!, _hum = null!, _drone = null!, _bass = null!, _brush = null!;
     Loop _phone = null!, _crackle = null!, _gale = null!, _murmur = null!, _fan = null!, _hiss = null!, _boil = null!, _snore = null!, _purr = null!, _cafe = null!;
     Loop[] _evLoops = null!;                        // pętle zdarzeń: gasną razem z nimi
     Speaker _teacherVoice = null!, _studentVoice = null!, _radioVoice = null!;
@@ -111,6 +111,7 @@ public partial class AudioDirector : Node3D, IModule
         Bus.PhaseChanged += OnPhase;
         Bus.TeacherChanged += OnTeacher;
         Bus.TeacherSaid += OnTeacherSaid;
+        Bus.FinaleCue += OnFinaleCue;
         Bus.StudentSaid += OnStudentSaid;
         Bus.InhaleStarted += OnInhaleStarted;
         Bus.InhaleEnded += OnInhaleEnded;
@@ -139,6 +140,7 @@ public partial class AudioDirector : Node3D, IModule
         Bus.PhaseChanged -= OnPhase;
         Bus.TeacherChanged -= OnTeacher;
         Bus.TeacherSaid -= OnTeacherSaid;
+        Bus.FinaleCue -= OnFinaleCue;
         Bus.StudentSaid -= OnStudentSaid;
         Bus.InhaleStarted -= OnInhaleStarted;
         Bus.InhaleEnded -= OnInhaleEnded;
@@ -254,6 +256,8 @@ public partial class AudioDirector : Node3D, IModule
         AddChild(_ui);
 
         _inhale = NewLoop(inhale, NewFlat(SfxBus), 22f, 28f);
+        _rookIn = NewLoop(inhale, NewSpace(SfxBus, 11f), 16f, 24f);
+        _rookOut = NewLoop(exhale, NewSpace(SfxBus, 11f), 14f, 12f);
         _exhale = NewLoop(exhale, NewFlat(SfxBus), 18f, 16f);
         _windIn = NewLoop(wind, NewSpace(AmbientBus, 4f), 6f, 9f);
         _windOut = NewLoop(wind, NewFlat(AmbientBus), 1f, 1f);
@@ -522,7 +526,7 @@ public partial class AudioDirector : Node3D, IModule
         if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
         if (_hurtAt == _now) return;                           // "Ała!" zagrało już przy trafieniu
         // Pytanie pada w Begin(), czyli przed EventStarted; wszystko inne mówi kapuś.
-        _studentAt = _ev == "pytanie" && !_evOn ? AskerPos : SnitchPos;
+        _studentAt = _ev == "pytanie" && !_evOn ? AskerPos : Phases.Away(G.S.Phase) ? G.F.RookAt : SnitchPos;
         _studentVoice.Say(text, 1.62f, -5f, 0f);
     }
 
@@ -926,6 +930,7 @@ public partial class AudioDirector : Node3D, IModule
         TickEvent(s, dt);
         TickItems(s, dt);
         TickShop(s, dt);
+        TickFinale(s);
         TickCues(dt);
         _teacherVoice.Tick(dt, s.TeacherHead);
         _studentVoice.Tick(dt, _studentAt);
@@ -1097,8 +1102,33 @@ public partial class AudioDirector : Node3D, IModule
         else if (s.Phase == GamePhase.Intro) bass = 0.40f;
         else if (play && s.Gaze <= 0.001f) bass = 0.24f * (1f - 0.8f * Mathf.Clamp(_tense, 0f, 1f));
         if (_evOn && _ev is "telefon" or "radiowezel" || _ask > 0f) bass *= 0.35f;   // dwie melodie naraz to hałas
+        if (Phases.Away(s.Phase) && s.Phase != GamePhase.Shop) { bass = 0.75f * G.F.Music; brush = 0.20f * G.F.Music; }
         _bass.Target = bass;
         _brush.Target = brush;
+    }
+
+    // ---------- sceny końcowe ----------
+
+    void TickFinale(GameState s)
+    {
+        bool on = s.Phase == GamePhase.Epilogue;
+        _rookIn.Position = _rookOut.Position = G.F.RookAt;
+        _rookIn.Target = on ? 0.85f * G.F.RookIn : 0f;
+        _rookIn.Pitch = 0.95f + 0.3f * G.F.RookIn;
+        _rookOut.Target = on ? 0.9f * G.F.RookOut : 0f;
+        _rookOut.Pitch = 1.05f;
+    }
+
+    void OnFinaleCue(string id)
+    {
+        switch (id)
+        {
+            case "kosz": Flat(_slam, -9f, 1.7f); Flat(_led[1], -4f, 0.7f); break;
+            case "dzwonek": At(_bell, BellPos, -6f, 1f, 9f); break;
+            case "akord": Flat(_won, -6f); break;
+            case "wpadka": Flat(_alarm[1], -7f); break;
+            case "krok": Flat(_plink, -14f, 0.75f); break;
+        }
     }
 
     // ---------- klocki ----------
