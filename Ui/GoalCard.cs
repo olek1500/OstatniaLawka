@@ -46,7 +46,7 @@ public partial class GoalCard : Control
             return;
         }
 
-        UiKit.WriteIn(this, UiKit.Hand, "Cel lekcji", 20f, 42f, 200f, 25, UiKit.Ink);
+        UiKit.WriteIn(this, UiKit.Hand, ReferenceEquals(G.Level, Levels.Epilogue) ? "Tablica" : "Cel lekcji", 20f, 42f, 200f, 25, UiKit.Ink);
         UiKit.WriteIn(this, UiKit.PlainBold, $"{(int)(Mathf.Clamp(s.Goal, 0f, 1f) * 100f)}%", 220f, 42f, W - 240f, 22, UiKit.InkSoft, HorizontalAlignment.Right);
 
         float done = Mathf.Clamp(s.Goal, 0f, 1f) * _boxes, step = (W - 40f) / Mathf.Max(_boxes, 7);
@@ -64,7 +64,7 @@ public partial class GoalCard : Control
         UiKit.Hatch(this, new Rect2(bar.Position, new Vector2(bar.Size.X * Mathf.Clamp(s.Goal, 0f, 1f), bar.Size.Y)), UiKit.Ink, 6f, 2.2f);
         UiKit.PenRect(this, bar, UiKit.Ink, 2f, 31, 1.5f);
 
-        UiKit.WriteIn(this, UiKit.Plain, $"Punkty: {s.Score}", 20f, 148f, 180f, 20, UiKit.Ink);
+        UiKit.WriteIn(this, UiKit.Plain, ReferenceEquals(G.Level, Levels.Epilogue) ? "Zapełnij przed dzwonkiem" : $"Punkty: {s.Score}", 20f, 148f, W - 40f, 20, UiKit.Ink);
         if (s.Combo > 1)
             UiKit.WriteIn(this, UiKit.Hand, $"seria x{s.Combo}", 200f, 149f, W - 220f, 22, UiKit.RedPen, HorizontalAlignment.Right);
     }

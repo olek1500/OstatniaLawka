@@ -13,6 +13,9 @@ public static class SaveData
     public static float Volume = 0.8f;
     public static float Sensitivity = 0.12f;
     public static bool Fullscreen;
+    public static int Endings;     // bity wg EndingKind
+    public static int ExamFails;   // oblane egzaminy od ostatniego Września
+    public static bool Seen(EndingKind e) => (Endings & (1 << (int)e)) != 0;
     /// Tryb testowy nie dotyka zapisu gracza.
     public static bool ReadOnly;
 
@@ -24,6 +27,8 @@ public static class SaveData
         var f = new ConfigFile();
         if (f.Load(Path) != Error.Ok) { Inventory.Money = 40; return; }
         Unlocked = Mathf.Clamp(f.GetValue("gra", "odblokowane", 1).AsInt32(), 1, 5);
+        Endings = f.GetValue("gra", "zakonczenia", 0).AsInt32() & 7;
+        ExamFails = Mathf.Clamp(f.GetValue("gra", "oblane", 0).AsInt32(), 0, 3);
         Volume = Mathf.Clamp(f.GetValue("ustawienia", "glosnosc", 0.8f).AsSingle(), 0f, 1f);
         Sensitivity = Mathf.Clamp(f.GetValue("ustawienia", "czulosc", 0.12f).AsSingle(), 0.03f, 0.3f);
         Fullscreen = f.GetValue("ustawienia", "pelny_ekran", false).AsBool();
@@ -42,6 +47,8 @@ public static class SaveData
         if (ReadOnly) return;
         var f = new ConfigFile();
         f.SetValue("gra", "odblokowane", Unlocked);
+        f.SetValue("gra", "zakonczenia", Endings);
+        f.SetValue("gra", "oblane", ExamFails);
         f.SetValue("ustawienia", "glosnosc", Volume);
         f.SetValue("ustawienia", "czulosc", Sensitivity);
         f.SetValue("ustawienia", "pelny_ekran", Fullscreen);

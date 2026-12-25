@@ -64,6 +64,9 @@ public partial class MenuScreen : UiScreen
         _plan.AddChild(_tagline);
         var hint = UiKit.Place(UiKit.Lbl("Strzałki: wybór lekcji, Enter: start", 20, UiKit.InkSoft), 0f, 0f, 4f, 712f, pw - 8f, 34f);
         _plan.AddChild(hint);
+        _endings = UiKit.Place(UiKit.Lbl("", 21, UiKit.InkSoft, UiKit.Hand), 0f, 0f, 4f, 636f, pw - 8f, 70f);
+        _endings.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _plan.AddChild(_endings);
 
         _settings = UiKit.Place(new SettingsPage(), 0f, 0f, px, 24f, 420f, 700f);
         book.AddChild(_settings);
@@ -84,6 +87,7 @@ public partial class MenuScreen : UiScreen
         _wallet.Fill(Inventory.Money, false);
         int unlocked = Mathf.Clamp(SaveData.Unlocked, 1, _rows.Length);
         for (int i = 0; i < _rows.Length; i++) _rows[i].Fill(SaveData.Best(i), SaveData.Stars(i), i >= unlocked);
+        FillEndings();
         // za pierwszym razem najnowsza lekcja, potem ta, z której gracz wraca
         Choose(_chosen < 0 ? unlocked - 1 : Mathf.Clamp(G.Level.Index, 0, unlocked - 1));
         _start.GrabFocus();
@@ -150,5 +154,17 @@ public partial class MenuScreen : UiScreen
         _options.GrabFocus();
         Position = Vector2.Zero;
         FadeIn(Anim(), _plan, 0.0, 0.18);
+    }
+
+    Label _endings = null!;
+
+    /// Ile zakończeń gracz już widział i jedna podpowiedź do następnego.
+    void FillEndings()
+    {
+        int n = 0;
+        foreach (var e in new[] { EndingKind.Zastepstwo, EndingKind.Rzucilem, EndingKind.Wrzesien }) if (SaveData.Seen(e)) n++;
+        string tip = n == 0 || n == 3 ? "" : !SaveData.Seen(EndingKind.Zastepstwo) ? " Egzamin da się też po prostu zdać."
+            : !SaveData.Seen(EndingKind.Rzucilem) ? " A gdyby na egzaminie nie zrobić ani jednego bucha?" : " Do trzech razy sztuka.";
+        _endings.Text = n == 0 ? "" : $"Zakończenia: {n} z 3.{tip}";
     }
 }

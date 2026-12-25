@@ -77,4 +77,20 @@ public static class Levels
             ScanLines = new[] { "Ręce na ławki.", "Słyszę, jak pan oddycha.", "Czas płynie. Ja mam go dużo." },
             CaughtLine = "Widzimy się we wrześniu." },
     };
+
+    /// Pięć lat później: przy tablicy stoi gracz.
+    public static readonly LevelConfig Epilogue = new()
+    {
+        Index = 0, Subject = "Podstawy robotyki", Tagline = "Teraz Ty stoisz przy tablicy.", Duration = 80, GainPerPuff = 0.25f,
+        Look = All[4].Look with { Name = "Ty" },
+        Board = new[] { "robot = czujniki + napęd + głowa", "e(t) = r(t) − y(t)", "u = Kp·e + Ki·∫e dt + Kd·ė", "Zadanie domowe: nie dymić" },
+    };
+
+    static LevelConfig Page(string title, params string[] lines) => new() { Index = 0, Subject = title, Look = All[4].Look, Board = lines };
+    public static readonly LevelConfig[] Credits =
+    {
+        Page("Ostatnia Ławka", "pomysł: Olek", "kod: Claude i rój agentów", "dźwięk: sam wzór, zero plików", "kreda: na życzenie bez dźwięku"),
+        Page("Wystąpili", "dr Całka i prof. Tensor", "dr inż. Entropia, dr hab. Sprzężenie", "prof. Komisja, pani Krysia z kotem", "oraz gołąb jako on sam"),
+        Page("Podziękowania", "śpiochowi, że się nie obudził", "kapusiowi, że w końcu zdał", "czujnikowi dymu za cierpliwość", "Tobie, że dosiedziałeś do dzwonka"),
+    };
 }

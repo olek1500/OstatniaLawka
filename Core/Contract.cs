@@ -3,11 +3,38 @@ using Godot;
 
 namespace OstatniaLawka;
 
-public enum GamePhase { Menu, Intro, Playing, Paused, Caught, TimeUp, Won, Shop }
+public enum GamePhase { Menu, Intro, Playing, Paused, Caught, TimeUp, Won, Shop, Epilogue, Ending }
 
 /// Writing/Pausing: tyłem do sali. Turning/TurningBack: obrót. Scanning/Walking/Investigating: patrzy na salę.
 /// Distracted: coś odwróciło jego uwagę (patrzy na wskazany punkt). Asking: stoi i odpytuje gracza.
 public enum TeacherState { Writing, Pausing, Turning, Scanning, TurningBack, Walking, Investigating, Catching, Distracted, Asking }
+
+public static class Phases
+{
+    /// Fazy, w których gracz nie siedzi w swojej ławce: kamerą rządzi ktoś inny niż PlayerRig.
+    public static bool Away(GamePhase p) => p is GamePhase.Shop or GamePhase.Epilogue or GamePhase.Ending;
+}
+
+/// Zakończenia. Wartość to numer bitu w SaveData.Endings.
+public enum EndingKind { Zastepstwo, Rzucilem, Wrzesien }
+/// Jak prowadzący gra w scenach końcowych (Teacher.Stage). None = zwykła AI.
+public enum TeacherStage { None, Off, Linger, Vape, Front }
+/// Co robi student z ostatniej ławki, gdy to gracz prowadzi zajęcia.
+public enum RookieAct { Write, Inhale, Hold, Exhale, Innocent, Caught, Relief }
+
+/// Obraz i dźwięk scen końcowych. Zapisuje tylko Finale; czytają FinaleOverlay i AudioDirector.
+public sealed class FinaleState
+{
+    public float Fade;               // 0..1 czarny ekran
+    public float Bars;               // 0..1 kinowe pasy
+    public string Big = "", Small = "";
+    public float BigA;               // 0..1 widoczność napisu na środku
+    public string Hint = "";
+    public float Music;              // 0..1 kontrabas i miotełki
+    public float RookIn, RookOut;    // 0..1 głośność wdechu i wydechu studenta za plecami
+    public Vector3 RookAt = Layout.PlayerEye;
+    public void Reset() { Fade = Bars = BigA = Music = RookIn = RookOut = 0f; Big = Small = Hint = ""; }
+}
 
 /// Każdy moduł gry (węzeł) implementuje ten interfejs. Kolejność wywołań pilnuje Game.cs.
 public interface IModule
@@ -124,6 +151,9 @@ public static class Bus
     public static event Action? Hiccup;
     public static event Action<int>? MoneyChanged;                         // nowy stan portfela
     public static event Action<ItemId, bool>? BuyResult;                   // czy zakup się udał
+    public static event Action<string, string>? FinaleSaid;                // (kto, co) napis w scenie końcowej
+    public static event Action<Question?, float>? FinaleChoice;            // wybór A/D w scenie końcowej; null = schowaj
+    public static event Action<string>? FinaleCue;                         // efekt dźwiękowy: "kosz", "dzwonek", "akord", "wpadka", "krok"
     // UI -> Game
     public static event Action? UiShop;                                    // wejście do sklepiku z menu lub ekranu wyniku
     public static event Action<ItemId>? UiBuy;
@@ -151,6 +181,9 @@ public static class Bus
     public static void RaiseWindowRequested() => WindowRequested?.Invoke();
     public static void RaiseWindowToggled(bool open) => WindowToggled?.Invoke(open);
     public static void RaiseToast(string s) => Toast?.Invoke(s);
+    public static void RaiseFinaleSaid(string who, string what) => FinaleSaid?.Invoke(who, what);
+    public static void RaiseFinaleChoice(Question? q, float time) => FinaleChoice?.Invoke(q, time);
+    public static void RaiseFinaleCue(string id) => FinaleCue?.Invoke(id);
     public static void RaiseAnnounced(string s) => Announced?.Invoke(s);
     public static void RaiseEventWarned(GameEvent e) => EventWarned?.Invoke(e);
     public static void RaiseEventStarted(GameEvent e) => EventStarted?.Invoke(e);
@@ -198,6 +231,7 @@ public static class G
     public static GameState S = new();
     public static LevelConfig Level = Levels.All[0];
     public static readonly PlayerInput In = new();
+    public static readonly FinaleState F = new();
     public static Random Rng = new(1);
     /// Trwające albo zapowiedziane zdarzenie losowe (null = nic). EventWarn > 0 oznacza, że dopiero nadchodzi.
     public static GameEvent? Event;

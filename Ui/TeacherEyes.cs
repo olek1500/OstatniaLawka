@@ -53,7 +53,7 @@ public partial class TeacherEyes : Control
         var target = looking ? new Vector2(0f, 1.5f) : aside ? Aside : Away;
         _crowd = MeshKit.Damp(_crowd, s.Mod.Crowd > 0.2f ? 1f : 0f, 7f, dt);
         _look = _look.Lerp(target, 1f - Mathf.Exp(-16f * dt));
-        _chalk = MeshKit.Damp(_chalk, s.Teacher == TeacherState.Writing ? 1f : 0f, 22f, dt);
+        _chalk = MeshKit.Damp(_chalk, (s.Phase == GamePhase.Epilogue ? G.In.Inhale && !G.In.Exhale : s.Teacher == TeacherState.Writing) ? 1f : 0f, 22f, dt);
 
         bool lively = _chalk > 0.05f || _susp > 0.65f || _crowd > 0.02f;
         int key = HashCode.Combine((int)(_open * 60f), (int)(_look.X * 4f), (int)(_look.Y * 4f), (int)(_susp * 120f), (int)(_chalk * 12f), (int)(_crowd * 40f), lively ? _frame : 0);

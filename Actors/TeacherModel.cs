@@ -107,6 +107,8 @@ public partial class TeacherModel : Node3D
     public Vector3 PoleR = new(0.8f, -0.55f, 0.35f), PoleL = new(-0.8f, -0.55f, 0.35f); // gdzie wystaje łokieć (układ tułowia)
     public Lip Mouth = Lip.Flat;
     public bool ChalkInHand = true;
+    const float DeviceGrip = 0.062f;            // środek garści od nadgarstka
+    public bool DeviceInHand;                   // sceny końcowe: urządzenie zamiast kredy
     public bool Papers;                         // plik kartek w lewej ręce
 
     // --- dane dla Teacher ---
@@ -130,7 +132,7 @@ public partial class TeacherModel : Node3D
     Figure _f = new();
     TeacherLook _k = null!;
     float _thigh, _shin, _l1, _l2, _eyeY, _eyeX, _eyeR, _eyeZ, _browY, _browZ;
-    Node3D _hips = null!, _torso = null!, _neck = null!, _head = null!, _chalk = null!, _papers = null!;
+    Node3D _hips = null!, _torso = null!, _neck = null!, _head = null!, _chalk = null!, _device = null!, _papers = null!;
     Node3D? _skirt;
     readonly Arm _armR = new() { Side = 1f }, _armL = new() { Side = -1f };
     readonly Leg _legR = new() { Side = 1f }, _legL = new() { Side = -1f };
@@ -177,6 +179,7 @@ public partial class TeacherModel : Node3D
         PoleR = new Vector3(0.8f, -0.55f, 0.35f); PoleL = new Vector3(-0.8f, -0.55f, 0.35f);
         Mouth = Lip.Flat;
         ChalkInHand = true;
+        DeviceInHand = false;
         Papers = false;
     }
 
@@ -214,10 +217,13 @@ public partial class TeacherModel : Node3D
         _armL.Clav.Position = _armL.ClavPos + new Vector3(shrug * 0.25f, shrug, 0f);
         float point = Mathf.Clamp(V(Ch.PointR), 0f, 1f);
         PoseArm(_armR, V(Ch.ArmRX), V(Ch.ArmRY), V(Ch.ArmRZ), V(Ch.ElbowR), V(Ch.IkR), Target(HoldR, HandR, 1f), PoleR,
-            HoldR == Hold.World ? (ChalkInHand ? ChalkTipOut : FingerOut) : HoldR == Hold.Scalp ? 0.13f : 0.07f, V(Ch.CurlR), point);
+            HoldR == Hold.World ? (DeviceInHand ? DeviceGrip : ChalkInHand ? ChalkTipOut : FingerOut) : HoldR == Hold.Scalp ? 0.13f : 0.07f, V(Ch.CurlR), point);
         PoseArm(_armL, V(Ch.ArmLX), V(Ch.ArmLY), V(Ch.ArmLZ), V(Ch.ElbowL), V(Ch.IkL), Target(HoldL, HandL, -1f), PoleL,
             (HoldL == Hold.Scalp || HoldL == Hold.Specs) ? 0.13f : HoldL == Hold.Chin ? 0.085f : 0.07f, V(Ch.CurlL), 0f);
-        _chalk.Visible = ChalkInHand;
+        _chalk.Visible = ChalkInHand && !DeviceInHand;
+        _device.Visible = DeviceInHand;
+        if (DeviceInHand)
+            _device.GlobalTransform = new Transform3D(GlobalBasis.Orthonormalized(), _armR.Wr.ToGlobal(new Vector3(0f, -DeviceGrip, 0f)));
         _papers.Visible = Papers;
 
         PoseFace(dt);
@@ -575,6 +581,12 @@ public partial class TeacherModel : Node3D
         {
             _chalk = MeshKit.Pivot(a.Wr, new Vector3(-0.01f, 0f, -0.018f * k), "Chalk");
             Quiet(MeshKit.Cyl(_chalk, 0.0085f, 0.0085f, 0.075f, Palette.Chalk, new Vector3(0f, -ChalkTipOut + 0.0375f, 0f), null, 10));
+            _device = MeshKit.Pivot(a.Wr, Vector3.Zero, "Urzadzenie");      // stoi pionowo w garści, patrz PoseDevice
+            _device.Visible = false;
+            Quiet(MeshKit.Box(_device, new Vector3(0.044f, 0.125f, 0.026f), new Color("d9b45a"), new Vector3(0f, 0.005f, 0f)));
+            Quiet(MeshKit.Box(_device, new Vector3(0.024f, 0.034f, 0.015f), Palette.VapeTip, new Vector3(0f, 0.083f, 0f)));
+            for (int s = -1; s <= 1; s += 2)
+                Quiet(MeshKit.Add(_device, new BoxMesh { Size = new Vector3(0.010f, 0.034f, 0.003f) }, MeshKit.Mat(Palette.VapeLed, 0.5f, 0f, 1.6f), new Vector3(0f, 0.038f, 0.0135f * s)));
         }
         else
         {

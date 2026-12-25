@@ -15,6 +15,7 @@ public partial class Game : Node3D
     public AudioDirector Sound = null!;
     public ShopRoom Shop = null!;
     public EventDirector Events = null!;
+    public Finale Finale = null!;
     public readonly Rules Rules = new();
 
     IModule[] _modules = Array.Empty<IModule>();
@@ -45,7 +46,8 @@ public partial class Game : Node3D
         Sound = new AudioDirector { Name = "Dzwiek" };
         Shop = new ShopRoom { Name = "Sklepik" };
         Events = new EventDirector(this);
-        _modules = new IModule[] { Events, Player, Smoke, Room, Students, Teacher, Shop, Hud, Sound };
+        Finale = new Finale { Name = "Final", G_ = this };
+        _modules = new IModule[] { Events, Player, Smoke, Room, Students, Teacher, Shop, Finale, Hud, Sound };
         foreach (var m in _modules) if (m is Node n) AddChild(n);
         foreach (var m in _modules) m.Build();
         Teacher.ChalkTip = Room.ChalkTip;
@@ -57,14 +59,16 @@ public partial class Game : Node3D
 
         Bus.Puffed += Rules.OnPuffed;
         Bus.Noise += Rules.OnNoise;
-        Bus.UiStartLevel += StartLevel;
-        Bus.UiResume += () => { if (G.S.Phase == GamePhase.Paused) SetPhase(GamePhase.Playing); };
-        Bus.UiRestart += () => StartLevel(G.Level.Index);
-        Bus.UiNext += () => OpenShop(Mathf.Min(G.Level.Index + 1, Levels.All.Length - 1));
+        Bus.UiStartLevel += Begin;
+        Bus.UiResume += Resume;
+        Bus.UiRestart += Restart;
+        Bus.UiNext += () => { if (G.Level.Index == Exam) PlayFinale(EndingKind.Zastepstwo); else OpenShop(Mathf.Min(G.Level.Index + 1, Levels.All.Length - 1)); };
         Bus.UiShop += () => OpenShop(G.S.Phase == GamePhase.Menu ? -1 : G.Level.Index);
-        Bus.UiLeaveShop += () => { if (G.S.Phase != GamePhase.Shop) return; if (_pending >= 0) StartLevel(_pending); else ToMenu(); };
+        Bus.UiLeaveShop += () => { if (G.S.Phase != GamePhase.Shop) return; if (_pending >= 0) Begin(_pending); else ToMenu(); };
         Bus.UiBuy += id => { if (G.S.Phase == GamePhase.Shop) Bus.RaiseBuyResult(id, Inventory.TryBuy(id)); };
         Bus.PelletHit += Rules.OnPelletHit;
+        Bus.InhaleStarted += Rules.OnInhale;
+        Bus.QuestionAnswered += Rules.OnAnswered;
         Bus.UiMenu += ToMenu;
         Bus.UiQuit += () => { SaveData.Save(); GetTree().Quit(); };
 
@@ -84,6 +88,44 @@ public partial class Game : Node3D
         if (full != SaveData.Fullscreen) DisplayServer.WindowSetMode(want);
     }
 
+    const int Exam = 4;
+    GamePhase _resume = GamePhase.Playing;   // dokąd wraca pauza: lekcja albo epilog
+
+    public void PauseNow() => Pause();       // dla Dev
+
+    void Pause()
+    {
+        _resume = G.S.Phase;
+        SetPhase(GamePhase.Paused);
+    }
+
+    void Resume()
+    {
+        if (G.S.Phase == GamePhase.Paused) SetPhase(_resume);
+    }
+
+    void Restart()
+    {
+        if (G.S.Phase == GamePhase.Paused && _resume == GamePhase.Epilogue) Finale.RestartEpilogue();
+        else Begin(G.Level.Index);
+    }
+
+    /// Start lekcji wybrany przez gracza. Po trzecim oblanym egzaminie zamiast niego jest poprawka.
+    void Begin(int i)
+    {
+        if (i == Exam && SaveData.ExamFails >= 3) PlayFinale(EndingKind.Wrzesien);
+        else StartLevel(i);
+    }
+
+    public void PlayFinale(EndingKind kind)
+    {
+        ResetAll(Levels.All[Exam]);
+        Finale.Play(kind);
+    }
+
+    /// Reset wszystkich modułów pod podaną konfigurację, bez zmiany fazy (dla Finale).
+    public void ResetFor(LevelConfig cfg) => ResetAll(cfg);
+
     void ResetAll(LevelConfig cfg)
     {
         G.Level = cfg;
@@ -100,7 +142,9 @@ public partial class Game : Node3D
 
     public void ToMenu()
     {
-        ResetAll(G.Level);
+        // Finale podmienia G.Level na własne konfiguracje spoza Levels.All
+        ResetAll(Phases.Away(G.S.Phase) && G.S.Phase != GamePhase.Shop || _resume == GamePhase.Epilogue ? Levels.All[Exam] : G.Level);
+        _resume = GamePhase.Playing;
         SetPhase(GamePhase.Menu);
     }
 
@@ -128,7 +172,8 @@ public partial class Game : Node3D
         _windowPressed = _pouchPressed = false;
         _answer = 0;
         _look = Vector2.Zero;
-        bool capture = p is GamePhase.Playing or GamePhase.Intro;
+        bool capture = p is GamePhase.Playing or GamePhase.Intro or GamePhase.Epilogue or GamePhase.Ending;
+        if (!Phases.Away(p) && p != GamePhase.Paused) Player.Cam.Current = true;
         if (_dev == null) Input.MouseMode = capture ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
         Bus.RaisePhase(old, p);
     }
@@ -137,27 +182,30 @@ public partial class Game : Node3D
     {
         if (_dev != null) return;
         if (e is InputEventMouseMotion mm && Input.MouseMode == Input.MouseModeEnum.Captured) _look += mm.Relative;
-        if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
         var phase = G.S.Phase;
+        if (phase == GamePhase.Ending && e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Finale.Skip();
+        if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
         if (k.PhysicalKeycode == Key.Q) _windowPressed = true;
         else if (k.PhysicalKeycode == Key.Key2) _pouchPressed = true;
-        else if (phase == GamePhase.Playing && (k.PhysicalKeycode is Key.A or Key.Left)) _answer = 1;
-        else if (phase == GamePhase.Playing && (k.PhysicalKeycode is Key.D or Key.Right)) _answer = 2;
+        else if ((phase is GamePhase.Playing or GamePhase.Ending) && (k.PhysicalKeycode is Key.A or Key.Left)) _answer = 1;
+        else if ((phase is GamePhase.Playing or GamePhase.Ending) && (k.PhysicalKeycode is Key.D or Key.Right)) _answer = 2;
         else if (phase == GamePhase.Shop && k.PhysicalKeycode == Key.Escape) Bus.RaiseUiLeaveShop();
+        else if (phase == GamePhase.Ending && k.PhysicalKeycode is Key.Space or Key.Enter && phase == GamePhase.Ending) Finale.Skip();
+        else if (phase == GamePhase.Ending && k.PhysicalKeycode == Key.Escape) ToMenu();
         else if (k.PhysicalKeycode is Key.Escape or Key.P)
         {
-            if (phase == GamePhase.Playing) SetPhase(GamePhase.Paused);
-            else if (phase == GamePhase.Paused) SetPhase(GamePhase.Playing);
+            if (phase is GamePhase.Playing or GamePhase.Epilogue) Pause();
+            else if (phase == GamePhase.Paused) Resume();
             else return;
             GetViewport().SetInputAsHandled();
         }
-        else if (k.PhysicalKeycode == Key.R && phase is GamePhase.Caught or GamePhase.TimeUp && _phaseTime > 1f) StartLevel(G.Level.Index);
+        else if (k.PhysicalKeycode == Key.R && phase is GamePhase.Caught or GamePhase.TimeUp && _phaseTime > 1f) Restart();
         else if (phase == GamePhase.Intro && _phaseTime > 0.6f && k.PhysicalKeycode is Key.Space or Key.Enter && phase == GamePhase.Intro) SetPhase(GamePhase.Playing);
     }
 
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusOut && _dev == null && G.S.Phase == GamePhase.Playing) SetPhase(GamePhase.Paused);
+        if (what == NotificationApplicationFocusOut && _dev == null && G.S.Phase is GamePhase.Playing or GamePhase.Epilogue) Pause();
     }
 
     void ReadInput()
@@ -194,11 +242,17 @@ public partial class Game : Node3D
         Students.Tick(dt);
         Teacher.Tick(dt);
         Shop.Tick(dt);
+        Finale.Tick(dt);
         if (G.S.Phase == GamePhase.Intro && _phaseTime >= IntroTime) SetPhase(GamePhase.Playing);
         else if (G.S.Phase == GamePhase.Playing)
         {
             var next = Rules.Tick(dt);
-            if (next != GamePhase.Playing) SetPhase(next);
+            if (next == GamePhase.TimeUp && G.Level.Index == Exam && Rules.Clean) PlayFinale(EndingKind.Rzucilem);
+            else if (next != GamePhase.Playing)
+            {
+                if (G.Level.Index == Exam && next != GamePhase.Won) { SaveData.ExamFails++; SaveData.Save(); }
+                SetPhase(next);
+            }
         }
         Hud.Tick(dt);
         Sound.Tick(dt);

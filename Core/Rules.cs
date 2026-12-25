@@ -10,12 +10,21 @@ public sealed class Rules
     float _calm;           // sekundy bez wzrostu podejrzeń
     float _peak;           // szczyt podejrzeń od ostatniego buchu
     float _maxSuspicion;
+    bool _touched;         // gracz choć raz zaczął wdech
+    int _right, _bad;      // odpowiedzi na pytania
+
+    /// Ani jednego bucha i same dobre odpowiedzi: sekretne zakończenie egzaminu.
+    public bool Clean => !_touched && _right > 0 && _bad == 0;
+    public void OnInhale() => _touched = true;
+    public void OnAnswered(AnswerResult r) { if (r == AnswerResult.Right) _right++; else _bad++; }
 
     public void Reset()
     {
         RiskBonus = BestCombo = 0;
         _emptySeat = _calm = _peak = _maxSuspicion = 0;
         System.Array.Clear(_blame);
+        _touched = false;
+        _right = _bad = 0;
     }
 
     public void OnPuffed(float mass, float cloud)

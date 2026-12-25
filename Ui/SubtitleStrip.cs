@@ -40,11 +40,11 @@ public partial class SubtitleStrip : VBoxContainer
         return (box, name, text);
     }
 
-    public void Teacher(string who, string what)
+    public void Teacher(string who, string what, float hold = Hold)
     {
         _teacherName.Text = who + ":";
         SetText(_teacherText, what);
-        _teacherLeft = Hold;
+        _teacherLeft = hold;
         _teacherBox.Visible = true;
     }
 
