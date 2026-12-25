@@ -1446,8 +1446,10 @@ public partial class Teacher : Node3D, IModule
             Advance(PathLeft() / left * push, dt, 16f, false);
             AimHead(dt, 16f);
             _m.ChalkInHand = false;
-            _m.Goal(Ch.Lean, 20f);
-            _m.Goal(Ch.ElbowR, 92f); _m.Goal(Ch.ElbowL, 92f);
+            // Mocne wybicie z podskoku, przed ławką cofnięcie barków do hamowania.
+            float brake = 1f - Smooth(0f, 0.16f, _runDur - run);
+            _m.Goal(Ch.Lean, 20f + 9f * (1f - push) - 15f * brake);
+            _m.Goal(Ch.ElbowR, 82f); _m.Goal(Ch.ElbowL, 82f);
             _m.Goal(Ch.CurlR, 1f); _m.Goal(Ch.CurlL, 1f);
             Face(Lip.Grit, -0.008f, 17f, 0f);
             _m.Goal(Ch.Glare, 1f);
@@ -1688,6 +1690,9 @@ public partial class Teacher : Node3D, IModule
         float along = moving ? Mathf.Abs((v / speed).Dot(Forward(_yaw))) : 0.4f;
         float amount = moving ? Mathf.Clamp(speed / 1.1f, 0.4f, 1f) * Mathf.Lerp(0.45f, 1f, along) : _turnSteps ? 0.45f : 0f;
         _walkAmt = MeshKit.Damp(_walkAmt, amount, moving || _turnSteps ? 11f : 8f, dt);
+        bool chasing = _st == TeacherState.Catching && _stage == TeacherStage.None && !_farewell;
+        if (chasing)
+            _walkAmt = Mathf.Min(_walkAmt, Smooth(0f, 0.12f, Jolt + _runDur - _t));
         if (_walkAmt < 0.004f) { _walkAmt = 0f; return; }
 
         float a = Mathf.Lerp(_m.StepDeg, 40f, run);
@@ -1695,10 +1700,15 @@ public partial class Teacher : Node3D, IModule
         _gait += Tau * dt * (moving ? Mathf.Min(speed / cycle, 3.4f) : 1.9f);
         if (_gait > Tau) _gait -= Tau;
 
-        float k = _walkAmt, sn = Mathf.Sin(_gait), cs = Mathf.Cos(_gait), waddle = _m.Waddle * k;
+        float sn = Mathf.Sin(_gait), cs = Mathf.Cos(_gait);
+        float sprint = chasing ? run : 0f;
+        if (sprint > 0f) Sprint(sn, cs, _walkAmt * sprint);
+        if (sprint >= 1f) return;
+
+        float k = _walkAmt * (1f - sprint), waddle = _m.Waddle * k;
         float knee = Mathf.Lerp(_m.KneeDeg, 96f, run);
-        LegCycle(sn, cs, a * k, knee * k, Ch.ThighR, Ch.KneeR, Ch.FootR);
-        LegCycle(-sn, -cs, a * k, knee * k, Ch.ThighL, Ch.KneeL, Ch.FootL);
+        LegCycle(sn, cs, a, knee, k, Ch.ThighR, Ch.KneeR, Ch.FootR);
+        LegCycle(-sn, -cs, a, knee, k, Ch.ThighL, Ch.KneeL, Ch.FootL);
         _m.Layer(Ch.HipX, -0.02f * cs * waddle);
         _m.Layer(Ch.HipRoll, 1.6f * cs * waddle);
         _m.Layer(Ch.TorsoRoll, 2.2f * cs * waddle);
@@ -1710,14 +1720,47 @@ public partial class Teacher : Node3D, IModule
         _m.Layer(Ch.ArmLX, swing * sn);
         _m.Layer(Ch.ElbowR, 8f * k * (1f - sn));
         _m.Layer(Ch.ElbowL, 8f * k * (1f + sn));
-        if (run > 0f) _m.Layer(Ch.HipY, 0.05f * run * Mathf.Abs(sn));
+        if (run > 0f) _m.Layer(Ch.HipY, 0.05f * run * Mathf.Abs(sn) * (1f - sprint));
     }
 
-    void LegCycle(float sn, float cs, float thigh, float knee, Ch t, Ch n, Ch f)
+    void LegCycle(float sn, float cs, float thigh, float knee, float k, Ch t, Ch n, Ch f)
     {
-        _m.Layer(t, thigh * sn + knee * 0.22f * Mathf.Max(0f, cs));
-        _m.Layer(n, 4f * _walkAmt + knee * Mathf.Max(0f, cs));
-        _m.Layer(f, sn > 0f ? 11f * sn * _walkAmt : 20f * sn * _walkAmt);
+        _m.Layer(t, (thigh * sn + knee * 0.22f * Mathf.Max(0f, cs)) * k);
+        _m.Layer(n, (4f + knee * Mathf.Max(0f, cs)) * k);
+        _m.Layer(f, (sn > 0f ? 11f : 20f) * sn * k);
+    }
+
+    void Sprint(float sn, float cs, float k)
+    {
+        // Model opiera niższą stopę na ziemi. W fazie lotu unosimy obie naraz.
+        float spread = sn * sn, flight = 0.11f * spread * spread;
+        _m.Layer(Ch.HipY, _m.LegLength * flight * k);
+        void LegPose(float stride, float swing, Ch thigh, Ch knee, Ch foot)
+        {
+            // Tor kostki w jednostkach długości nogi. Pięta wraca pod pośladek.
+            float recovery = swing > 0f ? swing * swing : 0f;
+            float forward = 0.52f * stride - 0.18f * recovery;
+            float down = 0.9f + 0.04f * spread - flight - 0.45f * recovery;
+            // Udo i goleń są równe, więc kierunek do kostki dzieli zgięcie na pół.
+            float half = Mathf.Acos(Mathf.Min(1f, Mathf.Sqrt(forward * forward + down * down)));
+            _m.Layer(thigh, Mathf.RadToDeg(Mathf.Atan2(forward, down) + half) * k);
+            _m.Layer(knee, Mathf.RadToDeg(2f * half) * k);
+            _m.Layer(foot, ((stride < 0f ? -23f : 5f) * spread * spread - 34f * recovery) * k);
+        }
+        LegPose(sn, cs, Ch.ThighR, Ch.KneeR, Ch.FootR);
+        LegPose(-sn, -cs, Ch.ThighL, Ch.KneeL, Ch.FootL);
+
+        // Barki kontrują biodra, przedramiona domykają wymach z opóźnieniem.
+        float drive = (0.98f * sn - 0.2f * cs) * k;
+        float pump = (36f + 12f * _m.Swing) * drive;
+        _m.Layer(Ch.HipX, -0.024f * cs * k);
+        _m.Layer(Ch.HipYaw, 8f * sn * k);
+        _m.Layer(Ch.TorsoYaw, -20f * drive);
+        _m.Layer(Ch.TorsoRoll, 4f * cs * k);
+        _m.Layer(Ch.Shrug, 0.018f * spread * k);
+        _m.Layer(Ch.ArmRX, -pump); _m.Layer(Ch.ArmLX, pump);
+        float flex = 15f * (0.88f * sn - 0.47f * cs) * k;
+        _m.Layer(Ch.ElbowR, -flex); _m.Layer(Ch.ElbowL, flex);
     }
 
     // ------------------------------------------------------------------ pozy i mimika

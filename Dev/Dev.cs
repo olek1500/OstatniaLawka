@@ -176,6 +176,11 @@ public sealed class Dev
         _list.Add(("11_okno", () => { Play(1); G.In.WindowPressed = true; _g.Step(1f / 60f); Keys(); G.In.Look = new Vector2(-560, 0); _g.Step(1f / 60f); Keys(); }, 1.2f));
         _list.Add(("12_zlapany", () => { Play(4); G.S.Suspicion = 0.999f; Keys(inhale: true); Sim(0.5f); _g.Teacher.DebugForce(TeacherState.Scanning); }, 1.15f));
         _list.Add(("13_uwaga", () => { }, 2.5f));
+        // Stały czas od wykrycia, bez pomijania biegu przez DebugForce(Catching).
+        void Chase(int level) { Play(level); _g.SetPhase(GamePhase.Caught); }
+        _list.Add(("13a_sprint", () => Chase(4), 1.15f));
+        _list.Add(("13b_blysk", () => Chase(4), 1.5f));
+        _list.Add(("13c_bez_okularow", () => Chase(2), 1.5f));
         _list.Add(("14_wygrana", () => { Play(0); G.S.Goal = 1f; G.S.GoalReached = true; G.S.Score = 640; }, 4f));
         _list.Add(("15_dzwonek", () => { Play(2); G.S.TimeLeft = 0.1f; }, 4f));
         _list.Add(("16_pauza", () => { Play(1); _g.SetPhase(GamePhase.Paused); }, 0f));
