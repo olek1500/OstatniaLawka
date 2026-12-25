@@ -15,6 +15,7 @@ public static class UiKit
     public static readonly Color RedPen = new("c0261b"), RedSoft = new(0.75f, 0.15f, 0.11f, 0.35f);
     public static readonly Color Note = new("f5dd83"), NotePink = new("f3bfad");
     public static readonly Color Marker = new(0.98f, 0.84f, 0.25f, 0.60f);
+    public static readonly Color GreenMarker = new(0.52f, 0.86f, 0.42f, 0.60f), RedMarker = new(0.96f, 0.50f, 0.42f, 0.38f), GreenPen = new("2c6e3f");
     public static readonly Color StampInk = new("5a3f96"), Cover = new("2b3d5e"), SmokeInk = new("9aa7bd");
     public const int MinFont = 20;
 
@@ -69,7 +70,16 @@ public static class UiKit
         return b;
     }
 
-    static StyleBoxFlat? _key, _mouse, _cover;
+    static StyleBoxFlat? _key, _mouse, _cover, _bubble;
+
+    public static StyleBoxFlat BubbleBox()
+    {
+        if (_bubble != null) return _bubble;
+        _bubble = new StyleBoxFlat { BgColor = PaperWhite, BorderColor = Ink, ShadowColor = new Color(0f, 0f, 0f, 0.22f), ShadowSize = 6, ShadowOffset = new Vector2(3f, 5f) };
+        _bubble.SetBorderWidthAll(3);
+        _bubble.SetCornerRadiusAll(26);
+        return _bubble;
+    }
 
     static StyleBoxFlat KeyBox()
     {
@@ -172,6 +182,21 @@ public static class UiKit
         Write(ci, f, s, x, baseline, size, c);
     }
 
+    /// Dzieli tekst na wiersze nie szersze niż width.
+    public static string[] Wrap(Font f, string s, float width, int size)
+    {
+        var lines = new List<string>();
+        string cur = "";
+        foreach (string word in s.Split(' '))
+        {
+            string next = cur.Length == 0 ? word : cur + " " + word;
+            if (cur.Length > 0 && TextWidth(f, next, size) > width) { lines.Add(cur); cur = word; }
+            else cur = next;
+        }
+        lines.Add(cur);
+        return lines.ToArray();
+    }
+
     // --- kreski ---
     /// Powtarzalny szum -1..1.
     public static float Hash(int n)
@@ -220,6 +245,31 @@ public static class UiKit
 
     public static void Tick(CanvasItem ci, Vector2 c, float r, Color color, float width = 3.4f)
         => ci.DrawPolyline(new[] { c + new Vector2(-r, -r * 0.1f), c + new Vector2(-r * 0.25f, r * 0.75f), c + new Vector2(r * 1.25f, -r * 1.15f) }, color, width, true);
+
+    public static void Cross(CanvasItem ci, Vector2 c, float r, Color color, float width = 4f)
+    {
+        Pen(ci, c + new Vector2(-r, -r), c + new Vector2(r, r * 0.9f), color, width, 3);
+        Pen(ci, c + new Vector2(r * 0.9f, -r * 1.1f), c + new Vector2(-r * 0.9f, r), color, width, 8);
+    }
+
+    /// Kłębek dymu: kółka z jednym wspólnym konturem.
+    public static void Puff(CanvasItem ci, Vector2 c, float r, Color fill, Color ink, int seed = 0)
+    {
+        if (r < 3f) return;
+        for (int pass = 0; pass < 2; pass++)
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.Tau / 7f + Hash(seed + i) * 0.3f;
+                var p = i == 7 ? c : c + new Vector2(Mathf.Cos(a) * r * 0.62f, Mathf.Sin(a) * r * 0.40f);
+                float rr = r * (i == 7 ? 0.55f : 0.40f + 0.07f * Hash(seed + i + 20));
+                ci.DrawCircle(p, pass == 0 ? rr + 2f : rr, pass == 0 ? ink : fill);
+            }
+    }
+
+    /// Pociągnięcie zakreślacza pod tekstem o danej linii bazowej.
+    public static void Highlight(CanvasItem ci, float x, float baseline, float width, int size, Color c)
+        => ci.DrawColoredPolygon(new[] { new Vector2(x - 8f, baseline - size * 0.88f), new Vector2(x + width + 6f, baseline - size * 1.02f),
+            new Vector2(x + width + 10f, baseline + size * 0.24f), new Vector2(x - 6f, baseline + size * 0.34f) }, c);
 
     /// Ukośne kreskowanie przycięte do prostokąta.
     public static void Hatch(CanvasItem ci, Rect2 r, Color c, float step = 7f, float width = 2f)
@@ -328,6 +378,15 @@ public static class UiKit
     {
         ci.DrawStyleBox(KeyBox(), r);
         WriteIn(ci, PlainBold, label, r.Position.X + 3f, r.Position.Y + (r.Size.Y - 4f) * 0.5f + 7f, r.Size.X - 6f, 20, Ink, HorizontalAlignment.Center);
+    }
+
+    /// Klawisz strzałki; dir -1 = w lewo, 1 = w prawo.
+    public static void ArrowCap(CanvasItem ci, Rect2 r, float dir)
+    {
+        ci.DrawStyleBox(KeyBox(), r);
+        var c = r.GetCenter() + new Vector2(0f, -2f);
+        ci.DrawLine(c + new Vector2(-9f * dir, 0f), c + new Vector2(9f * dir, 0f), Ink, 3f, true);
+        ci.DrawPolyline(new[] { c + new Vector2(2f * dir, -7f), c + new Vector2(9f * dir, 0f), c + new Vector2(2f * dir, 7f) }, Ink, 3f, true);
     }
 
     /// Myszka z zaznaczonym przyciskiem: 0 = lewy, 1 = prawy.

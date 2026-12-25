@@ -61,6 +61,9 @@ public partial class SmokeSystem : Node3D, IModule
     int _decoLeft;
     Vector3 _swirl = new(-2.4f, 1.6f, 2.4f);
 
+    float _gust, _gustT;                  // siła podmuchu i czas od jego startu
+    float _dark, _tau = BoardTau;         // 0..1 wygładzona ciemność sali
+
     MultiMesh _mm = null!;
     ShaderMaterial _mat = null!;
     Callable _render;
@@ -76,6 +79,8 @@ public partial class SmokeSystem : Node3D, IModule
     /// Kierunek DO słońca. Domyślnie czytany z DirectionalLight3D sali.
     public Vector3 SunDir => _sun;
 
+    static readonly StringName PTint = "room_tint", PSun = "sun_level", PDark = "dark", PBeam = "beam_power", PSteam = "steam";
+
     // ================= cykl życia =================
 
     public void Build()
@@ -87,6 +92,11 @@ public partial class SmokeSystem : Node3D, IModule
         _mat.SetShaderParameter("window_z", new Vector4(Layout.WindowZ[0], Layout.WindowZ[1], Layout.WindowZ[2], Layout.WindowZ[3]));
         _mat.SetShaderParameter("window_y", new Vector2(Layout.WindowSillY, Layout.WindowTopY));
         _mat.SetShaderParameter("sun_dir", _sun);
+        _mat.SetShaderParameter("beam_from", RoomFx.BeamFrom);
+        _mat.SetShaderParameter("beam_dir", (RoomFx.ScreenAt - RoomFx.BeamFrom).Normalized());
+        _mat.SetShaderParameter("beam_cos", new Vector2(MathF.Cos(Mathf.DegToRad(RoomFx.BeamAngle)), MathF.Cos(Mathf.DegToRad(RoomFx.BeamAngle * 0.72f))));
+        _mat.SetShaderParameter("screen_at", RoomFx.ScreenAt);
+        _mat.SetShaderParameter("steam_at", Layout.KettlePos + new Vector3(0.25f, 0.5f, 0f));
 
         // Format i dane własne muszą być ustawione przed InstanceCount.
         _mm = new MultiMesh
@@ -119,6 +129,7 @@ public partial class SmokeSystem : Node3D, IModule
         _count = 0;
         _acc = 0f; _nextUnit = Unit; _sinceEmit = 0f;
         _time = _fan = _haze = 0f;
+        _gust = _gustT = _dark = 0f;
         _decoLeft = 0; _decoGap = 0f; _decoTimer = 0.6f;
         _phase = G.S.Phase;
         G.S.Smoke = 0f;
@@ -134,6 +145,8 @@ public partial class SmokeSystem : Node3D, IModule
         _time += dt;
         _fan = MeshKit.Damp(_fan, s.Fanning ? 1f : 0f, 14f, dt);
         _haze = MeshKit.Damp(_haze, s.Inhaling ? 1f : 0f, 9f, dt);
+        _dark = MeshKit.Damp(_dark, s.Mod.Dark, 3.2f, dt);
+        if (_gust > 0f && (_gustT += dt) > 5f) _gust = 0f;
 
         FlushLeftover(dt);
         Decorate(dt);
@@ -146,6 +159,7 @@ public partial class SmokeSystem : Node3D, IModule
     {
         _phase = p;
         _decoLeft = 0; _decoGap = 0f; _decoTimer = 0.6f;
+        if (p == GamePhase.Shop) { _count = 0; _acc = _gust = _haze = 0f; }
         if (p != GamePhase.Won) return;
         // Środek wiru leży w smudze słońca z trzeciego okna, przed graczem.
         const float x = -2.4f;
@@ -154,11 +168,18 @@ public partial class SmokeSystem : Node3D, IModule
         _decoLeft = 26;
     }
 
+    /// Podmuch od drzwi do okien: kłęby odlatują w stronę x = -4 i szybko gasną.
+    public void Gust(float strength)
+    {
+        _gust = Mathf.Clamp(strength, 0f, 2f);
+        _gustT = 0f;
+    }
+
     // ================= emisja =================
 
     void OnSmoke(float mass, Vector3 pos, Vector3 dir, bool low)
     {
-        if (mass <= 0f) return;
+        if (mass <= 0f || G.S.Phase == GamePhase.Shop) return;
         if (G.S.Phase == GamePhase.Playing) G.S.Smell = MathF.Min(1f, G.S.Smell + mass * SmellPerMass);
         _emitPos = pos;
         _emitDir = dir.LengthSquared() > 1e-6f ? dir.Normalized() : Vector3.Forward;
@@ -269,7 +290,7 @@ public partial class SmokeSystem : Node3D, IModule
         var s = G.S;
         bool caught = _phase == GamePhase.Caught, won = _phase == GamePhase.Won;
         float wo = Mathf.Clamp(s.WindowOpen, 0f, 1f);
-        float roomDecay = G.Level.SmokeDecayMul * (1f + (WindowBoost - 1f) * wo);
+        float roomDecay = G.Level.SmokeDecayMul * s.Mod.SmokeDecay * (1f + (WindowBoost - 1f) * wo);
         float ln2 = MathF.Log(2f);
         float drag = 1f - MathF.Exp(-2.3f * dt);
         float deskY = Layout.PlayerDesk.Y;
@@ -311,9 +332,17 @@ public partial class SmokeSystem : Node3D, IModule
                 float d = MathF.Max(to.Length(), 0.01f);
                 flow += to * (wo * (0.22f + 0.5f * MathF.Exp(-0.9f * d)) / d);
             }
+            float blow = 0f;
+            if (_gust > 0f)
+            {
+                // Czoło podmuchu idzie od drzwi, pod ławką wieje słabiej.
+                float t = _gustT - (p.Pos - Layout.DoorPos).Length() / 18f;
+                if (t > 0f) blow = _gust * Smooth(0f, 0.12f, t) * MathF.Exp(-0.8f * t) * (held || under ? 0.35f : 1f);
+                flow += new Vector3(-4.4f, 0.25f, 0.7f) * blow;
+            }
             if (push > 0.001f) flow += fromMouth * (0.5f * push / MathF.Max(dist, 0.05f)) + fanSwing * push;
 
-            p.Vel += (flow - p.Vel) * drag;
+            p.Vel += (flow - p.Vel) * (blow > 0.01f ? 1f - MathF.Exp(-(2.3f + 5f * blow) * dt) : drag);
             var pos = p.Pos + p.Vel * dt;
 
             // Blat gracza: kto był pod spodem, zostaje pod spodem.
@@ -343,6 +372,7 @@ public partial class SmokeSystem : Node3D, IModule
                 if (caught) rate += ln2 / 1.1f;
             }
             if (outside) rate += 2.5f;
+            rate += 1.4f * blow;
             p.Mass *= MathF.Exp(-rate * dt);
             if (p.Mass < MinMass) _puffs[i] = _puffs[--_count];
         }
@@ -387,6 +417,7 @@ public partial class SmokeSystem : Node3D, IModule
         _renderQueued = false;
         if (!IsInsideTree()) return;
         if (_needSun) SyncSun();
+        SyncRoom();
         var cam = G.S.CameraPos;
         int n = _count;
 
@@ -459,7 +490,7 @@ public partial class SmokeSystem : Node3D, IModule
             }
             worst = MathF.Max(worst, tau);
         }
-        float scale = worst > BoardTau ? BoardTau / worst : 1f;
+        float scale = worst > _tau ? _tau / worst : 1f;
         for (int i = 0; i < n; i++) _alpha[i] = _raw[i] * (1f + (scale - 1f) * MathF.Sqrt(_over[i]));
     }
 
@@ -478,6 +509,20 @@ public partial class SmokeSystem : Node3D, IModule
             if (side < r2) occ += _raw[j] * (1f - side / r2) * MathF.Min(1f, along / (0.5f * r));
         }
         return MathF.Exp(-0.9f * occ);
+    }
+
+    /// Dym nie korzysta ze świateł silnika, więc sam musi zgasnąć, zaświecić w snopie i zbieleć w parze.
+    void SyncRoom()
+    {
+        float beam = RoomFx.Beam;
+        var tint = new Vector3(1f, 1f, 1f).Lerp(new Vector3(0.10f, 0.125f, 0.185f), _dark);
+        tint = tint.Lerp(new Vector3(1.05f, 0.16f, 0.10f), 0.8f * RoomFx.Alarm);
+        _mat.SetShaderParameter(PTint, tint);
+        _mat.SetShaderParameter(PSun, RoomFx.Sun);
+        _mat.SetShaderParameter(PDark, _dark);
+        _mat.SetShaderParameter(PBeam, beam);
+        _mat.SetShaderParameter(PSteam, RoomFx.Steam);
+        _tau = BoardTau * (1f - 0.35f * beam); // świecący dym mocniej zasłania ekran, więc wolno mu mniej
     }
 
     /// Kierunek słońca bierzemy z najjaśniejszego światła kierunkowego wpadającego od strony okien.

@@ -8,7 +8,8 @@ public partial class IntroScreen : UiScreen
 {
     const float W = 900f, H = 540f;
     SheetCard _card = null!;
-    Label _subject = null!, _teacher = null!, _tagline = null!;
+    Label _subject = null!, _teacher = null!, _tagline = null!, _skip = null!;
+    ControlsSheet _controls = null!;
 
     public override void Build()
     {
@@ -23,8 +24,10 @@ public partial class IntroScreen : UiScreen
         _card.AddChild(_subject);
         _card.AddChild(_teacher);
         _card.AddChild(_tagline);
-        _card.AddChild(UiKit.Place(new ControlsSheet(), 0f, 0f, 62f, 228f, ControlsSheet.W, ControlsSheet.H));
-        _card.AddChild(UiKit.Place(UiKit.Lbl("Spacja albo Enter, żeby zacząć od razu.", 22, UiKit.InkSoft), 0f, 0f, 62f, 474f, W - 100f, 34f));
+        _controls = UiKit.Place(new ControlsSheet(), 0f, 0f, 62f, 228f, ControlsSheet.W, ControlsSheet.H);
+        _skip = UiKit.Place(UiKit.Lbl("Spacja albo Enter, żeby zacząć od razu.", 22, UiKit.InkSoft), 0f, 0f, 62f, 474f, W - 100f, 34f);
+        _card.AddChild(_controls);
+        _card.AddChild(_skip);
     }
 
     public void Fill(LevelConfig cfg)
@@ -32,6 +35,14 @@ public partial class IntroScreen : UiScreen
         UiKit.SetFit(_subject, $"{cfg.Index + 1}. {cfg.Subject}", UiKit.HandBold, 42, W - 104f);
         _teacher.Text = $"prowadzi {cfg.Look.Name}";
         UiKit.SetFit(_tagline, cfg.Tagline, UiKit.Hand, 27, W - 104f);
+
+        // kartka rośnie o jeden wiersz tylko wtedy, gdy są dodatkowe klawisze
+        _controls.Fill(cfg);
+        float extra = _controls.HasExtras ? ControlsSheet.ExtraH : 0f, h = H + extra;
+        UiKit.Place(_card, 0.5f, 0.5f, -W * 0.5f, -h * 0.5f, W, h);
+        UiKit.Place(_controls, 0f, 0f, 62f, 228f, ControlsSheet.W, ControlsSheet.H + extra);
+        UiKit.Place(_skip, 0f, 0f, 62f, 474f + extra, W - 100f, 34f);
+        _card.QueueRedraw();
     }
 
     protected override void OnOpen()

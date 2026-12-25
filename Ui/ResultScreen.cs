@@ -2,7 +2,8 @@ using Godot;
 
 namespace OstatniaLawka;
 
-/// Strona dzienniczka po lekcji: uwaga (złapany), dzwonek (brak czasu) albo ocena z rozbiciem punktów.
+/// Strona dzienniczka po lekcji: uwaga (złapany), dzwonek (brak czasu) albo ocena z rozbiciem punktów i zarobkiem.
+/// Po wygranej droga na następną lekcję prowadzi przez sklepik.
 public partial class ResultScreen : UiScreen
 {
     const float W = 800f, H = 664f, X = 70f, Inner = W - X - 44f;
@@ -13,7 +14,8 @@ public partial class ResultScreen : UiScreen
     SignatureLine _sign = null!;
     ScoreTable _table = null!;
     StampMark _stamp = null!;
-    InkButton _next = null!, _again = null!;
+    InkButton _next = null!, _again = null!, _shop = null!;
+    bool _last;     // po ostatniej lekcji nie ma dokąd iść, więc główny przycisk otwiera sam sklepik
     GamePhase _kind = GamePhase.Caught;
 
     public override void Build()
@@ -36,17 +38,24 @@ public partial class ResultScreen : UiScreen
         _body.AddChild(_note);
         _body.AddChild(_quote);
         _sign = UiKit.Place(new SignatureLine(), 0f, 0f, W - SignatureLine.W - 40f, 448f, SignatureLine.W, SignatureLine.H);
-        _foot = UiKit.Place(UiKit.Lbl("", 22, UiKit.InkSoft), 0f, 0f, X + 2f, 500f, 300f, 32f);
-        _table = UiKit.Place(new ScoreTable(), 0f, 0f, X, 220f, ScoreTable.W, ScoreTable.RowH * 6f);
+        _foot = UiKit.Place(UiKit.Lbl("", 22, UiKit.InkSoft), 0f, 0f, X + 2f, 472f, 300f, 66f);
+        _table = UiKit.Place(new ScoreTable(), 0f, 0f, X, 220f, ScoreTable.W, ScoreTable.RowH * 7f);
         _stamp = UiKit.Place(new StampMark(), 0f, 0f, W - StampMark.W - 30f, 356f, StampMark.W, StampMark.H);
         foreach (var c in new Control[] { _title, _lesson, _grade, _body, _sign, _foot, _table, _stamp }) _card.AddChild(c);
 
         var row = UiKit.Place(new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 0f, 0f, X, H - 92f, Inner, 60f);
         row.AddThemeConstantOverride("separation", 18);
         _card.AddChild(row);
-        _next = AddBtn(row, "Następna lekcja", true, Bus.RaiseUiNext, 24);
+        _next = AddBtn(row, "Na przerwę", true, GoOn, 24);
         _again = AddBtn(row, "Jeszcze raz", true, Bus.RaiseUiRestart, 24);
+        _shop = AddBtn(row, "Sklepik", false, Bus.RaiseUiShop, 24);
         AddBtn(row, "Menu", false, Bus.RaiseUiMenu, 24);
+    }
+
+    void GoOn()
+    {
+        if (_last) Bus.RaiseUiShop();
+        else Bus.RaiseUiNext();
     }
 
     /// Wołane tuż przed Open(): wybiera wariant strony.
@@ -63,13 +72,16 @@ public partial class ResultScreen : UiScreen
         _table.Visible = won;
         _body.Visible = _sign.Visible = _foot.Visible = !won;
         _stamp.Visible = won && Results.NewBest;
-        _next.Visible = won && cfg.Index < Levels.All.Length - 1;
-        _again.Primary = !_next.Visible;
+        _last = cfg.Index >= Levels.All.Length - 1;
+        _next.Visible = won;
+        _next.Text = _last ? "Sklepik" : "Na przerwę";
+        _shop.Visible = !won;
+        _again.Primary = !won;
         _again.QueueRedraw();
 
         if (won) FillWon(t, cfg);
         else FillFailed(t, cfg);
-        (_next.Visible ? _next : _again).GrabFocus();
+        (won ? _next : _again).GrabFocus();
     }
 
     void FillWon(Tween t, LevelConfig cfg)
@@ -85,6 +97,7 @@ public partial class ResultScreen : UiScreen
             ("Premia za czas", $"{Results.TimeBonus}", false),
             ("Razem", $"{Results.Score}", true),
             ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
+            ("Zarobek", $"+{Results.Money} zł", true),
         });
         t.TweenMethod(Callable.From<float>(_table.SetReveal), 0f, (float)_table.Count, 0.95).SetDelay(0.35);
         t.TweenMethod(Callable.From<float>(_grade.SetProgress), 0f, 1f, 0.7).SetDelay(1.1);
@@ -118,7 +131,7 @@ public partial class ResultScreen : UiScreen
         _quote.Text = $"„{cfg.CaughtLine}”";
         _note.VisibleRatio = 0f;
         _sign.Fill(cfg.Look.Name);
-        _foot.Text = $"Punkty z lekcji: {Results.Score}";
+        _foot.Text = $"Punkty z lekcji: {Results.Score}\nZarobek: {Results.Money} zł";
         _grade.Fill("2,0", -1);
 
         double write = Mathf.Clamp(note.Length / 34f, 0.6f, 2.4f);

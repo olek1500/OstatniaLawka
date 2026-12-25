@@ -12,7 +12,7 @@ public partial class TeacherModel : Node3D
     /// Typowa postawa przodem do sali.
     public enum Stance { Slouch, Akimbo, Wide, Parade, Loom }
     /// Do czego sięga dłoń, gdy waga IK > 0.
-    public enum Hold { World, Hip, Back, Scalp, Specs }
+    public enum Hold { World, Hip, Back, Scalp, Specs, Chin }
 
     /// Kanały pozy: stopnie, a HipX/HipY/Shrug/BrowY w metrach. Wagi i ułamki 0..1.
     public enum Ch
@@ -107,6 +107,7 @@ public partial class TeacherModel : Node3D
     public Vector3 PoleR = new(0.8f, -0.55f, 0.35f), PoleL = new(-0.8f, -0.55f, 0.35f); // gdzie wystaje łokieć (układ tułowia)
     public Lip Mouth = Lip.Flat;
     public bool ChalkInHand = true;
+    public bool Papers;                         // plik kartek w lewej ręce
 
     // --- dane dla Teacher ---
     public Stance Pose => _f.Pose;
@@ -119,11 +120,17 @@ public partial class TeacherModel : Node3D
     /// O ile na prawo od osi ciała wygodnie pisać.
     public float ReachX => _f.Sx + 0.14f;
     public Vector3 HeadPos => _head.ToGlobal(new Vector3(0f, _eyeY, -0.03f));
+    public float ArmLength => _l1 + _l2;
+    /// Gruba sylwetka do trafień: promień tułowia i głowy.
+    public float BodyR => Mathf.Max(_f.Sx, _f.Wx) * 0.95f;
+    public float HeadR => _f.HeadH * 0.53f;
+    /// Świat: gdzie na lewym przedramieniu jest zegarek.
+    public Vector3 WatchPos => _armL.Fo.ToGlobal(new Vector3(-_f.ArmR, -_l2 + 0.03f, 0f));
 
     Figure _f = new();
     TeacherLook _k = null!;
     float _thigh, _shin, _l1, _l2, _eyeY, _eyeX, _eyeR, _eyeZ, _browY, _browZ;
-    Node3D _hips = null!, _torso = null!, _neck = null!, _head = null!, _chalk = null!;
+    Node3D _hips = null!, _torso = null!, _neck = null!, _head = null!, _chalk = null!, _papers = null!;
     Node3D? _skirt;
     readonly Arm _armR = new() { Side = 1f }, _armL = new() { Side = -1f };
     readonly Leg _legR = new() { Side = 1f }, _legL = new() { Side = -1f };
@@ -170,6 +177,7 @@ public partial class TeacherModel : Node3D
         PoleR = new Vector3(0.8f, -0.55f, 0.35f); PoleL = new Vector3(-0.8f, -0.55f, 0.35f);
         Mouth = Lip.Flat;
         ChalkInHand = true;
+        Papers = false;
     }
 
     float V(Ch ch) => _c[(int)ch] + _a[(int)ch];
@@ -206,10 +214,11 @@ public partial class TeacherModel : Node3D
         _armL.Clav.Position = _armL.ClavPos + new Vector3(shrug * 0.25f, shrug, 0f);
         float point = Mathf.Clamp(V(Ch.PointR), 0f, 1f);
         PoseArm(_armR, V(Ch.ArmRX), V(Ch.ArmRY), V(Ch.ArmRZ), V(Ch.ElbowR), V(Ch.IkR), Target(HoldR, HandR, 1f), PoleR,
-            HoldR == Hold.World ? (ChalkInHand ? ChalkTipOut : FingerOut) : 0.07f, V(Ch.CurlR), point);
+            HoldR == Hold.World ? (ChalkInHand ? ChalkTipOut : FingerOut) : HoldR == Hold.Scalp ? 0.13f : 0.07f, V(Ch.CurlR), point);
         PoseArm(_armL, V(Ch.ArmLX), V(Ch.ArmLY), V(Ch.ArmLZ), V(Ch.ElbowL), V(Ch.IkL), Target(HoldL, HandL, -1f), PoleL,
-            (HoldL == Hold.Scalp || HoldL == Hold.Specs) ? 0.13f : 0.07f, V(Ch.CurlL), 0f);
+            (HoldL == Hold.Scalp || HoldL == Hold.Specs) ? 0.13f : HoldL == Hold.Chin ? 0.085f : 0.07f, V(Ch.CurlL), 0f);
         _chalk.Visible = ChalkInHand;
+        _papers.Visible = Papers;
 
         PoseFace(dt);
         float grow = Mathf.Max(0.1f, V(Ch.Grow));
@@ -249,6 +258,7 @@ public partial class TeacherModel : Node3D
         Hold.Back => _torso.ToGlobal(new Vector3(side * 0.045f, 0.02f + side * 0.02f, Mathf.Max(_f.Hz, _f.Wz) + 0.075f)),
         Hold.Scalp => _head.ToGlobal(new Vector3(side * _f.HeadW * 0.55f, _f.HeadH * 0.93f, 0.05f)),
         Hold.Specs => _head.ToGlobal(new Vector3(side * (_eyeX + _eyeR * 1.4f), _eyeY - 0.01f, _eyeZ - 0.04f)),
+        Hold.Chin => _head.ToGlobal(new Vector3(side * 0.02f, -ChinDrop - 0.004f, -_f.HeadD * 0.6f)),
         _ => world,
     };
 
@@ -266,10 +276,10 @@ public partial class TeacherModel : Node3D
             float l1 = _l1 * s, l2 = _l2 * s + tip;
             float d = Mathf.Clamp(dist, Mathf.Abs(l1 - l2) + 0.01f, (l1 + l2) * 0.999f);
             Vector3 p = pole - dir * pole.Dot(dir);
-            p = p.LengthSquared() > 1e-5f ? p.Normalized() : Vector3.Right * a.Side;
+            p = p.LengthSquared() > 1e-5f ? p.Normalized() : dir.Cross(Mathf.Abs(dir.Y) < 0.9f ? Vector3.Up : Vector3.Back).Normalized();
             float ang = Mathf.Acos(Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f));
             Vector3 u = dir * Mathf.Cos(ang) + p * Mathf.Sin(ang);
-            Vector3 zAx = (p - u * p.Dot(u)).Normalized();
+            Vector3 zAx = p * Mathf.Cos(ang) - dir * Mathf.Sin(ang); // prostopadle do u także przy ręce zgiętej do własnej głowy
             Vector3 yAx = -u;
             Vector3 xAx = yAx.Cross(zAx);
             float inner = Mathf.Acos(Mathf.Clamp((l1 * l1 + l2 * l2 - d * d) / (2f * l1 * l2), -1f, 1f));
@@ -565,6 +575,17 @@ public partial class TeacherModel : Node3D
         {
             _chalk = MeshKit.Pivot(a.Wr, new Vector3(-0.01f, 0f, -0.018f * k), "Chalk");
             Quiet(MeshKit.Cyl(_chalk, 0.0085f, 0.0085f, 0.075f, Palette.Chalk, new Vector3(0f, -ChalkTipOut + 0.0375f, 0f), null, 10));
+        }
+        else
+        {
+            // zegarek na mankiecie i plik kartek, widoczny tylko na kartkówce
+            Quiet(MeshKit.Cyl(a.Fo, r * 0.93f, r * 0.93f, 0.017f, new Color("3a2a20"), new Vector3(0f, -_l2 + 0.03f, 0f), null, 18));
+            Quiet(MeshKit.Cyl(a.Fo, 0.019f, 0.019f, 0.012f, new Color("d9b45a"), new Vector3(a.Side * r * 0.95f, -_l2 + 0.03f, 0f), new Vector3(0f, 0f, 90f), 18));
+            Quiet(MeshKit.Cyl(a.Fo, 0.0155f, 0.0155f, 0.0145f, Palette.Paper, new Vector3(a.Side * r * 0.95f, -_l2 + 0.03f, 0f), new Vector3(0f, 0f, 90f), 18));
+            _papers = MeshKit.Pivot(a.Wr, new Vector3(-a.Side * 0.037f * k, -0.105f * k, 0f), "Papers");
+            MeshKit.Box(_papers, new Vector3(0.016f, 0.2f, 0.145f), Palette.Paper, Vector3.Zero);
+            Quiet(MeshKit.Box(_papers, new Vector3(0.004f, 0.2f, 0.145f), Palette.Paper.Darkened(0.12f), new Vector3(-a.Side * 0.01f, 0.004f, 0.006f), new Vector3(4f, 0f, 0f)));
+            _papers.Visible = false;
         }
     }
 

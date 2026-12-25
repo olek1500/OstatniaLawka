@@ -3,14 +3,14 @@ using Godot;
 
 namespace OstatniaLawka;
 
-/// Synteza wszystkich próbek gry. Poza ToWav to czysta matematyka na float[], bezpieczna dla wątków.
+/// Synteza próbek gry i wspólne klocki (internal), z których korzysta też SynthEvents. Poza ToWav to czysta matematyka na float[], bezpieczna dla wątków.
 /// Każda funkcja ma własne ziarno, więc brzmienie jest powtarzalne i nie rusza G.Rng.
 public static class Synth
 {
     public const int SR = 44100;
     public const int Vowels = 6, Onsets = 4;   // bank sylab: onset * Vowels + vowel
     public const int BeatLen = 24500;          // ćwierćnuta przy 108 BPM, równo w próbkach
-    const float Tau = 6.2831853f;
+    internal const float Tau = 6.2831853f;
 
     // ---------- narzędzia ----------
 
@@ -25,7 +25,7 @@ public static class Synth
     }
 
     /// Filtr zmiennych stanu (TPT). Bd ma jednostkowe wzmocnienie w środku pasma.
-    sealed class Svf
+    internal sealed class Svf
     {
         float _k, _a1, _a2, _a3, _z1, _z2;
         public float Lo, Bd, Hi;
@@ -43,7 +43,7 @@ public static class Synth
         }
     }
 
-    sealed class Pink
+    internal sealed class Pink
     {
         float _a, _b, _c;
         readonly Rnd _r;
@@ -56,15 +56,15 @@ public static class Synth
         }
     }
 
-    static float[] Buf(float seconds) { return new float[(int)(seconds * SR)]; }
-    static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
-    static float Clamp01(float x) { return x < 0f ? 0f : x > 1f ? 1f : x; }
-    static float Smooth(float x) { x = Clamp01(x); return x * x * (3f - 2f * x); }
-    static float Bump(float t, float mid, float width) { float d = (t - mid) / width; return MathF.Exp(-d * d); }
-    static float Freq(float midi) { return 440f * MathF.Pow(2f, (midi - 69f) / 12f); }
+    internal static float[] Buf(float seconds) { return new float[(int)(seconds * SR)]; }
+    internal static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
+    internal static float Clamp01(float x) { return x < 0f ? 0f : x > 1f ? 1f : x; }
+    internal static float Smooth(float x) { x = Clamp01(x); return x * x * (3f - 2f * x); }
+    internal static float Bump(float t, float mid, float width) { float d = (t - mid) / width; return MathF.Exp(-d * d); }
+    internal static float Freq(float midi) { return 440f * MathF.Pow(2f, (midi - 69f) / 12f); }
 
     /// Gasnąca sinusoida (mod drgań), rekurencyjnie, więc tania.
-    static void Mode(float[] o, int at, float f, float amp, float tau, float phase)
+    internal static void Mode(float[] o, int at, float f, float amp, float tau, float phase)
     {
         if (f > SR * 0.45f || at >= o.Length) return;
         double w = 2.0 * Math.PI * f / SR, r = Math.Exp(-1.0 / (tau * SR)), c = 2.0 * r * Math.Cos(w), r2 = r * r;
@@ -74,20 +74,20 @@ public static class Synth
     }
 
     /// Stała sinusoida. W pętlach f musi dawać całkowitą liczbę okresów.
-    static void Tone(float[] o, float f, float amp, float phase)
+    internal static void Tone(float[] o, float f, float amp, float phase)
     {
         double w = 2.0 * Math.PI * f / SR, c = 2.0 * Math.Cos(w);
         double y1 = amp * Math.Sin(phase - w), y2 = amp * Math.Sin(phase - 2.0 * w);
         for (int i = 0; i < o.Length; i++) { double y = c * y1 - y2; y2 = y1; y1 = y; o[i] += (float)y; }
     }
 
-    static void AddWrap(float[] dst, float[] src, int at, float gain)
+    internal static void AddWrap(float[] dst, float[] src, int at, float gain)
     {
         int j = at % dst.Length;
         for (int i = 0; i < src.Length; i++) { dst[j] += src[i] * gain; if (++j == dst.Length) j = 0; }
     }
 
-    static float Peak(float[] x)
+    internal static float Peak(float[] x)
     {
         float p = 1e-6f;
         for (int i = 0; i < x.Length; i++) p = MathF.Max(p, MathF.Abs(x[i]));
@@ -95,7 +95,7 @@ public static class Synth
     }
 
     /// Usuwa składową stałą i niesłyszalny ogon, wygładza brzegi, normalizuje szczyt.
-    static float[] Shot(float[] raw, float peak, float fadeIn, float fadeOut)
+    internal static float[] Shot(float[] raw, float peak, float fadeIn, float fadeOut)
     {
         float last = 0f, y = 0f;
         for (int i = 0; i < raw.Length; i++) { float v = raw[i]; y = v - last + 0.9975f * y; last = v; raw[i] = y; }
@@ -113,7 +113,7 @@ public static class Synth
     }
 
     /// Pętla: poziom RMS, ale szczyt nie wyżej niż 0.9.
-    static float[] Level(float[] x, float rms)
+    internal static float[] Level(float[] x, float rms)
     {
         double sum = 0, mean = 0;
         for (int i = 0; i < x.Length; i++) mean += x[i];
@@ -125,7 +125,7 @@ public static class Synth
     }
 
     /// Skraca szum o "fade" próbek, przenikając nadmiar z początkiem: złącze pętli jest ciągłe.
-    static float[] Seam(float[] x, int fade)
+    internal static float[] Seam(float[] x, int fade)
     {
         int n = x.Length - fade;
         float[] o = new float[n];
@@ -139,7 +139,7 @@ public static class Synth
     }
 
     /// Wczesne odbicia sali wypalone w próbce. Milkną razem z nią, inaczej niż pogłos szyny.
-    static float[] Room(float[] x, float amount)
+    internal static float[] Room(float[] x, float amount)
     {
         float[] ms = new float[] { 6.1f, 11.7f, 17.3f, 24.9f, 33.1f, 41.7f };
         float[] g = new float[] { 0.42f, -0.34f, 0.28f, 0.22f, -0.16f, 0.11f };
@@ -155,91 +155,7 @@ public static class Synth
     }
 
     /// Pochodna przepływu głośni (KLGLOTT): brzęczące źródło głosu. p = faza 0..1.
-    static float Glottis(float p) { return p < 0.62f ? 2f * p - 3f * p * p / 0.62f : 0f; }
-
-    // ---------- 1. kreda ----------
-
-    static void TapInto(float[] o, int at, float amp, Rnd r)
-    {
-        float[] f = new float[] { 188f, 415f, 770f, 1540f, 3850f, 5700f };
-        float[] a = new float[] { 0.55f, 0.6f, 0.42f, 0.34f, 0.4f, 0.26f };
-        float[] t = new float[] { 0.034f, 0.026f, 0.016f, 0.010f, 0.005f, 0.0035f };
-        float det = r.R(0.94f, 1.07f);
-        for (int k = 0; k < f.Length; k++) Mode(o, at, f[k] * det * r.R(0.98f, 1.02f), amp * a[k] * r.R(0.8f, 1.2f), t[k], 0f);
-        int n = Math.Min(o.Length - at, (int)(0.004f * SR));
-        float last = 0f;
-        for (int i = 0; i < n; i++) { float w = r.N(); o[at + i] += (w - last) * 0.5f * amp * (1f - (float)i / n); last = w; }
-    }
-
-    /// Samo stuknięcie kredą (kropka, powrót do pisania).
-    public static float[] ChalkTap(int seed)
-    {
-        var r = new Rnd(100 + seed);
-        float[] o = Buf(0.16f);
-        TapInto(o, 0, 1f, r);
-        if (seed == 2) TapInto(o, (int)(0.075f * SR), 0.7f, r);
-        return Shot(Room(o, 0.8f), 0.85f, 0f, 0.02f);
-    }
-
-    /// Czas samego pociągnięcia w sekundach: dyrektor planuje z niego rytm.
-    public static float StrokeTime(int v)
-    {
-        float[] t = new float[] { 0.09f, 0.12f, 0.15f, 0.19f, 0.24f, 0.30f, 0.21f, 0.27f, 0.17f };
-        return t[v];
-    }
-    public const int Strokes = 9;
-
-    /// Pociągnięcie: stuk przyłożenia i skrobanie z mikropoślizgami. v wybiera długość i kształt.
-    public static float[] ChalkStroke(int v)
-    {
-        var r = new Rnd(200 + v * 7);
-        float dur = StrokeTime(v);
-        int lobes = v >= 6 && v < 8 ? 2 : 1;                 // litery typu S, n: dwa przyspieszenia
-        float[] o = Buf(dur + 0.09f);
-        TapInto(o, 0, v % 3 == 1 ? 0.75f : 0.5f, r);
-        int start = (int)(0.012f * SR), n = (int)(dur * SR);
-        var hi = new Svf(3300f, 1.1f); var air = new Svf(6400f, 0.9f);
-        var b1 = new Svf(250f, 5f); var b2 = new Svf(560f, 5f);
-        float slip = 0f, slipPh = 0f, rate = r.R(120f, 210f), press = r.R(0.8f, 1.1f), sq = 0f;
-        float dir = r.N() > 0f ? 1f : -1f;
-        for (int i = 0; i < n && start + i < o.Length; i++)
-        {
-            float u = (float)i / n;
-            float speed = MathF.Pow(MathF.Abs(MathF.Sin(MathF.PI * lobes * u)), 0.55f);
-            if ((i & 31) == 0)
-            {
-                hi.Set(3300f * (0.72f + 0.45f * speed) * (1f + 0.12f * dir * (u - 0.5f)), 1.1f);
-                air.Set(6400f * (0.8f + 0.3f * speed), 0.9f);
-            }
-            slipPh += rate * (0.35f + speed) / SR;
-            if (slipPh >= 1f) { slipPh -= 1f + 0.35f * r.N(); slip = r.R(0.3f, 1.3f); }
-            slip *= 0.9865f;
-            float w = r.N() * (0.38f + slip);
-            hi.Step(w); air.Step(w); b1.Step(w); b2.Step(w);
-            float env = speed * press * MathF.Min(1f, i / (0.006f * SR)) * MathF.Min(1f, (n - i) / (0.012f * SR));
-            float s = hi.Bd * 0.95f + air.Bd * 0.5f + b1.Bd * 0.9f + b2.Bd * 0.8f;
-            if (v == 8) { sq += Tau * (2050f + 420f * u) / SR; s += MathF.Sin(sq) * 0.16f * (0.4f + slip); }  // rzadki pisk
-            o[start + i] += s * env;
-        }
-        return Shot(Room(o, 0.75f), 0.85f, 0f, 0.02f);
-    }
-
-    /// Ciągłe tło pisania: rękaw i pył. Dzięki niemu przerwa między literami nie brzmi jak cisza.
-    public static float[] ChalkBed()
-    {
-        var r = new Rnd(31);
-        int n = (int)(2.4f * SR), fade = 6000;
-        float[] x = new float[n + fade];
-        var bp = new Svf(1250f, 0.7f); var hp = new Svf(4200f, 0.8f);
-        for (int i = 0; i < x.Length; i++)
-        {
-            float t = (float)(i % n) / n * Tau;
-            float w = r.N();
-            bp.Step(w); hp.Step(w);
-            x[i] = (bp.Bd + hp.Bd * 0.7f) * (0.7f + 0.22f * MathF.Sin(t * 5f) + 0.14f * MathF.Sin(t * 13f + 1f));
-        }
-        return Level(Seam(x, fade), 0.12f);
-    }
+    internal static float Glottis(float p) { return p < 0.62f ? 2f * p - 3f * p * p / 0.62f : 0f; }
 
     // ---------- 2. kroki i skrzypienie ----------
 
@@ -662,7 +578,7 @@ public static class Synth
     }
 
     /// Szarpnięta struna: harmoniczne z miejscem szarpnięcia, wyższe gasną szybciej.
-    static float[] Pluck(float midi, float ring, float bright, float seconds, int seed)
+    internal static float[] Pluck(float midi, float ring, float bright, float seconds, int seed)
     {
         var r = new Rnd(1200 + seed + (int)midi);
         float[] o = Buf(seconds);
@@ -742,7 +658,7 @@ public static class Synth
     // ---------- 8. stingery i UI ----------
 
     /// Akord smyczkowo-dęty: suma piłopodobnych tonów z własną obwiednią.
-    static void Chord(float[] o, float[] notes, float amp, float attack, float tau, float tremolo)
+    internal static void Chord(float[] o, float[] notes, float amp, float attack, float tau, float tremolo)
     {
         float[] t = new float[o.Length];
         for (int k = 0; k < notes.Length; k++)
@@ -799,7 +715,7 @@ public static class Synth
         return Shot(o, 0.85f, 0.0005f, 0.4f);
     }
 
-    static void Chime(float[] o, int at, float f, float amp, float tau)
+    internal static void Chime(float[] o, int at, float f, float amp, float tau)
     {
         Mode(o, at, f, amp, tau, 0f); Mode(o, at, f * 2.76f, amp * 0.35f, tau * 0.4f, 0f); Mode(o, at, f * 5.4f, amp * 0.14f, tau * 0.18f, 0f);
     }

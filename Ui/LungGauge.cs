@@ -43,7 +43,7 @@ public partial class LungGauge : Control
         var s = G.S;
         _hint = Hint(s, out _urgent);
         bool idle = s.Lung < 0.01f && !s.Inhaling && !s.Coughing && _hint.Length == 0;
-        float a = MeshKit.Damp(Modulate.A, idle ? 0.6f : 1f, 8f, dt);
+        float a = MeshKit.Damp(Modulate.A, idle && s.Mod.Dark < 0.3f ? 0.6f : 1f, 8f, dt);    // po ciemku półprzezroczysty papier gaśnie
         if (Mathf.Abs(a - Modulate.A) > 0.002f) Modulate = new Color(1f, 1f, 1f, a);
 
         int pulse = _urgent ? (int)(Time.GetTicksMsec() / 110) % 2 : 0;
@@ -64,13 +64,14 @@ public partial class LungGauge : Control
             return urgent ? "Puść LPM, płuca pełne!" : "Puść LPM, kiedy wystarczy";
         }
         if (s.Exhaling) return "";
+        if (s.TubeRaise > 0.5f) return "Puść 1, żeby strzelić";
         if (s.Lung > 0.02f)
         {
             urgent = s.BreathHeld > BreathDanger;
             return urgent ? "PPM: wypuść, zaraz kaszel!" : "PPM: wypuść";
         }
         if (s.GoalReached) return s.Smoke >= 0.25f ? "F: machaj zeszytem, Q: okno" : "";
-        if (s.Puffs == 0 && s.Goal < 0.01f && s.Gaze < 0.05f) return "Przytrzymaj LPM: wdech";
+        if (s.Puffs == 0 && s.Goal < 0.01f && s.Watch < 0.05f) return "Przytrzymaj LPM: wdech";
         if (s.Smoke > 0.4f && !s.Fanning) return "F: machaj zeszytem";
         return "";
     }

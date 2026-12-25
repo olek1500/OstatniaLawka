@@ -14,9 +14,14 @@ public partial class Hud : CanvasLayer, IModule
     IntroScreen _intro = null!;
     PauseScreen _pause = null!;
     ResultScreen _result = null!;
+    ShopScreen _shop = null!;
     GamePhase _phase = GamePhase.Menu;
     float _resultIn = -1f;
     bool _built;
+
+    /// Podpina Game: lekcja po wyjściu ze sklepiku (-1 = menu) oraz kwestia sprzedawczyni i ile sekund jeszcze ma wisieć.
+    public Func<int>? PendingLevel;
+    public Func<(string Line, float Time)>? ShopLine;
 
     public void Build()
     {
@@ -33,11 +38,21 @@ public partial class Hud : CanvasLayer, IModule
         _intro = AddScreen(new IntroScreen());
         _pause = AddScreen(new PauseScreen());
         _result = AddScreen(new ResultScreen());
+        _shop = AddScreen(new ShopScreen());
+        _shop.Pending = () => PendingLevel?.Invoke() ?? -1;
+        _shop.Talk = () => ShopLine?.Invoke() ?? ("", 0f);
 
         Bus.PhaseChanged += OnPhase;
         Bus.TeacherSaid += OnTeacherSaid;
         Bus.StudentSaid += OnStudentSaid;
         Bus.Toast += OnToast;
+        Bus.Announced += OnAnnounced;
+        Bus.EventWarned += OnEventWarned;
+        Bus.EventEnded += OnEventEnded;
+        Bus.QuestionAsked += OnQuestion;
+        Bus.QuestionAnswered += OnAnswer;
+        Bus.MoneyChanged += OnMoney;
+        Bus.BuyResult += OnBuyResult;
 
         ShowPhase(G.S.Phase);
     }
@@ -49,6 +64,13 @@ public partial class Hud : CanvasLayer, IModule
         Bus.TeacherSaid -= OnTeacherSaid;
         Bus.StudentSaid -= OnStudentSaid;
         Bus.Toast -= OnToast;
+        Bus.Announced -= OnAnnounced;
+        Bus.EventWarned -= OnEventWarned;
+        Bus.EventEnded -= OnEventEnded;
+        Bus.QuestionAsked -= OnQuestion;
+        Bus.QuestionAnswered -= OnAnswer;
+        Bus.MoneyChanged -= OnMoney;
+        Bus.BuyResult -= OnBuyResult;
     }
 
     public void ResetForLevel(LevelConfig cfg)
@@ -64,6 +86,7 @@ public partial class Hud : CanvasLayer, IModule
         if (G.S.Phase != _phase) ShowPhase(G.S.Phase);
 
         if (_menu.Active) _menu.Tick(dt);
+        if (_shop.Active) _shop.Tick(dt);
         _play.Tick(dt, _phase == GamePhase.Playing);
 
         if (_resultIn < 0f) return;
@@ -92,6 +115,18 @@ public partial class Hud : CanvasLayer, IModule
     void OnToast(string text) => _play.Toast(text);
     void OnTeacherSaid(string text) => _play.TeacherLine(text);
     void OnStudentSaid(string text) => _play.StudentLine(text);
+    void OnAnnounced(string text) => _play.RadioLine(text);
+    void OnEventWarned(GameEvent e) => _play.EventWarned(e);
+    void OnEventEnded(GameEvent e) => _play.EventEnded();
+    void OnQuestion(Question q, float time) => _play.Ask(q, time);
+    void OnAnswer(AnswerResult r) => _play.Judge(r);
+    void OnBuyResult(ItemId id, bool ok) => _shop.Bought(id, ok);
+
+    void OnMoney(int zl)
+    {
+        _menu.Money(zl);
+        _shop.Money(zl);
+    }
 
     void ShowPhase(GamePhase p)
     {
@@ -100,6 +135,7 @@ public partial class Hud : CanvasLayer, IModule
         if (p != GamePhase.Menu) _menu.Close();
         if (p != GamePhase.Intro) _intro.Close();
         if (p != GamePhase.Paused) _pause.Close();
+        if (p != GamePhase.Shop) _shop.Close();
         _result.Close();
 
         switch (p)
@@ -111,6 +147,10 @@ public partial class Hud : CanvasLayer, IModule
             case GamePhase.Intro:
                 _play.Leave();
                 _intro.Open();
+                break;
+            case GamePhase.Shop:
+                _play.Leave();
+                if (!_shop.Active) _shop.Open();
                 break;
             case GamePhase.Playing:
                 _play.Enter();

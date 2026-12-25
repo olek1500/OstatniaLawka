@@ -22,11 +22,14 @@ public static class SaveData
     public static void Load()
     {
         var f = new ConfigFile();
-        if (f.Load(Path) != Error.Ok) return;
+        if (f.Load(Path) != Error.Ok) { Inventory.Money = 40; return; }
         Unlocked = Mathf.Clamp(f.GetValue("gra", "odblokowane", 1).AsInt32(), 1, 5);
         Volume = Mathf.Clamp(f.GetValue("ustawienia", "glosnosc", 0.8f).AsSingle(), 0f, 1f);
         Sensitivity = Mathf.Clamp(f.GetValue("ustawienia", "czulosc", 0.12f).AsSingle(), 0.03f, 0.3f);
         Fullscreen = f.GetValue("ustawienia", "pelny_ekran", false).AsBool();
+        Inventory.Money = Mathf.Clamp(f.GetValue("sklepik", "kasa", 40).AsInt32(), 0, 9999);
+        foreach (var it in Inventory.Shop)
+            Inventory.Set(it.Id, Mathf.Clamp(f.GetValue("sklepik", it.Id.ToString(), 0).AsInt32(), 0, it.Max));
         for (int i = 0; i < 5; i++)
         {
             BestScore[i] = f.GetValue("wyniki", $"rekord{i}", 0).AsInt32();
@@ -42,6 +45,8 @@ public static class SaveData
         f.SetValue("ustawienia", "glosnosc", Volume);
         f.SetValue("ustawienia", "czulosc", Sensitivity);
         f.SetValue("ustawienia", "pelny_ekran", Fullscreen);
+        f.SetValue("sklepik", "kasa", Inventory.Money);
+        foreach (var it in Inventory.Shop) f.SetValue("sklepik", it.Id.ToString(), Inventory.Has(it.Id));
         for (int i = 0; i < 5; i++)
         {
             f.SetValue("wyniki", $"rekord{i}", BestScore[i]);
@@ -66,6 +71,6 @@ public static class SaveData
 /// Wynik ostatniej lekcji, wypełniany przed zmianą fazy na Won/Caught/TimeUp.
 public static class Results
 {
-    public static int Score, Stars, Puffs, BestCombo, RiskBonus, TimeBonus;
+    public static int Score, Stars, Puffs, BestCombo, RiskBonus, TimeBonus, Money;
     public static bool NewBest;
 }

@@ -15,8 +15,15 @@ public partial class PlayOverlay : Control
     WindowCard _window = null!;
     SnitchMark _snitch = null!;
     SubtitleStrip _subs = null!;
+    ItemCard _tube = null!, _pouches = null!;
+    SensorCard _sensor = null!;
+    AimMark _aim = null!;
+    EventBanner _banner = null!;
+    QuestionCard _question = null!;
+    Control _toastPin = null!;  // zjeżdża razem z kartką zdarzenia, więc komunikaty nigdy na nią nie wchodzą
     Tween? _anim;
     int _toastNo;
+    float _subsY, _pinY;
 
     public void Build()
     {
@@ -31,20 +38,53 @@ public partial class PlayOverlay : Control
         _lung = UiKit.Place(new LungGauge(), 0.5f, 1f, -LungGauge.W * 0.5f - 215f, -LungGauge.H - 10f, LungGauge.W, LungGauge.H);
         _window = UiKit.Place(new WindowCard(), 0f, 1f, 26f, -WindowCard.H - 26f, WindowCard.W, WindowCard.H);
         _snitch = UiKit.Place(new SnitchMark(), 1f, 0f, -SnitchMark.W - 18f, 164f, SnitchMark.W, SnitchMark.H);
-        foreach (var c in new Control[] { _goal, _bell, _lung, _window, _snitch }) _live.AddChild(c);
+        _sensor = UiKit.Place(new SensorCard(), 1f, 0f, -SensorCard.W - 18f, 278f, SensorCard.W, SensorCard.H);
+        _tube = new ItemCard { Kind = ItemId.Tube };
+        _pouches = UiKit.Place(new ItemCard { Kind = ItemId.Pouches }, 1f, 1f, -ItemCard.W - 26f, -ItemCard.H - 26f, ItemCard.W, ItemCard.H);
+        _aim = UiKit.Place(new AimMark(), 0.5f, 0.5f, -AimMark.Box * 0.5f, -AimMark.Box * 0.5f, AimMark.Box, AimMark.Box);
+        _banner = UiKit.Place(new EventBanner(), 0.5f, 0f, -EventBanner.W * 0.5f, EventBanner.Top, EventBanner.W, EventBanner.H);
+        _question = new QuestionCard();
+        foreach (var c in new Control[] { _aim, _goal, _bell, _lung, _window, _snitch, _sensor, _tube, _pouches, _banner, _question }) _live.AddChild(c);
+        StackItems();
 
         _eyes = UiKit.Place(new TeacherEyes(), 0.5f, 0f, -TeacherEyes.W * 0.5f, 0f, TeacherEyes.W, TeacherEyes.H);
         AddChild(_eyes);
 
-        var pin = UiKit.Place(new Control { MouseFilter = MouseFilterEnum.Ignore }, 0.5f, 0f, 0f, 0f, 0f, 0f);
-        AddChild(pin);
-        for (int i = 0; i < _toasts.Length; i++) pin.AddChild(_toasts[i] = new ToastNote());
+        _toastPin = UiKit.Place(new Control { MouseFilter = MouseFilterEnum.Ignore }, 0.5f, 0f, 0f, 0f, 0f, 0f);
+        AddChild(_toastPin);
+        for (int i = 0; i < _toasts.Length; i++) _toastPin.AddChild(_toasts[i] = new ToastNote());
 
         _subs = new SubtitleStrip();
         AddChild(_subs);
         _subs.Build();
-        UiKit.Place(_subs, 0.5f, 1f, 0f, -LungGauge.H - 22f, 0f, 0f);
+        UiKit.Place(_subs, 0.5f, 1f, 0f, SubsY, 0f, 0f);
+        _subsY = SubsY;
         Visible = false;
+    }
+
+    const float SubsY = -LungGauge.H - 22f;
+
+    /// Karteczka spluwki stoi nad saszetkami, a bez nich na samym dole.
+    void StackItems()
+    {
+        float y = -ItemCard.H - 26f - (_pouches.Shown ? ItemCard.H + 12f : 0f);
+        if (Mathf.Abs(_tube.OffsetTop - y) > 0.5f) UiKit.Place(_tube, 1f, 1f, -ItemCard.W - 26f, y, ItemCard.W, ItemCard.H);
+    }
+
+    void PushToasts()
+    {
+        if (_banner.Push == _pinY) return;
+        _pinY = _banner.Push;
+        _toastPin.OffsetTop = _toastPin.OffsetBottom = _pinY;
+    }
+
+    /// Na czas pytania napisy idą nad kartę, bo karta zajmuje ich miejsce.
+    void PlaceSubs()
+    {
+        float y = _question.Shown && _live.Visible ? -_question.Room - 6f : SubsY;
+        if (y == _subsY) return;
+        _subsY = y;
+        _subs.OffsetTop = _subs.OffsetBottom = y;
     }
 
     public void ResetForLevel(LevelConfig cfg)
@@ -56,6 +96,15 @@ public partial class PlayOverlay : Control
         _window.Reset();
         _snitch.Reset();
         _vignette.Reset();
+        _sensor.Reset();
+        _tube.Reset();
+        _pouches.Reset();
+        StackItems();
+        _aim.Reset();
+        _banner.Reset();
+        _question.Drop();
+        PlaceSubs();
+        PushToasts();
         _subs.Clear();
         foreach (var t in _toasts) t.Drop();
     }
@@ -96,6 +145,9 @@ public partial class PlayOverlay : Control
         if (!Visible) return;
         _eyes.Tick(dt);
         _vignette.Tick(dt);
+        _banner.Tick(dt, !_question.Shown);
+        PushToasts();
+        PlaceSubs();
         _subs.Tick(dt);
         if (!playing) return;
         _goal.Tick();
@@ -103,6 +155,12 @@ public partial class PlayOverlay : Control
         _lung.Tick(dt);
         _window.Tick(dt);
         _snitch.Tick();
+        _sensor.Tick(dt);
+        _tube.Tick();
+        _pouches.Tick();
+        StackItems();
+        _aim.Tick(dt);
+        _question.Tick(dt);
     }
 
     public void TeacherLine(string text)
@@ -114,6 +172,32 @@ public partial class PlayOverlay : Control
     {
         if (Visible) _subs.Student(text);
     }
+
+    public void RadioLine(string text)
+    {
+        if (Visible) _subs.Radio(text);
+    }
+
+    public void EventWarned(GameEvent e)
+    {
+        if (Visible) _banner.Announce(e);
+    }
+
+    public void EventEnded()
+    {
+        _banner.Finish();
+        _question.Drop();
+    }
+
+    public void Ask(Question q, float time)
+    {
+        if (!Visible) return;
+        _question.Ask(q, time);
+        _subs.DropTeacher(q.Text);
+        PlaceSubs();
+    }
+
+    public void Judge(AnswerResult r) => _question.Judge(r);
 
     public void Toast(string text)
     {

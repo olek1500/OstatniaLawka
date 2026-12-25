@@ -2,13 +2,24 @@ using Godot;
 
 namespace OstatniaLawka;
 
-/// Ściąga ze sterowaniem: narysowane klawisze i myszka z podpisami.
+/// Ściąga ze sterowaniem: narysowane klawisze i myszka z podpisami. Czwarty wiersz tylko dla tego, co gracz ma i co go spotka.
 public partial class ControlsSheet : Control
 {
-    public const float W = 800f, H = 222f;
+    public const float W = 800f, H = 222f, ExtraH = 70f;
     const float Row = 76f, ColB = 462f;
+    bool _tube, _pouch, _answer;
+
+    public bool HasExtras => _tube || _pouch || _answer;
 
     public ControlsSheet() => MouseFilter = MouseFilterEnum.Ignore;
+
+    public void Fill(LevelConfig cfg)
+    {
+        _tube = Inventory.Has(ItemId.Tube) > 0;
+        _pouch = Inventory.Has(ItemId.Pouches) > 0;
+        _answer = cfg.Index >= 1;
+        QueueRedraw();
+    }
 
     public override void _Draw()
     {
@@ -23,6 +34,32 @@ public partial class ControlsSheet : Control
         KeyRow(Row, "Q", 44f, "okno");
         KeyRow(Row * 2f, "Esc", 62f, "pauza");
         UiKit.Pen(this, new Vector2(ColB - 26f, 6f), new Vector2(ColB - 26f, H - 14f), UiKit.InkFaint, 2f, 7);
+        if (HasExtras) DrawExtras();
+    }
+
+    void DrawExtras()
+    {
+        const float y = Row * 3f;
+        UiKit.Pen(this, new Vector2(0f, y - 1f), new Vector2(W - 20f, y - 1f), UiKit.InkFaint, 2f, 11);
+        float x = 0f;
+        if (_tube) x = Extra(x, y, "1", "", "spluwka");
+        if (_pouch) x = Extra(x, y, "2", "", "saszetka");
+        if (_answer) Extra(x, y, "A", "D", "odpowiedź");
+    }
+
+    /// Klawisz (albo para) z podpisem; zwraca x następnego.
+    float Extra(float x, float y, string key, string other, string action)
+    {
+        UiKit.KeyCap(this, new Rect2(x, y + 12f, 44f, 46f), key);
+        x += 52f;
+        if (other.Length > 0)
+        {
+            Or(x, y + 42f);
+            UiKit.KeyCap(this, new Rect2(x + 40f, y + 12f, 44f, 46f), other);
+            x += 92f;
+        }
+        Caption(x + 4f, y + 2f, 160f, action);
+        return x + 4f + Mathf.Min(UiKit.TextWidth(UiKit.Hand, action, 25), 160f) + 36f;
     }
 
     void MouseRow(float y, int button, string name, string key, float keyWidth, string action)

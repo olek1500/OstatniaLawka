@@ -4,7 +4,7 @@ using Godot;
 namespace OstatniaLawka;
 
 public enum StudentHair { Short, Slick, Bun, Beanie, Curly, HoodUp, Long }
-public enum StudentTop { Hoodie, Crew, Pattern, Plaid, Vest }
+public enum StudentTop { Hoodie, Crew, Pattern, Plaid, Vest, Coat }
 
 public sealed record StudentLook
 {
@@ -13,12 +13,12 @@ public sealed record StudentLook
     public StudentHair Style = StudentHair.Short;
     public StudentTop Cut = StudentTop.Hoodie;
     public float Wide = 1f, Tall = 1f, Brow = 1f;
-    public bool Glasses, Headphones, Beard;
+    public bool Glasses, Headphones, Beard, Snow;   // Snow = śnieg i pompon na czapce, śnieg na ramionach
     public float BagSide = 1f;               // +1 = plecak po prawej ręce studenta, -1 = po lewej
     public string BackText = "", BackSmall = "";
 }
 
-/// Siedzący student. Początek układu: środek krzesła na podłodze, przód -Z.
+/// Siedzący student (spóźniony umie też chodzić: Stand, Gait). Początek układu: środek krzesła na podłodze, przód -Z.
 /// Poza to zestaw kanałów (Ch) dociąganych sprężyną; kąty w stopniach, dłonie w układzie krzesła (IK).
 public partial class StudentModel : Node3D
 {
@@ -30,6 +30,7 @@ public partial class StudentModel : Node3D
         LX, LY, LZ, LPitch, LYaw, LRoll, LFist,
         RX, RY, RZ, RPitch, RYaw, RRoll, RFist,
         Smile, MouthOpen, BrowUp, BrowTilt, Lid, Wink, PupX, PupY,
+        Cross, Specs, LIndex, RIndex,        // zez, przekrzywione okulary, wyprostowany palec wskazujący mimo pięści
         N
     }
 
@@ -49,20 +50,32 @@ public partial class StudentModel : Node3D
     public float BagLift;                            // 1 = plecak na kolanach
     public float Glint;                              // błysk okularów
     public float BagSide { get; private set; } = 1f;
+    public bool Props = true;                        // zeszyt i długopis na ławce
+    public float Stand;                              // 0 = siedzi, 1 = stoi na ugiętych kolanach
+    public float Gait, Stride;                       // faza kroku w radianach, pół długości kroku w metrach
+    public float Glow;                               // poświata ekranu na twarzy
+    public float Stars;                              // 1 = gwiazdki krążą nad głową
+    public bool Ring;                                // dzwoniący telefon leżący luzem
+    public Transform3D RingAt = Transform3D.Identity;
+    public float RingGlow;
 
     readonly float[] _x = new float[(int)Ch.N];
     readonly float[] _v = new float[(int)Ch.N];
     readonly float[] _t = new float[(int)Ch.N];
     float _time, _wide = 1f, _tall = 1f, _shoulderX = 0.178f, _bagK, _bookK, _penFlat, _blinkIn = 2f, _blink;
+    float _rise, _glowK, _starK;
+    bool _legsUp;
     Random _rng = new(1);
     Transform3D _headRoot = Transform3D.Identity;
 
     Node3D _trunk = null!, _head = null!, _bag = null!, _book = null!, _penHand = null!, _penDesk = null!, _phone = null!;
-    Node3D? _curtain;
-    readonly Node3D[] _upper = new Node3D[2], _fore = new Node3D[2], _hand = new Node3D[2], _fingers = new Node3D[2], _thumb = new Node3D[2];
+    Node3D? _curtain, _specs, _stars, _ring;
+    readonly Node3D[] _upper = new Node3D[2], _fore = new Node3D[2], _hand = new Node3D[2], _fingers = new Node3D[2], _index = new Node3D[2], _thumb = new Node3D[2];
+    readonly Node3D[] _thigh = new Node3D[2], _shin = new Node3D[2], _foot = new Node3D[2];
     readonly Node3D[] _eye = new Node3D[2], _pupil = new Node3D[2], _brow = new Node3D[2], _lip = new Node3D[2];
     MeshInstance3D _mouthHole = null!;
-    StandardMaterial3D? _lens;
+    StandardMaterial3D? _lens, _ringMat;
+    StandardMaterial3D _faceMat = null!;
     float _browY, _browZ;
 
     static readonly SphereMesh Sphere = new() { Radius = 0.5f, Height = 1f, RadialSegments = 16, Rings = 8 };
@@ -91,6 +104,16 @@ public partial class StudentModel : Node3D
     /// Punkt względem środka czaszki, w układzie krzesła (do dłoni przy twarzy).
     public Vector3 HeadPoint(Vector3 local) => _headRoot * (local + new Vector3(0f, SkullY, 0f));
 
+    /// Środek czaszki i górna część tułowia w układzie krzesła (do trafień).
+    public Vector3 HeadCenter => _headRoot * new Vector3(0f, SkullY, 0f);
+    public Vector3 ChestCenter => _trunk.Transform * new Vector3(0f, 0.34f * _tall, 0f);
+
+    /// Szarpnięcie kanału: dodaje prędkość sprężynie (stopnie/s albo m/s).
+    public void Kick(Ch c, float v) => _v[(int)c] += v;
+
+    /// Plecak od razu w objęciach, bez lotu z podłogi.
+    public void HoldBag() => _bagK = 1f;
+
     /// Poza spoczynkowa: ręce na ławce, długopis w prawej.
     public void Neutral()
     {
@@ -104,6 +127,7 @@ public partial class StudentModel : Node3D
         AddLean = AddPitch = AddYaw = AddRoll = 0f;
         Pen = true; Phone = false; PenSpin = 0f;
         Notebook = Book.Desk; BagLift = 0f; Glint = 0f;
+        Props = true; Stand = Stride = Glow = Stars = RingGlow = 0f; Ring = false;
         Omega = 8f; Zeta = 0.85f;
     }
 
@@ -113,7 +137,7 @@ public partial class StudentModel : Node3D
         _rng = new Random(seed);
         _time = seed * 1.37f;
         _blinkIn = 1f + (float)_rng.NextDouble() * 3f;
-        _blink = _bagK = _bookK = _penFlat = 0f;
+        _blink = _bagK = _bookK = _penFlat = _glowK = _starK = Gait = 0f;
         Neutral();
         Array.Copy(_t, _x, _t.Length);
         Array.Clear(_v, 0, _v.Length);
@@ -153,7 +177,10 @@ public partial class StudentModel : Node3D
     void Apply(float dt)
     {
         float lean = Now(Ch.Lean) + AddLean + 0.6f * Mathf.Sin(_time * 1.7f);
-        var hip = new Vector3(0f, HipY - Now(Ch.Sink), HipZ);
+        float stand = Mathf.Clamp(Stand, 0f, 1f);
+        _rise = stand * (0.29f + 0.014f * Mathf.Cos(2f * Gait));
+        Legs(stand);
+        var hip = new Vector3(0f, HipY + _rise - Now(Ch.Sink), HipZ * (1f - stand));
         var spine = Rot(Vector3.Back, Now(Ch.Side)) * Rot(Vector3.Right, -lean) * Rot(Vector3.Up, Now(Ch.Twist));
         _trunk.Transform = new Transform3D(spine, hip);
 
@@ -169,11 +196,13 @@ public partial class StudentModel : Node3D
         for (int k = 0; k < 2; k++) Arm(k, hip, spine);
 
         _penFlat = MeshKit.Damp(_penFlat, PenSpin != 0f ? 1f : 0f, 12f, dt);
-        if (_penHand.Visible != Pen) { _penHand.Visible = Pen; _penDesk.Visible = !Pen; }
+        bool inHand = Pen && Props, onTop = !Pen && Props;
+        if (_penHand.Visible != inHand) _penHand.Visible = inHand;
+        if (_penDesk.Visible != onTop) _penDesk.Visible = onTop;
         if (Pen) _penHand.Basis = Rot(Vector3.Up, PenSpin) * Rot(Vector3.Right, Mathf.Lerp(48f, 88f, _penFlat));
         if (_phone.Visible != Phone) _phone.Visible = Phone;
 
-        bool book = Notebook != Book.Gone;
+        bool book = Notebook != Book.Gone && Props;
         if (_book.Visible != book) _book.Visible = book;
         _bookK = Notebook == Book.Desk ? 0f : MeshKit.Damp(_bookK, 1f, 14f, dt);
         var onDesk = new Transform3D(Rot(Vector3.Up, 4f), new Vector3(0.01f, 0.7405f, -0.560f));
@@ -185,9 +214,74 @@ public partial class StudentModel : Node3D
         float bagTurn = Mathf.Lerp(BagSide * -14f, 0f, _bagK);
         _bag.Transform = new Transform3D(
             (Rot(Vector3.Up, bagTurn) * Rot(Vector3.Right, Mathf.Lerp(-7f, 0f, _bagK))).Scaled(Vector3.One * Mathf.Lerp(1f, 0.85f, _bagK)),
-            rest.Lerp(new Vector3(0f, 0.585f, -0.195f), _bagK) + Vector3.Up * (0.22f * Mathf.Sin(_bagK * Mathf.Pi)));
+            rest.Lerp(new Vector3(0f, 0.585f + 0.64f * _rise, -0.195f - 0.2f * _rise), _bagK) + Vector3.Up * (0.22f * Mathf.Sin(_bagK * Mathf.Pi)));
 
         ApplyFace();
+        ApplyExtras(dt);
+    }
+
+    /// Nogi ruszają się tylko u spóźnionego: na siedząco zostają takie, jak je zbudowano.
+    void Legs(float stand)
+    {
+        if (stand <= 0f && !_legsUp) return;
+        _legsUp = stand > 0f;
+        for (int k = 0; k < 2; k++)
+        {
+            float s = k == 0 ? -1f : 1f;
+            // pierwsza połowa cyklu: stopa stoi i zostaje z tyłu, druga: przenoszona górą do przodu
+            float u = Mathf.PosMod(Gait / Mathf.Tau + 0.5f * k, 1f), f, lift = 0f;
+            if (u < 0.5f) f = 1f - 4f * u;
+            else
+            {
+                float w = 2f * u - 1f;
+                f = -1f + 2f * w * w * (3f - 2f * w);
+                lift = Mathf.Sin(w * Mathf.Pi);
+            }
+            var ankle = SeatAnkle(s).Lerp(new Vector3(s * 0.075f, 0.14f + 0.13f * lift, -Stride * f), stand);
+            var hip = new Vector3(s * 0.085f, 0.505f + _rise, 0.03f * (1f - stand));
+            var d = ankle - hip;
+            float len = Mathf.Clamp(d.Length(), 0.1f, 2f * LegLen - 0.004f);
+            var dir = d.Normalized();
+            ankle = hip + dir * len;
+            var pole = new Vector3(s * 0.12f, 0.3f, -1f);
+            var knee = hip + dir * (len * 0.5f) + (pole - dir * pole.Dot(dir)).Normalized() * Mathf.Sqrt(LegLen * LegLen - 0.25f * len * len);
+            _thigh[k].Transform = new Transform3D(Along(knee - hip), (hip + knee) * 0.5f);
+            _shin[k].Transform = new Transform3D(Along(ankle - knee), (knee + ankle) * 0.5f);
+            _foot[k].Transform = new Transform3D(Rot(Vector3.Right, -(25f + 20f * lift) * stand), ankle);   // na palcach
+        }
+    }
+
+    void ApplyExtras(float dt)
+    {
+        _glowK = MeshKit.Damp(_glowK, Glow, 8f, dt);
+        _faceMat.EmissionEnergyMultiplier = _glowK;
+
+        _starK = MeshKit.Damp(_starK, Stars, 7f, dt);
+        bool stars = _starK > 0.02f;
+        if (stars && _stars == null) BuildStars();
+        if (_stars != null)
+        {
+            if (_stars.Visible != stars) _stars.Visible = stars;
+            if (stars)
+            {
+                _stars.Transform = new Transform3D(Rot(Vector3.Back, 9f * Mathf.Sin(_time * 1.9f)) * Rot(Vector3.Up, _time * 140f), HeadCenter + new Vector3(0f, 0.225f, 0f));
+                for (int i = 0; i < _stars.GetChildCount(); i++)
+                {
+                    float a = i * Mathf.Tau / StarCount, r = 0.165f * _starK;
+                    var star = _stars.GetChild<Node3D>(i);
+                    star.Position = new Vector3(Mathf.Sin(a) * r, 0.022f * Mathf.Sin(_time * 5f + a * 2f), Mathf.Cos(a) * r);
+                    star.RotationDegrees = new Vector3(0f, Mathf.RadToDeg(a) + 30f * Mathf.Sin(_time * 3f + i), _time * 90f + i * 40f);
+                    star.Scale = Vector3.One * _starK;
+                }
+            }
+        }
+
+        if (Ring && _ring == null) BuildRing();
+        if (_ring == null) return;
+        if (_ring.Visible != Ring) _ring.Visible = Ring;
+        if (!Ring) return;
+        _ring.Transform = RingAt;
+        _ringMat!.EmissionEnergyMultiplier = 0.25f + 3.2f * RingGlow;
     }
 
     void Arm(int k, Vector3 hip, Basis spine)
@@ -203,10 +297,10 @@ public partial class StudentModel : Node3D
         float along = (UpperLen * UpperLen - ForeLen * ForeLen + len * len) / (2f * len);
         float h = Mathf.Sqrt(Mathf.Max(0f, UpperLen * UpperLen - along * along));
         // łokieć: przy ławce na zewnątrz (nad blatem), przy twarzy w dół
-        float up = Mathf.SmoothStep(0.82f, 1f, wrist.Y);
+        float high = wrist.Y - _rise, up = Mathf.SmoothStep(0.82f, 1f, high);
         var pole = new Vector3(s * Mathf.Lerp(0.9f, 0.55f, up), Mathf.Lerp(-0.3f, -0.85f, up), Mathf.Lerp(0.35f, -0.25f, up));
         if (wrist.Z > 0.1f)   // ramię przewieszone przez oparcie: łokieć w bok, przedramię zwisa
-            pole = pole.Lerp(new Vector3(s, 0.8f, 0f), Mathf.SmoothStep(0.1f, 0.2f, wrist.Z) * (1f - Mathf.SmoothStep(0.78f, 0.88f, wrist.Y)));
+            pole = pole.Lerp(new Vector3(s, 0.8f, 0f), Mathf.SmoothStep(0.1f, 0.2f, wrist.Z) * (1f - Mathf.SmoothStep(0.78f, 0.88f, high)));
         var perp = pole - dir * pole.Dot(dir);
         perp = perp.LengthSquared() > 1e-5f ? perp.Normalized() : Vector3.Back;
         var elbow = shoulder + dir * along + perp * h;
@@ -216,7 +310,9 @@ public partial class StudentModel : Node3D
         _hand[k].Transform = new Transform3D(Euler(_x[o + 3], _x[o + 4], _x[o + 5]), wrist);
 
         float fist = Mathf.Clamp(_x[o + 6], 0f, 2f), curl = Mathf.Min(fist, 1f), thumb = Mathf.Max(0f, fist - 1f);
+        float point = Mathf.Clamp(Now(k == 0 ? Ch.LIndex : Ch.RIndex), 0f, 1f);
         _fingers[k].RotationDegrees = new Vector3(-155f * curl, 0f, 0f);
+        _index[k].RotationDegrees = new Vector3(-155f * curl * (1f - point), 0f, 0f);
         _thumb[k].RotationDegrees = new Vector3(0f, s * Mathf.Lerp(30f, 88f, thumb), 0f);
     }
 
@@ -229,7 +325,7 @@ public partial class StudentModel : Node3D
             float s = k == 0 ? -1f : 1f;
             float open = Mathf.Clamp(k == 1 ? lid * (1f - wink) : lid, 0.05f, 1.35f);
             _eye[k].Scale = new Vector3(1f, open, 1f);
-            _pupil[k].Position = pupil;
+            _pupil[k].Position = pupil - new Vector3(s * 0.0095f * Now(Ch.Cross), 0f, 0f);
             _brow[k].Position = new Vector3(s * 0.043f, _browY + 0.015f * Now(Ch.BrowUp), _browZ);
             _brow[k].RotationDegrees = new Vector3(0f, 0f, s * (22f * Now(Ch.BrowTilt) - 3f));
             _lip[k].RotationDegrees = new Vector3(0f, s * -14f, s * 28f * Now(Ch.Smile));
@@ -241,6 +337,11 @@ public partial class StudentModel : Node3D
         _mouthHole.Position = new Vector3(0f, mouthY, FaceZ(0f, mouthY) + 0.004f);
         _mouthHole.Scale = new Vector3(0.030f + 0.012f * hole, 0.004f + 0.038f * hole, 0.014f);
         if (_lens != null) _lens.EmissionEnergyMultiplier = 2.4f * Glint;
+        if (_specs != null)
+        {
+            float q = Now(Ch.Specs);
+            _specs.Transform = new Transform3D(Rot(Vector3.Back, -21f * q) * Rot(Vector3.Right, 6f * q), new Vector3(0.005f * q, -0.012f * q, 0f));
+        }
     }
 
     // ---------- budowa ----------
@@ -266,24 +367,30 @@ public partial class StudentModel : Node3D
 
     void BuildLegs(StudentLook l)
     {
-        foreach (float s in new[] { -1f, 1f })
+        for (int k = 0; k < 2; k++)
         {
             // uda pod ławką, piszczele lekko różnie ustawione
-            float foot = s * 0.12f + 0.02f * l.BagSide, footZ = -0.36f + 0.05f * s * l.BagSide;
+            float s = k == 0 ? -1f : 1f;
             var hip = new Vector3(s * 0.085f, 0.505f, 0.03f);
             var knee = new Vector3(s * 0.115f, 0.505f, -0.39f);
-            var ankle = new Vector3(foot, 0.085f, footZ);
-            Limb(hip, knee, 0.075f * Mathf.Lerp(1f, l.Wide, 0.6f), l.Trousers);
-            Limb(knee, ankle, 0.055f, l.Trousers);
-            Blob(this, new Vector3(0.095f, 0.08f, 0.24f), Palette.Paper.Lerp(l.Accent, 0.35f), new Vector3(foot, 0.045f, footZ - 0.045f));
-            MeshKit.Box(this, new Vector3(0.085f, 0.022f, 0.23f), Palette.Ink, new Vector3(foot, 0.012f, footZ - 0.045f));
+            var ankle = SeatAnkle(s);
+            _thigh[k] = Limb(hip, knee, 0.075f * Mathf.Lerp(1f, l.Wide, 0.6f), l.Trousers);
+            _shin[k] = Limb(knee, ankle, 0.055f, l.Trousers);
+            _foot[k] = MeshKit.Pivot(this, ankle, k == 0 ? "StopaL" : "StopaP");
+            Blob(_foot[k], new Vector3(0.095f, 0.08f, 0.24f), Palette.Paper.Lerp(l.Accent, 0.35f), new Vector3(0f, -0.040f, -0.045f));
+            MeshKit.Box(_foot[k], new Vector3(0.085f, 0.022f, 0.23f), Palette.Ink, new Vector3(0f, -0.073f, -0.045f));
         }
     }
 
-    void Limb(Vector3 a, Vector3 b, float r, Color c)
+    const float LegLen = 0.421f;
+
+    Vector3 SeatAnkle(float s) => new(s * 0.12f + 0.02f * BagSide, 0.085f, -0.36f + 0.05f * s * BagSide);
+
+    MeshInstance3D Limb(Vector3 a, Vector3 b, float r, Color c)
     {
         var m = MeshKit.Capsule(this, r, a.DistanceTo(b) + 2f * r, c, (a + b) * 0.5f);
         m.Basis = Along(b - a);
+        return m;
     }
 
     // przekroje tułowia od bioder do szyi
@@ -337,6 +444,9 @@ public partial class StudentModel : Node3D
                 }
                 Blob(_trunk, new Vector3(0.016f, 0.018f, 0.020f), Palette.Red.Darkened(0.25f), new Vector3(0f, 0.462f * top, -0.106f));
                 break;
+            case StudentTop.Coat:
+                BuildCoat(l, top);
+                break;
             default:
                 MeshKit.Add(_trunk, Tube(24, v => Collar(v * Mathf.Tau, 0.064f, 0.496f * top), _ => 0.014f, Vector3.Up, l.Cut == StudentTop.Pattern ? 2f : 1.2f, false), MeshKit.Mat(dark), Vector3.Zero);
                 break;
@@ -347,6 +457,43 @@ public partial class StudentModel : Node3D
         // nadruk nad oparciem krzesła
         if (l.BackText != "") Print(l.BackText, 0.040f, 0.418f, -16f, l.Accent);
         if (l.BackSmall != "") Print(l.BackSmall, 0.014f, 0.380f, -7f, l.Accent);
+    }
+
+    static readonly Color SnowWhite = new("f3f7fa");
+
+    /// Puchówka z pikowanych wałków i szalik, jeden koniec z przodu, drugi przerzucony na plecy.
+    void BuildCoat(StudentLook l, float top)
+    {
+        MeshKit.Add(_trunk, Surf(28, 44, (phi, v) =>
+        {
+            float y = Mathf.Lerp(0.455f, -0.085f, v), puff = Mathf.Sqrt(Mathf.Abs(Mathf.Sin(Mathf.Pi * (y + 0.085f) / 0.09f)));
+            return v <= 0f || v >= 1f ? new Vector3(0f, y * _tall, 0f) : TrunkAt(phi, y, 0.010f + 0.016f * puff);
+        }), MeshKit.Mat(l.Top, 0.6f), Vector3.Zero);
+        MeshKit.Capsule(_trunk, 0.005f, 0.36f, Palette.MetalLight, new Vector3(0f, 0.20f * top, TrunkAt(0f, 0.20f, 0.027f).Z));
+
+        var wool = MeshKit.Mat(l.Accent, 0.95f);
+        MeshKit.Add(_trunk, Tube(24, v => Collar(v * Mathf.Tau, 0.080f, 0.503f * top), _ => 0.026f, Vector3.Up, 1.2f, false), wool, Vector3.Zero);
+        MeshKit.Add(_trunk, Tube(24, v => Collar(v * Mathf.Tau, 0.092f, 0.468f * top) + new Vector3(0f, 0.012f * Mathf.Sin(v * Mathf.Tau), 0f), _ => 0.025f, Vector3.Up, 1.1f, false), wool, Vector3.Zero);
+        ScarfEnd(l, 0.42f, 0.345f, 8f);
+        ScarfEnd(l, Mathf.Pi - 0.45f, 0.335f, -9f);
+
+        if (!l.Snow) return;
+        foreach (float s in new[] { -1f, 1f })
+        {
+            Blob(_trunk, new Vector3(0.085f, 0.024f, 0.070f), SnowWhite, new Vector3(s * 0.125f, 0.462f * top, 0.010f), new Vector3(0f, 0f, s * -14f));
+            Blob(_trunk, new Vector3(0.050f, 0.020f, 0.045f), SnowWhite, new Vector3(s * 0.095f, 0.466f * top, 0.055f));
+        }
+    }
+
+    void ScarfEnd(StudentLook l, float phi, float y, float tilt)
+    {
+        var p = MeshKit.Pivot(_trunk, TrunkAt(phi, y, 0.036f), "Szalik");
+        p.RotationDegrees = new Vector3(0f, 0f, tilt);
+        MeshKit.Box(p, new Vector3(0.066f, 0.210f, 0.018f), l.Accent, Vector3.Zero);
+        MeshKit.Box(p, new Vector3(0.068f, 0.018f, 0.020f), Palette.Paper, new Vector3(0f, -0.060f, 0f));
+        MeshKit.Box(p, new Vector3(0.068f, 0.018f, 0.020f), Palette.Paper, new Vector3(0f, -0.088f, 0f));
+        for (int i = 0; i < 5; i++)
+            MeshKit.Box(p, new Vector3(0.007f, 0.034f, 0.007f), l.Accent, new Vector3((i - 2) * 0.0145f, -0.120f, 0f), new Vector3(0f, 0f, (i - 2) * 4f));
     }
 
     void Print(string text, float height, float y, float tilt, Color c)
@@ -382,7 +529,7 @@ public partial class StudentModel : Node3D
     static (Material body, Material sleeve) Fabric(StudentLook l)
     {
         if (l.Cut == StudentTop.Vest) return (MeshKit.Mat(l.Top), MeshKit.Mat(l.Accent));
-        if (l.Cut is StudentTop.Hoodie or StudentTop.Crew) return (MeshKit.Mat(l.Top), MeshKit.Mat(l.Top));
+        if (l.Cut is StudentTop.Hoodie or StudentTop.Crew or StudentTop.Coat) return (MeshKit.Mat(l.Top), MeshKit.Mat(l.Top));
         ImageTexture tex;
         Vector3 body, sleeve;
         if (l.Cut == StudentTop.Plaid)
@@ -431,7 +578,7 @@ public partial class StudentModel : Node3D
 
     void BuildArm(StudentLook l, int k)
     {
-        float s = k == 0 ? -1f : 1f, fat = Mathf.Lerp(1f, l.Wide, 0.7f);
+        float s = k == 0 ? -1f : 1f, fat = Mathf.Lerp(1f, l.Wide, 0.7f) * (l.Cut == StudentTop.Coat ? 1.2f : 1f);
         var (_, sleeve) = Fabric(l);
         var cuff = l.Cut == StudentTop.Vest ? l.Accent.Darkened(0.08f) : l.Top.Darkened(0.2f);
         float ru = 0.057f * fat, rf = 0.044f * fat;
@@ -448,8 +595,10 @@ public partial class StudentModel : Node3D
         _hand[k] = MeshKit.Pivot(this, Vector3.Zero, k == 0 ? "DlonL" : "DlonP");
         Blob(_hand[k], new Vector3(0.066f, 0.034f, 0.082f), l.Skin, new Vector3(0f, 0f, -0.036f));
         _fingers[k] = MeshKit.Pivot(_hand[k], new Vector3(0f, 0f, -0.068f));
+        _index[k] = MeshKit.Pivot(_hand[k], new Vector3(0f, 0f, -0.068f));
+        int first = k == 0 ? 3 : 0;      // wskazujący: najbliżej kciuka
         for (int i = 0; i < 4; i++)
-            MeshKit.Capsule(_fingers[k], 0.0088f, i is 0 or 3 ? 0.062f : 0.070f, l.Skin, new Vector3((i - 1.5f) * 0.0155f, 0f, -0.026f), new Vector3(90f, 0f, 0f));
+            MeshKit.Capsule(i == first ? _index[k] : _fingers[k], 0.0088f, i is 0 or 3 ? 0.062f : 0.070f, l.Skin, new Vector3((i - 1.5f) * 0.0155f, 0f, -0.026f), new Vector3(90f, 0f, 0f));
         _thumb[k] = MeshKit.Pivot(_hand[k], new Vector3(-s * 0.024f, 0f, -0.032f));
         MeshKit.Capsule(_thumb[k], 0.0105f, 0.066f, l.Skin, new Vector3(0f, 0f, -0.024f), new Vector3(90f, 0f, 0f));
     }
@@ -473,11 +622,22 @@ public partial class StudentModel : Node3D
         return -SkullR.Z * Mathf.Sqrt(Mathf.Max(0.05f, 1f - nx * nx - ny * ny));
     }
 
+    static ImageTexture? _screenLight;
+
     void BuildHead(StudentLook l)
     {
         _head = MeshKit.Pivot(_trunk, new Vector3(0f, NeckY * _tall, 0f), "Glowa");
         var skull = MeshKit.Pivot(_head, new Vector3(0f, SkullY, 0f), "Czaszka");
-        MeshKit.Add(skull, Surf(28, 18, (phi, v) => SkullAt(Dir(phi, v * Mathf.Pi), 0f)), MeshKit.Mat(l.Skin), Vector3.Zero);
+        // własny materiał twarzy: emisja świeci tylko od ekranu telefonu
+        _faceMat = MeshKit.NewMat(l.Skin);
+        _faceMat.EmissionEnabled = true;
+        _faceMat.EmissionTexture = _screenLight ??= Tex(64, 32, (x, y) =>
+        {
+            float front = Mathf.Max(0f, Mathf.Cos(x * Mathf.Tau / 64f)), q = ((y + 0.5f) * Mathf.Pi / 32f - 1.85f) / 0.75f;
+            return new Color(0.50f, 0.74f, 1f) * (front * Mathf.Sqrt(front) * Mathf.Exp(-q * q));
+        });
+        _faceMat.EmissionEnergyMultiplier = 0f;
+        MeshKit.Add(skull, Surf(28, 18, (phi, v) => SkullAt(Dir(phi, v * Mathf.Pi), 0f)), _faceMat, Vector3.Zero);
 
         var browColor = l.Hair.Darkened(0.25f);
         _browY = 0.052f; _browZ = FaceZ(0.043f, 0.052f) - 0.006f;
@@ -575,6 +735,16 @@ public partial class StudentModel : Node3D
                 MeshKit.Add(skull, HairShell(0.021f, 49f, 70f, 90f, (p, t) => 0.0022f * Mathf.Cos(26f * p) + 0.026f * Mathf.Sin(2f * t) * Mathf.Max(0f, -Mathf.Cos(p))), MeshKit.Mat(l.Accent, 0.95f), Vector3.Zero);
                 MeshKit.Add(skull, Tube(40, v => SkullAt(Dir(v * Mathf.Tau, HairEdge(v * Mathf.Tau, 46f, 67f, 87f)), 0.021f), _ => 0.013f, Vector3.Up, 2.1f, false), MeshKit.Mat(l.Accent.Darkened(0.12f), 0.95f), Vector3.Zero);
                 MeshKit.Box(skull, new Vector3(0.034f, 0.026f, 0.004f), Palette.Paper, SkullAt(Dir(Mathf.Pi * 0.80f, HairEdge(Mathf.Pi * 0.80f, 46f, 67f, 87f)), 0.036f), new Vector3(0f, 36f, 0f));
+                if (!l.Snow) break;
+                Blob(skull, new Vector3(0.066f, 0.060f, 0.066f), Palette.Paper, new Vector3(0f, 0.190f, 0.020f));
+                // czapa śniegu na czubku i grudki niżej
+                MeshKit.Add(skull, HairShell(0.030f, 25f, 21f, 30f, (p, t) => 0.004f * Mathf.Cos(5f * p) + 0.003f * Mathf.Cos(8f * p + 1f)), MeshKit.Mat(SnowWhite, 0.9f), Vector3.Zero);
+                for (int i = 0; i < 9; i++)
+                {
+                    float ph = i * 2.39996f % Mathf.Tau, th = 0.52f + 0.11f * (i % 4);
+                    float size = 0.034f + 0.006f * (i % 3);
+                    Blob(skull, new Vector3(size, size * 0.7f, size), SnowWhite, SkullAt(Dir(ph, th), 0.025f + 0.026f * Mathf.Sin(2f * th) * Mathf.Max(0f, -Mathf.Cos(ph))));
+                }
                 break;
 
             case StudentHair.Curly:
@@ -627,6 +797,7 @@ public partial class StudentModel : Node3D
 
     void BuildGlasses(Node3D skull)
     {
+        skull = _specs = MeshKit.Pivot(skull, Vector3.Zero, "Okulary");
         var frame = MeshKit.Mat(Palette.Ink, 0.4f);
         _lens = MeshKit.NewMat(new Color(0.85f, 0.95f, 1f, 0.28f), 0.1f, 0f, 0.01f);
         float z = FaceZ(0.042f, 0.014f) - 0.020f;
@@ -692,6 +863,62 @@ public partial class StudentModel : Node3D
         _phone.Visible = false;
 
         BuildBag(l);
+    }
+
+    void BuildRing()
+    {
+        _ring = MeshKit.Pivot(this, Vector3.Zero, "Dzwoni");
+        MeshKit.Box(_ring, new Vector3(0.078f, 0.011f, 0.154f), Palette.VapeTip, Vector3.Zero);
+        _ringMat = MeshKit.NewMat(new Color("bfe3ff"), 0.4f, 0f, 1f);
+        MeshKit.Add(_ring, new BoxMesh { Size = new Vector3(0.070f, 0.002f, 0.142f) }, _ringMat, new Vector3(0f, 0.0060f, 0f));
+    }
+
+    const int StarCount = 5;
+    static ArrayMesh? _starMesh;
+
+    /// Gwiazdki wycięte z kartki i z żółtego papieru.
+    void BuildStars()
+    {
+        _stars = MeshKit.Pivot(this, Vector3.Zero, "Gwiazdki");
+        _starMesh ??= StarMesh(0.044f, 0.020f, 0.009f);
+        for (int i = 0; i < StarCount; i++)
+        {
+            var m = MeshKit.Add(_stars, _starMesh, MeshKit.Mat(i % 2 == 0 ? Palette.Clothes[2] : Palette.Paper), Vector3.Zero);
+            m.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
+    }
+
+    /// Pięcioramienna gwiazda zagięta przez środek, dwustronna, z płaskimi ściankami.
+    static ArrayMesh StarMesh(float outer, float inner, float thick)
+    {
+        var p = new Vector3[60];
+        var n = new Vector3[60];
+        int w = 0;
+        for (int i = 0; i < 10; i++)
+        {
+            Vector3 Rim(int k)
+            {
+                float a = k * Mathf.Pi / 5f, r = k % 2 == 0 ? outer : inner;
+                return new Vector3(Mathf.Sin(a) * r, Mathf.Cos(a) * r, 0f);
+            }
+            foreach (float side in new[] { 1f, -1f })
+            {
+                var c = new Vector3(0f, 0f, side * thick);
+                var a = Rim(side > 0f ? i : i + 1);
+                var b = Rim(side > 0f ? i + 1 : i);
+                var normal = (b - c).Cross(a - c).Normalized();
+                p[w] = c; p[w + 1] = a; p[w + 2] = b;
+                n[w] = n[w + 1] = n[w + 2] = normal;
+                w += 3;
+            }
+        }
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = p;
+        arrays[(int)Mesh.ArrayType.Normal] = n;
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
     }
 
     static void PenMesh(Node3D p, Color c, float up)

@@ -14,6 +14,20 @@ uniform vec3 col_glow : source_color = vec3(0.50, 0.88, 1.0);
 uniform vec3 sun_dir = vec3(-0.82, 0.42, 0.28); // OD punktu DO słońca
 uniform float sun_power = 0.55;
 
+// Stan sali (ustawia SmokeSystem.SyncRoom).
+uniform vec3 room_tint = vec3(1.0);     // światło otoczenia: 1 = dzień, ciemne = awaria albo slajdy
+uniform float sun_level = 1.0;
+uniform float dark = 0.0;
+uniform float beam_power = 0.0;         // snop rzutnika
+uniform vec3 beam_from = vec3(0.0, 2.9, -0.7);
+uniform vec3 beam_dir = vec3(0.0, -0.3, -0.95);
+uniform vec2 beam_cos = vec2(0.945, 0.97); // cosinus brzegu i pełnej jasności stożka
+uniform vec3 beam_col = vec3(0.80, 0.90, 1.15);
+uniform vec3 screen_at = vec3(0.0, 1.62, -4.82);
+uniform float steam = 0.0;              // para z czajnika
+uniform vec3 steam_at = vec3(-3.5, 1.5, 3.0);
+uniform vec3 col_steam : source_color = vec3(0.955, 0.96, 0.97);
+
 uniform float window_x = -4.0;
 uniform vec4 window_z = vec4(-3.2, -0.6, 2.0, 4.0);
 uniform vec4 window_half = vec4(0.85, 0.85, 0.85, 0.65);
@@ -59,8 +73,9 @@ void fragment() {
 	float gap = VERTEX.z - scene.z / scene.w;
 	float prox = smoothstep(0.0, max(v_size * 0.6, 0.01), gap);
 
+	float cover = t.a * v_data.z * prox;
 	if (v_data.w >= 2.0) {
-		ALBEDO = mix(col_lit, col_glow, 0.55) * (0.6 + 1.1 * (v_data.w - 2.0));
+		ALBEDO = mix(col_lit * room_tint, col_glow, 0.55 + 0.3 * dark) * (0.6 + 1.1 * (v_data.w - 2.0));
 	} else {
 		vec2 b = t.rg * 2.0 - 1.0;
 		vec2 nxy = vec2(v_data.x * b.x - v_data.y * b.y, v_data.y * b.x + v_data.x * b.y);
@@ -73,7 +88,24 @@ void fragment() {
 		float beam = window_beam(wp, s) * (0.15 + 0.85 * wrap) * (0.25 + 0.75 * through) * sun_power;
 		float warm = 0.16 * exp(-max(wp.x - window_x, 0.0) * 0.45) * wrap;
 		vec3 base = mix(col_shade, col_lit, clamp(wrap * (0.35 + 0.65 * through) + 0.12, 0.0, 1.0));
-		ALBEDO = base + col_sun * (beam + warm);
+		vec3 col = base * room_tint + col_sun * (beam + warm) * sun_level;
+
+		// Rzutnik: kłąb w stożku świeci mocno, a między okiem i ekranem rozprasza światło do przodu.
+		vec3 q = wp - beam_from;
+		float ql = max(length(q), 0.05);
+		float cone = smoothstep(beam_cos.x, beam_cos.y, dot(q / ql, beam_dir)) * 1.9 / (0.7 + 0.3 * ql);
+		vec3 to_screen = screen_at - wp;
+		float sl = max(length(to_screen), 0.05);
+		vec3 eye = normalize(wp - INV_VIEW_MATRIX[3].xyz);
+		float halo = 0.42 * pow(max(dot(eye, to_screen / sl), 0.0), 7.0) / (1.0 + 0.012 * sl * sl);
+		col += beam_col * beam_power * (cone + halo) * (0.45 + 0.55 * through);
+
+		// Przy czajniku dym robi się nie do odróżnienia od pary.
+		vec3 ds = wp - steam_at;
+		float wet = steam * exp(-dot(ds, ds) / 2.6);
+		col = mix(col, col_steam * (0.25 + 0.75 * room_tint), 0.75 * wet);
+		cover *= 1.0 - 0.3 * wet;
+		ALBEDO = col;
 	}
-	ALPHA = clamp(t.a * v_data.z * prox, 0.0, 1.0);
+	ALPHA = clamp(cover, 0.0, 1.0);
 }

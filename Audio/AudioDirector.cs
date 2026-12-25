@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Godot;
 
 namespace OstatniaLawka;
 
-/// Cały dźwięk gry. Kreda, kroki i szelest mówią graczowi, co robi prowadzący, więc one mają pierwszeństwo w miksie.
+/// Cały dźwięk gry. Kroki i szelest mówią graczowi, co robi prowadzący, więc one mają pierwszeństwo w miksie.
+/// Pisanie po tablicy jest celowo nieme (drażniło); że prowadzący przerywa, widać po ikonie kredy przy oczach na HUD-zie.
 public partial class AudioDirector : Node3D, IModule
 {
     /// Jedno machnięcie zeszytem w sekundach: pół okresu animacji z PlayerRig (3.3 Hz).
@@ -12,36 +14,65 @@ public partial class AudioDirector : Node3D, IModule
     const float StrideLen = 0.62f;
     const int BurstLimit = 4;                       // więcej kroków gry na klatkę = symulacja bota, nie gramy
 
-    static readonly StringName SfxBus = "Sfx", MusicBus = "Music", AmbientBus = "Ambient", ChalkBus = "Chalk";
+    static readonly StringName SfxBus = "Sfx", MusicBus = "Music", AmbientBus = "Ambient", RadioBus = "Radio", MuffBus = "Muffled";
     static readonly float[] VoicePitch = { 0.98f, 1.40f, 1.13f, 0.90f, 0.77f };
     static readonly float[] StepPitch = { 0.95f, 1.24f, 1.02f, 1.08f, 0.84f };
     static readonly Vector3 ClockPos = new(0f, 2.75f, -4.9f);
     static readonly Vector3 BellPos = new(3.8f, 2.6f, -1.5f);
     static readonly Vector3 SnitchPos = new(0f, 1.15f, 1.9f + Layout.SeatBehindDesk);
+    static readonly Vector3 SnitchDesk = new(0f, 0.85f, 1.95f);
+    // Dzwoni i pyta ktoś z obsady w Students: prawa kolumna albo środek drugiego rzędu. Bierzemy punkt pośrodku.
+    Vector3 PhonePos => _game?.Students?.PhoneAt ?? new Vector3(2.2f, 0.8f, 0.3f);
+    Vector3 AskerPos => _game?.Students?.AskAt ?? new Vector3(2f, 1.2f, 0.3f);
+    static readonly Vector3 PigeonHome = new(2.6f, 2.45f, 4.55f);                            // szafa z tyłu sali, stamtąd startuje
+    static readonly Vector3 CeilingPos = new(0f, 3f, 0.5f);
+    /// Miejsca, na których siadają spóźnieni: pierwszy z tyłu, drugi z przodu.
+    static readonly Vector2[] LateSeats =
+    {
+        new(Layout.DeskX[Layout.LateCol], Layout.DeskZ[Layout.LateRow] + Layout.SeatBehindDesk),
+        new(Layout.DeskX[0], Layout.DeskZ[0] + Layout.SeatBehindDesk),
+    };
+    const float SneakLen = 0.62f;                   // rozstaw śladów z animacji skradania
+    /// Ciąg dalszy długiego pytania. Nikt tego nie czyta, liczą się sylaby.
+    static readonly string[] Mumble =
+    {
+        "bo ja rozumiem, że tu jest całka, ale dlaczego potem jej nie ma",
+        "i jak podstawię, to mi wychodzi coś zupełnie innego",
+        "a na ćwiczeniach mieliśmy to chyba trochę inaczej",
+        "to znaczy nie wiem, czy dobrze pytam, ale jakby pan mógł",
+    };
 
     readonly Random _rng = new(5);                  // własna losowość: dźwięk nie może ruszać G.Rng
     readonly List<Loop> _loops = new();
     readonly List<AudioStreamPlayer> _flats = new();
     readonly List<AudioStreamPlayer3D> _spaces = new();
 
-    AudioStreamWav[] _tap = null!, _stroke = null!, _step = null!, _creak = null!, _chair = null!, _rustle = null!;
+    AudioStreamWav[] _step = null!, _creak = null!, _chair = null!, _rustle = null!;
     AudioStreamWav[] _cough = null!, _flap = null!, _led = null!, _tick = null!, _alarm = null!, _syl = null!;
     AudioStreamWav _heart = null!, _squeak = null!, _slam = null!, _pulse = null!, _caught = null!, _won = null!;
     AudioStreamWav _bell = null!, _pen = null!, _check = null!, _plink = null!;
 
+    // Dochodzą w tle (RenderLater). Dopóki próbki nie ma, w jej miejscu jest cisza.
+    AudioStreamWav[] _mhm = null!, _ow = null!, _door = null!, _sneak = null!, _shoe = null!, _flutter = null!, _coo = null!, _deal = null!, _tock2 = null!, _plask = null!;
+    AudioStreamWav _hintGood = null!, _hintBad = null!, _hic = null!, _doorSlam = null!, _gong = null!, _powerDown = null!, _powerUp = null!, _wings = null!, _tear = null!;
+    AudioStreamWav _slide = null!, _kettleOff = null!, _beep = null!, _siren = null!, _ding = null!, _bone = null!, _snort = null!, _tubeUp = null!, _pfft = null!, _pac = null!;
+    AudioStreamWav _stars = null!, _thud = null!, _busted = null!, _tin = null!, _shopBell = null!, _cash = null!, _knock = null!;
+    readonly ConcurrentQueue<(byte[] pcm, bool loop, Action<AudioStreamWav> set)> _fresh = new();
+    bool _quit;
+
     AudioStreamPlayer[] _flatPool = null!;
-    AudioStreamPlayer3D[] _spacePool = null!, _chalk = null!;
+    AudioStreamPlayer3D[] _spacePool = null!;
     AudioStreamPlayer _ui = null!;
-    Loop _bed = null!, _inhale = null!, _exhale = null!, _windIn = null!, _windOut = null!, _room = null!, _hum = null!, _drone = null!, _bass = null!, _brush = null!;
-    Speaker _teacherVoice = null!, _studentVoice = null!;
+    Loop _inhale = null!, _exhale = null!, _windIn = null!, _windOut = null!, _room = null!, _hum = null!, _drone = null!, _bass = null!, _brush = null!;
+    Loop _phone = null!, _crackle = null!, _gale = null!, _murmur = null!, _fan = null!, _hiss = null!, _boil = null!, _snore = null!, _purr = null!, _cafe = null!;
+    Loop[] _evLoops = null!;                        // pętle zdarzeń: gasną razem z nimi
+    Speaker _teacherVoice = null!, _studentVoice = null!, _radioVoice = null!;
+    Game? _game;
 
     float _volume = -1f;
     ulong _frame;
     int _burst;
 
-    bool _chalkOn;
-    int _chalkIdx, _lastStroke, _strokesLeft;
-    float _strokeT;
 
     Vector3 _lastTeacher;
     float _path, _still;
@@ -51,12 +82,31 @@ public partial class AudioDirector : Node3D, IModule
     int _clockN, _clockDiv, _flapIdx, _seatRow;
     bool _tock, _armed5, _armed8, _puffed, _goalDone;
 
+    /// Dźwięk na później. Pos == null: płasko, bez kierunku. OfEvent: przepada razem ze zdarzeniem.
+    readonly record struct Cue(double Due, AudioStreamWav? Snd, Vector3? Pos, float Db, float Pitch, float Unit, bool OfEvent);
+    readonly List<Cue> _cues = new();
+    double _now, _hurtAt = -1;
+    string _ev = "";                                // zapowiedziane albo trwające zdarzenie
+    bool _evOn;                                     // już trwa
+    float _evT, _evNext, _penT, _beat;
+    int _evN;
+    Vector3 _studentAt = SnitchPos;
+    float _ask, _askLen = 1f, _askT;                // tik-tak do odpowiedzi
+    float _lateT, _latePath;                        // spóźniony idzie do ławki
+    int _lateSteps;
+    Vector3 _lastLate;
+    bool _tubeOn;
+    float _asleep, _shopT, _hoverT;
+    ItemId? _hover;
+
     // ---------- budowa ----------
 
     public void Build()
     {
         BuildBuses();
         Render();
+        RenderLater();
+        _game = GetParent() as Game;
 
         Bus.PhaseChanged += OnPhase;
         Bus.TeacherChanged += OnTeacher;
@@ -68,10 +118,24 @@ public partial class AudioDirector : Node3D, IModule
         Bus.Coughed += OnCoughed;
         Bus.WindowToggled += OnWindow;
         Bus.UiClick += OnUiClick;
+        Bus.EventWarned += OnEventWarned;
+        Bus.EventStarted += OnEventStarted;
+        Bus.EventEnded += OnEventEnded;
+        Bus.Announced += OnAnnounced;
+        Bus.QuestionAsked += OnQuestionAsked;
+        Bus.QuestionAnswered += OnQuestionAnswered;
+        Bus.SensorAlarm += OnSensorAlarm;
+        Bus.TubeFired += OnTubeFired;
+        Bus.PelletHit += OnPelletHit;
+        Bus.Hiccup += OnHiccup;
+        Bus.PouchTaken += OnPouch;
+        Bus.BuyResult += OnBuyResult;
+        Bus.UiShopHover += OnShopHover;
     }
 
     public override void _ExitTree()
     {
+        System.Threading.Volatile.Write(ref _quit, true);
         Bus.PhaseChanged -= OnPhase;
         Bus.TeacherChanged -= OnTeacher;
         Bus.TeacherSaid -= OnTeacherSaid;
@@ -82,6 +146,19 @@ public partial class AudioDirector : Node3D, IModule
         Bus.Coughed -= OnCoughed;
         Bus.WindowToggled -= OnWindow;
         Bus.UiClick -= OnUiClick;
+        Bus.EventWarned -= OnEventWarned;
+        Bus.EventStarted -= OnEventStarted;
+        Bus.EventEnded -= OnEventEnded;
+        Bus.Announced -= OnAnnounced;
+        Bus.QuestionAsked -= OnQuestionAsked;
+        Bus.QuestionAnswered -= OnQuestionAnswered;
+        Bus.SensorAlarm -= OnSensorAlarm;
+        Bus.TubeFired -= OnTubeFired;
+        Bus.PelletHit -= OnPelletHit;
+        Bus.Hiccup -= OnHiccup;
+        Bus.PouchTaken -= OnPouch;
+        Bus.BuyResult -= OnBuyResult;
+        Bus.UiShopHover -= OnShopHover;
     }
 
     static void BuildBuses()
@@ -92,15 +169,20 @@ public partial class AudioDirector : Node3D, IModule
         AudioServer.AddBusEffect(sfx, new AudioEffectReverb { RoomSize = 0.38f, Damping = 0.6f, Spread = 0.7f, Hipass = 0.2f, Dry = 0.92f, Wet = 0.13f, PredelayMsec = 18f });
         AddBus("Music", -1f);
         AddBus("Ambient", 0f);
-        AddBus("Chalk", -1f);     // bez pogłosu: ogon zamazałby chwilę, w której kreda milknie
+        int radio = AddBus("Radio", 0f, "Sfx");
+        AudioServer.AddBusEffect(radio, new AudioEffectHighPassFilter { CutoffHz = 520f, Resonance = 0.6f });
+        AudioServer.AddBusEffect(radio, new AudioEffectDistortion { Drive = 0.25f, PostGain = -2f });
+        for (int i = 0; i < 2; i++) AudioServer.AddBusEffect(radio, new AudioEffectLowPassFilter { CutoffHz = 2100f, Resonance = 0.6f });   // góra zostaje dla kredy
+        int muff = AddBus("Muffled", 0f, "Sfx");
+        for (int i = 0; i < 2; i++) AudioServer.AddBusEffect(muff, new AudioEffectLowPassFilter { CutoffHz = 650f, Resonance = 0.5f });
     }
 
-    static int AddBus(string name, float db)
+    static int AddBus(string name, float db, string send = "Master")
     {
         AudioServer.AddBus();
         int i = AudioServer.BusCount - 1;
         AudioServer.SetBusName(i, name);
-        AudioServer.SetBusSend(i, "Master");
+        AudioServer.SetBusSend(i, send);
         AudioServer.SetBusVolumeDb(i, db);
         return i;
     }
@@ -118,7 +200,7 @@ public partial class AudioDirector : Node3D, IModule
             return a;
         }
 
-        AudioStreamWav bass = null!, brush = null!, drone = null!, wind = null!, room = null!, hum = null!, bed = null!, inhale = null!, exhale = null!;
+        AudioStreamWav bass = null!, brush = null!, drone = null!, wind = null!, room = null!, hum = null!, inhale = null!, exhale = null!;
         // najdłuższe na początek, żeby wątki skończyły razem
         Long(Synth.MusicBass, w => bass = w);
         One(Synth.Caught, w => _caught = w);
@@ -130,7 +212,6 @@ public partial class AudioDirector : Node3D, IModule
         Long(Synth.MusicBrushes, w => brush = w);
         Long(Synth.ExhaleLoop, w => exhale = w);
         Long(Synth.InhaleLoop, w => inhale = w);
-        Long(Synth.ChalkBed, w => bed = w);
         Long(Synth.LampHum, w => hum = w);
         One(Synth.WindowSqueak, w => _squeak = w);
         One(Synth.WindowSlam, w => _slam = w);
@@ -142,8 +223,6 @@ public partial class AudioDirector : Node3D, IModule
         _alarm = Bank(2, i => Synth.Alarm(i == 1));
         _cough = Bank(3, Synth.Cough);
         _syl = Bank(Synth.Onsets * Synth.Vowels, i => Synth.Syllable(i / Synth.Vowels, i % Synth.Vowels));
-        _tap = Bank(3, Synth.ChalkTap);
-        _stroke = Bank(Synth.Strokes, Synth.ChalkStroke);
         _step = Bank(4, Synth.Step);
         _creak = Bank(3, i => Synth.Creak(0, i));
         _chair = Bank(2, i => Synth.Creak(1, i));
@@ -167,28 +246,123 @@ public partial class AudioDirector : Node3D, IModule
         if (error != null) GD.PushError("Synteza dźwięku: " + error);
         for (int i = 0; i < jobs.Count; i++) jobs[i].set(Synth.ToWav(pcm[i], jobs[i].loop));
 
-        _flatPool = new AudioStreamPlayer[10];
+        _flatPool = new AudioStreamPlayer[12];
         for (int i = 0; i < _flatPool.Length; i++) _flatPool[i] = NewFlat(SfxBus);
-        _spacePool = new AudioStreamPlayer3D[14];
+        _spacePool = new AudioStreamPlayer3D[18];
         for (int i = 0; i < _spacePool.Length; i++) _spacePool[i] = NewSpace(SfxBus, 5f);
-        _chalk = new AudioStreamPlayer3D[3];
-        for (int i = 0; i < _chalk.Length; i++) _chalk[i] = NewSpace(ChalkBus, 9f);
         _ui = new AudioStreamPlayer { Bus = SfxBus, Stream = _pen, VolumeDb = -6f };   // poza listą pauzy: klika też w menu pauzy
         AddChild(_ui);
 
-        _bed = NewLoop(bed, NewSpace(ChalkBus, 9f), 30f, 60f);
         _inhale = NewLoop(inhale, NewFlat(SfxBus), 22f, 28f);
         _exhale = NewLoop(exhale, NewFlat(SfxBus), 18f, 16f);
         _windIn = NewLoop(wind, NewSpace(AmbientBus, 4f), 6f, 9f);
         _windOut = NewLoop(wind, NewFlat(AmbientBus), 1f, 1f);
         _room = NewLoop(room, NewFlat(AmbientBus), 2f, 2f);
-        _hum = NewLoop(hum, NewFlat(AmbientBus), 2f, 2f);
+        _hum = NewLoop(hum, NewFlat(AmbientBus), 8f, 8f);
         _drone = NewLoop(drone, NewFlat(MusicBus), 2.5f, 4f);
         _bass = NewLoop(bass, NewFlat(MusicBus), 0.9f, 9f, keep: true);
         _brush = NewLoop(brush, NewFlat(MusicBus), 0.9f, 5f, keep: true);
 
         _teacherVoice = new Speaker(_syl, _rng, NewSpace(SfxBus, 7f), NewSpace(SfxBus, 7f));
         _studentVoice = new Speaker(_syl, _rng, NewSpace(SfxBus, 4f), NewSpace(SfxBus, 4f));
+        _radioVoice = new Speaker(_syl, _rng, NewSpace(RadioBus, 6f), NewSpace(RadioBus, 6f));
+
+        _gale = NewLoop(wind, NewSpace(AmbientBus, 4f), 3f, 2f);
+        _phone = NewLoop(null, NewSpace(SfxBus, 4f), 40f, 40f);
+        _crackle = NewLoop(null, NewSpace(RadioBus, 6f), 12f, 14f);
+        _murmur = NewLoop(null, NewFlat(AmbientBus), 2.5f, 3f);
+        _fan = NewLoop(null, NewSpace(AmbientBus, 3f), 1.6f, 2.5f);
+        _hiss = NewLoop(null, NewSpace(AmbientBus, 1.5f), 2.5f, 1.6f);
+        _boil = NewLoop(null, NewSpace(AmbientBus, 1.5f), 4f, 1.4f);
+        _snore = NewLoop(null, NewSpace(SfxBus, 2f), 4f, 6f);
+        _purr = NewLoop(null, NewFlat(AmbientBus), 1.5f, 4f);
+        _cafe = NewLoop(null, NewFlat(MusicBus), 3f, 5f);
+        _evLoops = new[] { _phone, _crackle, _gale, _murmur, _fan, _hiss, _boil };
+        _phone.Position = PhonePos;
+        _crackle.Position = Layout.SpeakerPos;
+        _gale.Position = Layout.PlayerWindow;
+        _fan.Position = RoomFx.BeamFrom;
+        _hiss.Position = _boil.Position = Layout.KettlePos;
+        _snore.Position = SnitchDesk;
+    }
+
+    /// Zdarzenia, przedmioty i sklepik: liczone po cichu w tle (ok. 0.6 s CPU), menu na to nie czeka.
+    /// Gotowe próbki odbiera Tick na głównym wątku.
+    void RenderLater()
+    {
+        var jobs = new List<(Func<float[]> make, bool loop, Action<AudioStreamWav> set)>();
+        void One(Func<float[]> make, Action<AudioStreamWav> set) => jobs.Add((make, false, set));
+        void Long(Func<float[]> make, Loop l) => jobs.Add((make, true, w => l.Stream = w));
+        AudioStreamWav[] Bank(int n, Func<int, float[]> make)
+        {
+            var a = new AudioStreamWav[n];
+            for (int i = 0; i < n; i++) { int k = i; jobs.Add((() => make(k), false, w => a[k] = w)); }
+            return a;
+        }
+
+        // sklepik pierwszy, bo da się do niego wejść prosto z menu
+        Long(SynthEvents.Lounge, _cafe);
+        One(SynthEvents.ShopBell, w => _shopBell = w);
+        Long(SynthEvents.PurrLoop, _purr);
+        One(SynthEvents.Cash, w => _cash = w);
+        One(SynthEvents.Knock, w => _knock = w);
+        _mhm = Bank(2, SynthEvents.Mhm);
+        One(SynthEvents.HintGood, w => _hintGood = w);
+        One(SynthEvents.HintBad, w => _hintBad = w);
+        Long(SynthEvents.PhoneLoop, _phone);
+        Long(SynthEvents.SnoreLoop, _snore);
+        Long(SynthEvents.Murmur, _murmur);
+        Long(SynthEvents.RadioCrackle, _crackle);
+        Long(SynthEvents.FanLoop, _fan);
+        Long(SynthEvents.KettleHiss, _hiss);
+        Long(SynthEvents.KettleBoil, _boil);
+        One(SynthEvents.Gong, w => _gong = w);
+        One(SynthEvents.DoorSlam, w => _doorSlam = w);
+        One(SynthEvents.PowerDown, w => _powerDown = w);
+        One(SynthEvents.PowerUp, w => _powerUp = w);
+        One(SynthEvents.Wings, w => _wings = w);
+        One(SynthEvents.PaperTear, w => _tear = w);
+        One(SynthEvents.SlideClick, w => _slide = w);
+        One(SynthEvents.KettleOff, w => _kettleOff = w);
+        One(SynthEvents.Beep, w => _beep = w);
+        One(SynthEvents.Siren, w => _siren = w);
+        One(SynthEvents.Ding, w => _ding = w);
+        One(SynthEvents.SadBone, w => _bone = w);
+        One(SynthEvents.Snort, w => _snort = w);
+        One(SynthEvents.TubeUp, w => _tubeUp = w);
+        One(SynthEvents.Pfft, w => _pfft = w);
+        One(SynthEvents.Pac, w => _pac = w);
+        One(SynthEvents.Stars, w => _stars = w);
+        One(SynthEvents.HeadThud, w => _thud = w);
+        One(SynthEvents.Busted, w => _busted = w);
+        One(SynthEvents.Tin, w => _tin = w);
+        One(SynthEvents.Hic, w => _hic = w);
+        _ow = Bank(2, SynthEvents.Ow);
+        _door = Bank(2, SynthEvents.DoorCreak);
+        _sneak = Bank(2, SynthEvents.Sneak);
+        _shoe = Bank(2, SynthEvents.Squeak);
+        _flutter = Bank(2, SynthEvents.PaperFlutter);
+        _coo = Bank(2, SynthEvents.Coo);
+        _deal = Bank(2, SynthEvents.PaperDeal);
+        _tock2 = Bank(2, SynthEvents.Tock);
+        _plask = Bank(3, SynthEvents.PelletWall);
+
+        int next = -1;
+        void Work()
+        {
+            int i;
+            while (!System.Threading.Volatile.Read(ref _quit) && (i = System.Threading.Interlocked.Increment(ref next)) < jobs.Count)
+            {
+                try { _fresh.Enqueue((Synth.ToPcm(jobs[i].make()), jobs[i].loop, jobs[i].set)); }
+                catch (Exception e) { Console.Error.WriteLine("Synteza w tle: " + e.Message); }
+            }
+        }
+        int threads = Math.Clamp(System.Environment.ProcessorCount / 2, 1, 3);
+        for (int k = 0; k < threads; k++)
+        {
+            var t = new System.Threading.Thread(Work) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal, Name = "synteza" };
+            t.Start();
+        }
     }
 
     AudioStreamPlayer NewFlat(StringName bus)
@@ -208,7 +382,7 @@ public partial class AudioDirector : Node3D, IModule
         return p;
     }
 
-    Loop NewLoop(AudioStreamWav s, Node player, float up, float down, bool keep = false)
+    Loop NewLoop(AudioStreamWav? s, Node player, float up, float down, bool keep = false)
     {
         var l = new Loop(s, player, up, down, keep);
         _loops.Add(l);
@@ -229,11 +403,11 @@ public partial class AudioDirector : Node3D, IModule
     float R(float a, float b) => a + (float)_rng.NextDouble() * (b - a);
     AudioStreamWav Pick(AudioStreamWav[] bank) => bank[_rng.Next(bank.Length)];
 
-    void Flat(AudioStreamWav s, float db, float pitch = 1f) => FlatOn(SfxBus, s, db, pitch);
+    void Flat(AudioStreamWav? s, float db, float pitch = 1f) => FlatOn(SfxBus, s, db, pitch);
 
-    void FlatOn(StringName bus, AudioStreamWav s, float db, float pitch)
+    void FlatOn(StringName bus, AudioStreamWav? s, float db, float pitch)
     {
-        if (_burst > BurstLimit) return;
+        if (s == null || _burst > BurstLimit) return;
         var p = _flatPool[0];
         foreach (var c in _flatPool) if (!c.Playing) { p = c; break; }
         p.Bus = bus;
@@ -243,17 +417,35 @@ public partial class AudioDirector : Node3D, IModule
         p.Play();
     }
 
-    void At(AudioStreamWav s, Vector3 pos, float db, float pitch = 1f, float unit = 5f)
+    void At(AudioStreamWav? s, Vector3 pos, float db, float pitch = 1f, float unit = 5f, StringName? bus = null)
     {
-        if (_burst > BurstLimit) return;
+        if (s == null || _burst > BurstLimit) return;
         var p = _spacePool[0];
         foreach (var c in _spacePool) if (!c.Playing) { p = c; break; }
+        p.Bus = bus ?? SfxBus;
         p.Stream = s;
         p.Position = pos;
         p.UnitSize = unit;
         p.VolumeDb = db;
         p.PitchScale = pitch;
         p.Play();
+    }
+
+    /// Zagra za t sekund czasu gry (pauza go wstrzymuje).
+    void Later(float t, AudioStreamWav? s, Vector3? pos, float db, float pitch = 1f, float unit = 5f, bool ofEvent = true) =>
+        _cues.Add(new Cue(_now + t, s, pos, db, pitch, unit, ofEvent));
+
+    void TickCues(float dt)
+    {
+        _now += dt;
+        for (int i = _cues.Count - 1; i >= 0; i--)
+        {
+            var c = _cues[i];
+            if (c.Due > _now) continue;
+            _cues.RemoveAt(i);
+            if (c.Pos is { } at) At(c.Snd, at, c.Db, c.Pitch, c.Unit);
+            else Flat(c.Snd, c.Db, c.Pitch);
+        }
     }
 
     void Hold(bool paused)
@@ -282,19 +474,23 @@ public partial class AudioDirector : Node3D, IModule
     {
         if (to == GamePhase.Paused) { Hold(true); return; }
         if (from == GamePhase.Paused) Hold(false);
+        if (to is GamePhase.Caught or GamePhase.TimeUp or GamePhase.Won) CloseEvent();
         switch (to)
         {
+            case GamePhase.Shop:
+                _windIn.Cut(); _windOut.Cut(); _room.Cut(); _hum.Cut(); _drone.Cut();
+                Flat(_shopBell, -9f, R(0.97f, 1.04f));
+                _hoverT = 1.4f;                                // najpierw dzwonek, potem "mhm"
+                break;
             case GamePhase.Caught:
-                StopChalk(); CutPlayerSounds();
+                CutPlayerSounds();
                 _bass.Cut(); _brush.Cut();
                 Flat(_caught, -1f);
                 break;
             case GamePhase.TimeUp:
-                StopChalk();
                 At(_bell, BellPos, -5f, 1f, 9f);
                 break;
             case GamePhase.Won:
-                StopChalk();
                 Flat(_won, -5f);
                 _bellT = 1.3f;                                 // najpierw nagroda, potem dzwonek
                 break;
@@ -303,25 +499,30 @@ public partial class AudioDirector : Node3D, IModule
 
     void OnTeacher(TeacherState from, TeacherState to)
     {
-        if (to != TeacherState.Writing) StopChalk();           // natychmiast, bez czekania na Tick
-        if (to is not (TeacherState.Turning or TeacherState.TurningBack)) return;
+        if (G.S.Phase == GamePhase.Shop) return;
+        // Distracted i Asking odwracają go od tablicy bez Turning, więc też szeleszczą.
+        bool called = to is TeacherState.Distracted or TeacherState.Asking && from is TeacherState.Writing or TeacherState.Pausing or TeacherState.TurningBack;
+        if (!called && to is not (TeacherState.Turning or TeacherState.TurningBack)) return;
         var chest = G.S.TeacherPos + new Vector3(0f, 1.2f, 0f);
         float quick = Mathf.Clamp(0.6f / G.Level.TurnTime, 0.85f, 1.35f);
-        bool front = to == TeacherState.Turning;
+        bool front = to is TeacherState.Turning or TeacherState.Asking;
         At(Pick(_rustle), chest, front ? -1f : -6f, quick * R(0.95f, 1.05f), 7f);
         if (front) At(Pick(_creak), G.S.TeacherPos, -8f, R(0.95f, 1.15f), 5f);
     }
 
     void OnTeacherSaid(string text)
     {
-        if (_burst > BurstLimit) return;
+        if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
         int i = Mathf.Clamp(G.Level.Index, 0, VoicePitch.Length - 1);
         _teacherVoice.Say(text, VoicePitch[i], -3f, G.S.Phase == GamePhase.Caught ? 0.55f : 0f);
     }
 
     void OnStudentSaid(string text)
     {
-        if (_burst > BurstLimit) return;
+        if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
+        if (_hurtAt == _now) return;                           // "Ała!" zagrało już przy trafieniu
+        // Pytanie pada w Begin(), czyli przed EventStarted; wszystko inne mówi kapuś.
+        _studentAt = _ev == "pytanie" && !_evOn ? AskerPos : SnitchPos;
         _studentVoice.Say(text, 1.62f, -5f, 0f);
     }
 
@@ -329,17 +530,22 @@ public partial class AudioDirector : Node3D, IModule
     void OnInhaleEnded(float lung) => Flat(_led[1], -15f, R(0.97f, 1.02f));
     void OnPuffed(float mass, float cloud) { if (mass > 0.15f) _puffed = true; }
 
+    /// Radiowęzeł zagłusza gracza: słychać to po stłumionym kaszlu i oknie.
+    static bool Masked => G.S.Mod.NoiseMask > 0.5f;
+
     void OnCoughed(bool player)
     {
-        if (player) { _exhale.Cut(); Flat(Pick(_cough), -5f, R(0.95f, 1.05f)); }
-        else At(Pick(_cough), RandomSeat(), -8f, R(1.08f, 1.3f), 4f);
+        if (G.S.Phase == GamePhase.Shop) return;
+        bool masked = Masked;
+        if (player) { _exhale.Cut(); FlatOn(masked ? MuffBus : SfxBus, Pick(_cough), masked ? -4f : -5f, R(0.95f, 1.05f)); }
+        else At(Pick(_cough), RandomSeat(), masked ? -9f : -8f, R(1.08f, 1.3f), 4f, masked ? MuffBus : SfxBus);
     }
 
     void OnWindow(bool open)
     {
         if (G.S.Phase is not (GamePhase.Playing or GamePhase.Menu or GamePhase.Intro)) return;
         if (open) At(_squeak, Layout.PlayerWindow, -8f, R(0.95f, 1.06f), 3f);
-        else At(_slam, Layout.PlayerWindow, 0f, R(0.96f, 1.03f), 4f);
+        else At(_slam, Layout.PlayerWindow, Masked ? -4f : 0f, R(0.96f, 1.03f), 4f, Masked ? MuffBus : SfxBus);
     }
 
     void OnUiClick()
@@ -356,13 +562,341 @@ public partial class AudioDirector : Node3D, IModule
         return new Vector3(Layout.DeskX[col], 1.0f, Layout.DeskZ[_seatRow] + Layout.SeatBehindDesk);
     }
 
+    // ---------- zdarzenia losowe ----------
+
+    void OnEventWarned(GameEvent e)
+    {
+        CloseEvent();
+        if (_burst > BurstLimit) return;
+        _ev = e.Id;
+        _evT = 0f;
+        Flat(e.Good ? _hintGood : _hintBad, e.Good ? -10f : -8f, R(0.98f, 1.03f));
+        switch (e.Id)
+        {
+            case "radiowezel": At(_led[0], Layout.SpeakerPos, -2f, 0.7f, 6f, RadioBus); break;         // ktoś włącza mikrofon
+            case "golab": Later(0.6f, _coo[1], PigeonHome, -14f, R(0.98f, 1.06f), 3f); break;          // coś siedzi na szafie
+            case "czujnik": Later(0.7f, _beep, Layout.SensorPos, -18f, 0.8f, 3f); break;
+        }
+    }
+
+    void OnEventStarted(GameEvent e)
+    {
+        if (_burst > BurstLimit) return;
+        _ev = e.Id;
+        _evOn = true;
+        _evT = _evNext = _beat = 0f;
+        _evN = 0;
+        var s = G.S;
+        switch (e.Id)
+        {
+            case "telefon": _phone.Position = PhonePos; _phone.Target = 0.55f; break;
+            case "pytanie": _evNext = 0.2f; break;
+            case "spozniony":
+                At(_door[0], Layout.DoorPos, -3f, R(0.95f, 1.05f), 6f);
+                Later(1.42f, _door[1], Layout.DoorPos, -3f, R(0.96f, 1.05f), 6f, false);
+                _lateT = 14f; _latePath = 0.3f; _lateSteps = 0;
+                _lastLate = LatePos;
+                break;
+            case "radiowezel":
+                At(_gong, Layout.SpeakerPos, -4f, 1f, 6f, RadioBus);
+                _crackle.Target = 0.8f;
+                break;
+            case "przeciag":
+                Later(0.18f, _doorSlam, Layout.DoorPos, -4f, R(1.1f, 1.2f), 6f);                           // skrzydło odskakuje w ścianę
+                for (int i = 0; i < 4; i++)
+                    Later(0.1f + 0.42f * i + R(0f, 0.2f), Pick(_flutter), new Vector3(Layout.DeskX[_rng.Next(3)], 0.8f, Layout.DeskZ[_rng.Next(4)]), -6f - 2f * i, R(0.85f, 1.15f), 3.5f);
+                break;
+            case "prad": At(_powerDown, CeilingPos, -3f, 1f, 6f); break;
+            case "golab":
+                At(_wings, new Vector3(0.9f, 2.9f, 2f), -11f, R(1f, 1.06f), 3f);                          // łuk nad ławkami, 1.2 s
+                Later(0.5f, _wings, Layout.PigeonPos, -9f, R(0.94f, 1f), 2.2f);
+                _evNext = 1.6f;
+                break;
+            case "kartkowka":
+                _evNext = 1.5f; _penT = 1.2f;
+                At(_tear, s.TeacherPos + new Vector3(0f, 1.1f, 0f), -8f, R(0.95f, 1.05f), 6f);
+                Later(0.8f, _tear, RandomSeat(), -11f, R(1.1f, 1.25f), 3.5f);
+                break;
+            case "slajdy":
+                _fan.Target = 0.6f;
+                _evNext = 1.14f;                                                                          // lampa zapala się, gdy ekran zjedzie
+                At(_slide, RoomFx.BeamFrom, -8f, 0.85f, 4f);                                          // rzutnik startuje
+                break;
+        }
+    }
+
+    void OnEventEnded(GameEvent e)
+    {
+        // Pożegnanie tylko przy naturalnym końcu; przerwana lekcja i restart kończą się ciszą.
+        bool live = _evOn && _ev == e.Id && G.S.Phase == GamePhase.Playing;
+        CloseEvent();
+        if (!live) return;
+        switch (e.Id)
+        {
+            case "telefon": At(_led[1], PhonePos, -5f, 0.9f, 4f); break;                                  // odrzucone
+            case "radiowezel": At(_led[1], Layout.SpeakerPos, 0f, 0.65f, 6f, RadioBus); break;
+            case "przeciag": Later(0.32f, _doorSlam, Layout.DoorPos, 1f, R(0.95f, 1.03f), 6f, false); break; // i zatrzaskuje się
+            case "prad": At(_powerUp, CeilingPos, -7f, 1f, 6f); break;
+            case "golab": At(_wings, Layout.PigeonPos + new Vector3(-0.6f, 0.4f, 0f), -8f, R(1.05f, 1.15f), 2.2f); break;
+            case "slajdy": At(_slide, RoomFx.BeamFrom, -8f, 0.8f, 4f); break;
+            case "czajnik": At(_kettleOff, Layout.KettlePos, -5f, R(0.97f, 1.03f), 2f); break;
+        }
+    }
+
+    /// Pętle gasną własnym tempem, zaległe dźwięki zdarzenia przepadają. Można wołać zawsze i podwójnie.
+    void CloseEvent()
+    {
+        if (_ev == "pytanie") _studentVoice.Stop();
+        _ev = "";
+        _evOn = false;
+        _ask = 0f;
+        foreach (var l in _evLoops) l.Target = 0f;
+        for (int i = _cues.Count - 1; i >= 0; i--) if (_cues[i].OfEvent) _cues.RemoveAt(i);
+        _radioVoice.Stop();
+    }
+
+    /// Natychmiastowa cisza po wszystkim, co doszło ze zdarzeniami, przedmiotami i sklepikiem.
+    void CutExtras()
+    {
+        CloseEvent();
+        _cues.Clear();
+        foreach (var l in _evLoops) l.Cut();
+        _snore.Target = _purr.Target = _cafe.Target = 0f;
+        _snore.Cut(); _purr.Cut(); _cafe.Cut();
+        _studentAt = SnitchPos;
+        _lateT = _asleep = _shopT = _hoverT = 0f;
+        _tubeOn = false;
+        _hover = null;
+    }
+
+    void TickEvent(GameState s, float dt)
+    {
+        if (s.Phase != GamePhase.Playing) { _lateT = 0f; return; }
+        TickAsk(dt);
+        TickLatecomer(dt);
+        if (_ev == "") return;
+        _evT += dt;
+        if (!_evOn)
+        {
+            if (_ev == "przeciag") _gale.Target = 0.13f;
+            if (_ev != "czajnik") return;
+            float w = Mathf.Clamp(1f - G.EventWarn / 2.5f, 0f, 1f);                                       // woda szumi już przy zapowiedzi
+            _hiss.Target = 0.05f + 0.21f * w;
+            _hiss.Pitch = 0.72f + 0.33f * w;
+            return;
+        }
+        _evNext -= dt;
+        switch (_ev)
+        {
+            case "pytanie":
+                // student brnie dalej, prowadzący co chwilę potakuje
+                if (_studentVoice.Busy || _evT > 7f) { _evNext = 0.18f; break; }
+                if (_evNext > 0f) break;
+                if (_evN++ % 2 == 0)
+                {
+                    At(Pick(_mhm), s.TeacherHead, -6f, VoicePitch[Mathf.Clamp(G.Level.Index, 0, VoicePitch.Length - 1)] * R(0.97f, 1.04f), 7f);
+                    _evNext = 0.62f;
+                }
+                else
+                {
+                    _studentAt = AskerPos;
+                    _studentVoice.Say(Mumble[_rng.Next(Mumble.Length)], 1.55f, -9f, 0f);
+                }
+                break;
+            case "przeciag":
+                _gale.Target = 0.52f * Mathf.Exp(-Mathf.Max(0f, _evT - 1.3f) / 1.1f);
+                _gale.Pitch = 1.12f + 0.18f * Mathf.Exp(-_evT);
+                break;
+            case "prad":
+                _murmur.Target = _evT < 0.9f ? 0f : 0.42f * Mathf.SmoothStep(0.9f, 2.4f, _evT) * (1f - 0.75f * Mathf.SmoothStep(3.5f, 8f, _evT));
+                break;
+            case "golab":
+                if (_evNext > 0f || _evT > 5.2f) break;
+                At(Pick(_coo), Layout.PigeonPos, -12f, R(0.94f, 1.07f), 2.2f);
+                _evNext = R(1.5f, 2.2f);
+                break;
+            case "kartkowka":
+                if (_evNext <= 0f && _evT < 9f)
+                {
+                    At(Pick(_deal), s.TeacherPos + new Vector3(R(-0.6f, 0.6f), 0.78f, 0f), -4f, R(0.92f, 1.1f), 4f);
+                    _evNext = R(0.75f, 1.2f);
+                }
+                _penT -= dt;
+                if (_penT <= 0f)
+                {
+                    // ktoś nerwowo pstryka długopisem
+                    _penT = R(0.7f, 1.7f);
+                    var seat = RandomSeat();
+                    for (int i = 1 + _rng.Next(3); i > 0; i--) Later(0.13f * i, _pen, seat, R(-14f, -10f), R(0.8f, 0.95f), 3f);
+                }
+                break;
+            case "slajdy":
+                if (_evNext > 0f) break;
+                At(_slide, RoomFx.BeamFrom, -4f, R(0.97f, 1.03f), 4f);
+                _evNext += 3.3f;                                                                          // rytm slajdów z Classroom
+                break;
+            case "czajnik":
+                float k = Mathf.SmoothStep(0f, 1.4f, _evT);
+                _hiss.Target = 0.26f - 0.10f * k;
+                _hiss.Pitch = 1.05f - 0.15f * k;
+                _boil.Target = 0.42f * k;
+                _boil.Pitch = 0.94f + 0.08f * k;
+                break;
+            case "czujnik":
+                float heat = Mathf.Clamp(s.SensorHeat, 0f, 1f);
+                _beat += dt * Mathf.Lerp(1.3f, 8f, heat);                                                 // tempo diody z Classroom
+                if (_beat < 1f) break;
+                _beat -= 1f;
+                At(_beep, Layout.SensorPos, Mathf.Lerp(-19f, -10f, heat), Mathf.Lerp(1f, 1.55f, heat), 3f);
+                break;
+        }
+    }
+
+    void OnAnnounced(string text)
+    {
+        if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
+        _radioVoice.Say(text, 0.95f, 0f, 1.5f, 48);                                                        // po gongu
+    }
+
+    void OnSensorAlarm() => At(_siren, Layout.SensorPos, -10f, 1f, 3.5f);
+
+    // ---------- odpowiedź ustna ----------
+
+    void OnQuestionAsked(Question q, float time)
+    {
+        if (_burst > BurstLimit) return;
+        _ask = _askLen = Mathf.Max(0.1f, time);
+        _askT = 0.4f;
+    }
+
+    void TickAsk(float dt)
+    {
+        if (_ask <= 0f) return;
+        _ask -= dt;
+        _askT -= dt;
+        if (_ask <= 0f || _askT > 0f) return;
+        float k = 1f - _ask / _askLen;
+        _tock = !_tock;
+        Flat(_tock2[_tock ? 1 : 0], Mathf.Lerp(-11f, -4f, k), 1f + 0.12f * k);
+        _askT += Mathf.Lerp(0.5f, 0.24f, k * k);
+    }
+
+    void OnQuestionAnswered(AnswerResult r)
+    {
+        _ask = 0f;
+        switch (r)
+        {
+            case AnswerResult.Right: Flat(_ding, -10f); break;
+            case AnswerResult.Wrong: Later(0.12f, _bone, null, -7f, 1f, 5f, false); break;
+            case AnswerResult.Late: Later(0.12f, _bone, null, -7f, 0.89f, 5f, false); break;
+            case AnswerResult.Smoke: Flat(_snort, -4f, R(0.96f, 1.04f)); break;
+        }
+    }
+
+    // ---------- spóźniony ----------
+
+    Vector3 LatePos => _game?.Students.LatecomerPos ?? Layout.DoorPos;
+
+    /// Kroki na palcach liczone z przebytej drogi; przy ławce skrzypi krzesło.
+    void TickLatecomer(float dt)
+    {
+        if (_lateT <= 0f) return;
+        _lateT -= dt;
+        var p = LatePos;
+        float d = new Vector2(p.X - _lastLate.X, p.Z - _lastLate.Z).Length();
+        _lastLate = p;
+        if (d < 0.0005f || d > 0.8f) return;                   // stoi albo został przestawiony
+        foreach (var seat in LateSeats)
+        {
+            if (_lateSteps < 3 || new Vector2(p.X, p.Z).DistanceTo(seat) > 0.6f) continue;
+            _lateT = 0f;
+            At(Pick(_chair), new Vector3(seat.X, 0.45f, seat.Y), -5f, R(0.85f, 0.95f), 4f);
+            return;
+        }
+        _latePath += d;
+        if (_latePath < SneakLen) return;
+        _latePath -= SneakLen;
+        _lateSteps++;
+        var foot = new Vector3(p.X, 0.05f, p.Z);
+        At(_sneak[_lateSteps % 2], foot, R(-7f, -4f), R(0.92f, 1.08f), 3.6f);
+        if (_lateSteps % 4 == 3) At(Pick(_shoe), foot, R(-16f, -12f), R(0.9f, 1.1f), 3.6f);
+    }
+
+    // ---------- spluwka i saszetki ----------
+
+    void OnTubeFired(Vector3 from, Vector3 dir) => Flat(_pfft, -7f, R(0.95f, 1.06f));
+    void OnPouch() => Flat(_tin, -6f, R(0.97f, 1.04f));
+    void OnHiccup() => Flat(_hic, -8f, R(0.94f, 1.1f));
+
+    void OnPelletHit(PelletTarget t, int who, Vector3 at)
+    {
+        if (_burst > BurstLimit) return;
+        switch (t)
+        {
+            case PelletTarget.Wall:
+                At(Pick(_plask), at, 0f, R(0.9f, 1.08f), 4f);
+                break;
+            case PelletTarget.Student:
+                _hurtAt = _now;
+                At(_pac, at, -4f, R(0.95f, 1.08f), 4f);
+                Later(0.1f, Pick(_ow), at, -6f, who % 2 == 0 ? R(0.76f, 0.86f) : R(1.05f, 1.18f), 4.5f, false);
+                break;
+            case PelletTarget.Snitch:
+                At(_pac, at, -3f, R(0.95f, 1.05f), 4f);
+                Later(0.09f, _stars, at + new Vector3(0f, 0.25f, 0f), -13f, 1f, 4f, false);
+                if (_asleep < 0.6f) Later(0.6f, _thud, SnitchDesk, 1f, R(0.96f, 1.03f), 4f, false);   // leżącego już nie kładzie
+                break;
+            case PelletTarget.Teacher:
+                At(_pac, at, -1f, R(0.95f, 1.05f), 7f);
+                Later(0.07f, _busted, null, -4f, 1f, 5f, false);
+                break;
+        }
+    }
+
+    void TickItems(GameState s, float dt)
+    {
+        bool play = s.Phase == GamePhase.Playing;
+        if (!play || s.TubeRaise < 0.05f) _tubeOn = false;
+        else if (!_tubeOn && s.TubeRaise > 0.1f) { _tubeOn = true; Flat(_tubeUp, -12f, R(0.96f, 1.05f)); }
+
+        _asleep = play && s.SnitchStunned > 0f ? _asleep + dt : 0f;
+        _snore.Target = _asleep > 1.5f && s.SnitchStunned > 0.35f ? 0.6f : 0f;
+    }
+
+    // ---------- sklepik ----------
+
+    void TickShop(GameState s, float dt)
+    {
+        bool shop = s.Phase == GamePhase.Shop;
+        _shopT = shop ? _shopT + dt : 0f;
+        _hoverT = Mathf.Max(0f, _hoverT - dt);
+        _cafe.Target = _shopT > 0.6f ? 0.8f : 0f;                                                          // po dzwonku nad drzwiami
+        _purr.Target = shop ? 0.26f + 0.16f * Mathf.Sin(0.45f * _shopT) : 0f;
+    }
+
+    void OnBuyResult(ItemId id, bool ok)
+    {
+        if (G.S.Phase != GamePhase.Shop) return;
+        if (ok) Flat(_cash, -9f, R(0.98f, 1.02f));
+        else Flat(_knock, -4f, R(0.96f, 1.03f));
+    }
+
+    void OnShopHover(ItemId? id)
+    {
+        if (id == _hover) return;
+        _hover = id;
+        if (id == null || _hoverT > 0f || G.S.Phase != GamePhase.Shop) return;
+        _hoverT = 0.8f;
+        Flat(Pick(_mhm), -15f, R(1.62f, 1.82f));
+    }
+
     // ---------- stan ----------
 
     public void ResetForLevel(LevelConfig cfg)
     {
-        StopChalk();
         StopShots();
         CutPlayerSounds();
+        CutExtras();
         _windIn.Target = 0f; _windIn.Cut();
         _drone.Target = 0f; _drone.Cut();
         _teacherVoice.Stop();
@@ -374,88 +908,29 @@ public partial class AudioDirector : Node3D, IModule
         _clockT = 0.5f; _clockN = -1; _clockDiv = 1;
         _armed5 = _armed8 = true;
         _puffed = _goalDone = false;
-        _strokesLeft = 4;
     }
 
     public void Tick(float dt)
     {
+        for (int i = 0; i < 3 && _fresh.TryDequeue(out var r); i++) r.set(Synth.ToWav(r.pcm, r.loop));
         ulong now = Engine.GetProcessFrames();
         _burst = now == _frame ? _burst + 1 : 0;
         _frame = now;
-        if (_burst > BurstLimit) { StopChalk(); _lastTeacher = G.S.TeacherPos; return; }
+        if (_burst > BurstLimit) { _lastTeacher = G.S.TeacherPos; return; }
 
         var s = G.S;
-        TickChalk(s, dt);
         TickSteps(s, dt);
         TickPlayer(s, dt);
         TickRoom(s, dt);
         TickTension(s, dt);
+        TickEvent(s, dt);
+        TickItems(s, dt);
+        TickShop(s, dt);
+        TickCues(dt);
         _teacherVoice.Tick(dt, s.TeacherHead);
-        _studentVoice.Tick(dt, SnitchPos);
+        _studentVoice.Tick(dt, _studentAt);
+        _radioVoice.Tick(dt, Layout.SpeakerPos);
         foreach (var l in _loops) l.Tick(dt);
-    }
-
-    // ---------- 1. kreda ----------
-
-    void StopChalk()
-    {
-        if (!_chalkOn) return;
-        _chalkOn = false;
-        foreach (var p in _chalk) p.Stop();
-        _bed.Target = 0f;
-        _bed.Cut();
-    }
-
-    void ChalkHit(AudioStreamWav w, float db, float pitch)
-    {
-        var p = _chalk[_chalkIdx];
-        _chalkIdx = (_chalkIdx + 1) % _chalk.Length;
-        p.Stream = w;
-        p.VolumeDb = db;
-        p.PitchScale = pitch;
-        p.Play();
-    }
-
-    void TickChalk(GameState s, float dt)
-    {
-        bool lesson = s.Phase is GamePhase.Menu or GamePhase.Intro or GamePhase.Playing;
-        bool write = lesson && s.Teacher == TeacherState.Writing;
-        if (!write) { StopChalk(); return; }
-
-        float loud = s.Phase == GamePhase.Playing ? 0f : s.Phase == GamePhase.Intro ? -3f : -8f;
-        var hand = new Vector3(s.TeacherPos.X + 0.25f, 1.5f, Layout.BoardCenter.Z + 0.05f);
-        foreach (var p in _chalk) p.Position = hand;
-        _bed.Position = hand;
-        _bed.Target = 0.17f * Mathf.DbToLinear(loud);
-
-        if (!_chalkOn)
-        {
-            _chalkOn = true;
-            ChalkHit(_tap[2], loud + 2f, R(0.97f, 1.04f));     // powrót do pisania: wyraźne puk-puk
-            _strokeT = 0.24f;
-            _strokesLeft = _rng.Next(3, 7);
-            return;
-        }
-        _strokeT -= dt;
-        if (_strokeT > 0f) return;
-
-        float hurry = 1f + 0.05f * G.Level.Index;              // późniejsi prowadzący piszą nerwowiej
-        if (_strokesLeft <= 0)
-        {
-            // koniec słowa: czasem kropka, zawsze krótka przerwa (do ok. 0.2 s, dłuższa cisza należy do Pausing)
-            _strokesLeft = _rng.Next(3, 8);
-            if (R(0f, 1f) < 0.3f) { ChalkHit(_tap[_rng.Next(2)], loud - 1f, R(0.94f, 1.08f)); _strokeT = R(0.13f, 0.18f); }
-            else _strokeT = R(0.07f, 0.12f);
-            return;
-        }
-        _strokesLeft--;
-        int v = _rng.Next(Synth.Strokes - 1);
-        if (v == _lastStroke) v = (v + 3) % (Synth.Strokes - 1);
-        if (R(0f, 1f) < 0.015f) v = Synth.Strokes - 1;         // raz na jakiś czas kreda piśnie
-        _lastStroke = v;
-        float pitch = R(0.92f, 1.10f);
-        ChalkHit(_stroke[v], loud + R(-4f, 0f), pitch);
-        _strokeT = Synth.StrokeTime(v) / (pitch * hurry) + R(0.03f, 0.08f) / hurry;
     }
 
     // ---------- 2. kroki ----------
@@ -476,7 +951,8 @@ public partial class AudioDirector : Node3D, IModule
         var d3 = s.TeacherPos - _lastTeacher;
         _lastTeacher = s.TeacherPos;
         float d = new Vector2(d3.X, d3.Z).Length();
-        bool walk = s.Teacher is TeacherState.Walking or TeacherState.Investigating or TeacherState.Catching;
+        bool walk = s.Phase != GamePhase.Shop
+            && s.Teacher is TeacherState.Walking or TeacherState.Investigating or TeacherState.Catching or TeacherState.Distracted or TeacherState.Asking;
         if (d > 0.8f) { _path = 0.3f; return; }                // teleport przy resecie
         bool moving = walk && d > 0.0005f;
         if (moving)
@@ -543,13 +1019,19 @@ public partial class AudioDirector : Node3D, IModule
         _gustT -= dt;
         if (_gustT <= 0f) { _gustGoal = R(0.3f, 1f); _gustT = R(2.5f, 6f); }
         _gust = MeshKit.Damp(_gust, _gustGoal, 0.6f, dt);
+        if (s.Phase == GamePhase.Shop)
+        {
+            _windIn.Target = _windOut.Target = _room.Target = _hum.Target = 0f;
+            return;
+        }
+        bool dead = _ev == "prad" && _evOn, flicker = _ev == "prad" && !_evOn;
         _windIn.Position = Layout.PlayerWindow;
         _windIn.Target = s.WindowOpen * (0.22f + 0.30f * _gust);
         _windIn.Pitch = 0.92f + 0.25f * _gust;
         _windOut.Target = 0.07f + 0.09f * _gust;
         _windOut.Pitch = 0.5f + 0.06f * _gust;                 // oktawę niżej: stłumione przez szybę
-        _room.Target = 0.20f;
-        _hum.Target = 0.035f;
+        _room.Target = dead ? 0.09f : 0.20f;
+        _hum.Target = 0.035f * Mathf.Clamp(1f - 1.25f * s.Mod.Dark, 0f, 1f) + (flicker ? R(0f, 0.11f) : 0f);
 
         if (_bellT > 0f) { _bellT -= dt; if (_bellT <= 0f) At(_bell, BellPos, -9f, 1f, 9f); }
 
@@ -609,11 +1091,12 @@ public partial class AudioDirector : Node3D, IModule
             else if (sus < 0.7f) _armed8 = true;
         }
 
-        // Muzyka: w grze sam cichy kontrabas i tylko gdy nikt nie patrzy; miotełki mogłyby udawać kredę.
+        // Muzyka: w grze sam cichy kontrabas i tylko gdy nikt nie patrzy.
         float bass = 0f, brush = 0f;
         if (s.Phase == GamePhase.Menu) { bass = 0.75f; brush = 0.20f; }
         else if (s.Phase == GamePhase.Intro) bass = 0.40f;
         else if (play && s.Gaze <= 0.001f) bass = 0.24f * (1f - 0.8f * Mathf.Clamp(_tense, 0f, 1f));
+        if (_evOn && _ev is "telefon" or "radiowezel" || _ask > 0f) bass *= 0.35f;   // dwie melodie naraz to hałas
         _bass.Target = bass;
         _brush.Target = brush;
     }
@@ -629,15 +1112,27 @@ public partial class AudioDirector : Node3D, IModule
         readonly float _up, _down;
         readonly bool _keep;
         float _gain, _db = -80f, _pitch = 1f;
-        bool _on;
+        bool _on, _loaded;
 
-        public Loop(AudioStreamWav s, Node player, float up, float down, bool keep)
+        public Loop(AudioStreamWav? s, Node player, float up, float down, bool keep)
         {
             _flat = player as AudioStreamPlayer;
             _space = player as AudioStreamPlayer3D;
             _up = up; _down = down; _keep = keep;
-            if (_flat != null) { _flat.Stream = s; _flat.VolumeDb = -80f; }
-            if (_space != null) { _space.Stream = s; _space.VolumeDb = -80f; }
+            if (_flat != null) _flat.VolumeDb = -80f;
+            if (_space != null) _space.VolumeDb = -80f;
+            if (s != null) Stream = s;
+        }
+
+        /// Próbka może dojść później. Do tego czasu pętla milczy.
+        public AudioStreamWav Stream
+        {
+            set
+            {
+                _loaded = true;
+                if (_flat != null) _flat.Stream = value;
+                if (_space != null) _space.Stream = value;
+            }
         }
 
         public Vector3 Position { set { if (_space != null) _space.Position = value; } }
@@ -673,6 +1168,7 @@ public partial class AudioDirector : Node3D, IModule
 
         public void Tick(float dt)
         {
+            if (!_loaded) return;
             _gain = MeshKit.Damp(_gain, Target, Target > _gain ? _up : _down, dt);
             if (MathF.Abs(_gain - Target) < 0.0004f) _gain = Target;
             if (_gain <= 0.0004f && !_keep) { if (_on) Cut(); return; }
@@ -698,6 +1194,8 @@ public partial class AudioDirector : Node3D, IModule
 
         public Speaker(AudioStreamWav[] bank, Random rng, params AudioStreamPlayer3D[] mouth) { _bank = bank; _rng = rng; _mouth = mouth; }
 
+        public bool Busy => _i < _line.Count;
+
         public void Stop()
         {
             _line.Clear();
@@ -718,14 +1216,14 @@ public partial class AudioDirector : Node3D, IModule
             return "lłrj".Contains(c) ? 3 : -1;
         }
 
-        public void Say(string text, float pitch, float db, float delay)
+        public void Say(string text, float pitch, float db, float delay, int max = MaxSyllables)
         {
             Stop();
             _db = db;
             _t = delay;
             int onset = 3, word = 0;
             float gap = 0f;
-            for (int k = 0; k <= text.Length && _line.Count < MaxSyllables; k++)
+            for (int k = 0; k <= text.Length && _line.Count < max; k++)
             {
                 char c = k < text.Length ? char.ToLowerInvariant(text[k]) : '.';
                 int v = char.IsDigit(c) ? c % Synth.Vowels : Vowel(c);

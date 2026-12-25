@@ -3,10 +3,11 @@ using Godot;
 
 namespace OstatniaLawka;
 
-public enum GamePhase { Menu, Intro, Playing, Paused, Caught, TimeUp, Won }
+public enum GamePhase { Menu, Intro, Playing, Paused, Caught, TimeUp, Won, Shop }
 
 /// Writing/Pausing: tyłem do sali. Turning/TurningBack: obrót. Scanning/Walking/Investigating: patrzy na salę.
-public enum TeacherState { Writing, Pausing, Turning, Scanning, TurningBack, Walking, Investigating, Catching }
+/// Distracted: coś odwróciło jego uwagę (patrzy na wskazany punkt). Asking: stoi i odpytuje gracza.
+public enum TeacherState { Writing, Pausing, Turning, Scanning, TurningBack, Walking, Investigating, Catching, Distracted, Asking }
 
 /// Każdy moduł gry (węzeł) implementuje ten interfejs. Kolejność wywołań pilnuje Game.cs.
 public interface IModule
@@ -17,6 +18,19 @@ public interface IModule
     void ResetForLevel(LevelConfig cfg);
     /// Co klatkę, we wszystkich fazach oprócz Paused. dt jest już przycięte do <= 0.05 s.
     void Tick(float dt);
+}
+
+/// Chwilowe zmiany zasad. Zeruje je EventDirector na początku klatki, ustawia je tylko trwające zdarzenie. Reszta czyta.
+public sealed class Mods
+{
+    public float Sight = 1f;         // mnożnik wzroku prowadzącego
+    public float SmokeVisible = 1f;  // jak bardzo dym rzuca się w oczy (para z czajnika < 1, snop rzutnika > 1)
+    public float SmokeDecay = 1f;    // mnożnik znikania dymu
+    public float NoiseMask;          // 0..1, zagłuszanie hałasów gracza (radiowęzeł)
+    public float Dark;               // 0..1, ciemność w sali
+    public float Crowd;              // 0..1, wzrok całej sali na graczu niezależnie od prowadzącego
+    public bool Sensor;              // czujnik dymu mierzy
+    public void Reset() { Sight = SmokeVisible = SmokeDecay = 1f; NoiseMask = Dark = Crowd = 0f; Sensor = false; }
 }
 
 /// Wspólny stan. W nawiasie WŁAŚCICIEL: tylko on zapisuje pole, reszta czyta.
@@ -32,6 +46,9 @@ public sealed class GameState
     public int Puffs;
     public string CaughtReason = "";  // krótki powód porażki po polsku
     public bool GoalReached;          // cel zrobiony, zostało pozbyć się dymu
+    public float Watch;               // 0..1 jak bardzo gracz jest REALNIE obserwowany (Gaze po zmianach ze zdarzeń)
+    public float SensorHeat;          // 0..1 ile brakuje do alarmu czujnika
+    public readonly Mods Mod = new(); // (EventDirector)
 
     // (PlayerRig)
     public float VapeRaise;           // 0 = schowany, 1 = przy ustach
@@ -45,6 +62,10 @@ public sealed class GameState
     public Vector3 MouthPos = Layout.PlayerEye + new Vector3(0, -0.12f, -0.12f);
     public Vector3 CameraPos = Layout.PlayerEye;
     public Vector3 CameraForward = Vector3.Forward;
+    public float TubeRaise;           // 0 = schowana, 1 = spluwka przy ustach, można celować
+    public float BoostLeft;           // sekundy działania saszetki
+    public int PouchesUsed;           // saszetki zużyte na tej lekcji
+    public bool Hiccups;              // za dużo saszetek: czkawka do końca lekcji
 
     // (Smoke)
     public float Smoke;               // 0..1 widoczna chmura wokół gracza
@@ -63,14 +84,18 @@ public sealed class GameState
 
     // (Students)
     public bool SnitchWatching;       // kapuś jest odwrócony w stronę gracza
+    public float SnitchStunned;       // sekundy, przez które kapuś leży ogłuszony
 }
+
+public enum PelletTarget { Wall, Student, Snitch, Teacher }
+public enum AnswerResult { Right, Wrong, Late, Smoke }
 
 /// Zdarzenia. Wywołuj przez metody Raise..., subskrybuj w Build().
 public static class Bus
 {
     public static event Action<GamePhase, GamePhase>? PhaseChanged;        // (z, do)
     public static event Action<TeacherState, TeacherState>? TeacherChanged; // (z, do)
-    /// Hałas 0..1, który nauczyciel może usłyszeć. cause: "cough","window","snitch","student"
+    /// Hałas 0..1, który nauczyciel może usłyszeć. cause: "cough","window","snitch","student","hiccup"
     public static event Action<float, string>? Noise;
     public static event Action? InhaleStarted;
     public static event Action<float>? InhaleEnded;                        // ile w płucach
@@ -85,7 +110,25 @@ public static class Bus
     public static event Action? WindowRequested;                           // gracz nacisnął "okno"
     public static event Action<bool>? WindowToggled;                       // true = otwarte
     public static event Action<string>? Toast;                             // krótki komunikat na HUD, np. "Czysto! x3"
+    public static event Action<string>? Announced;                         // komunikat z radiowęzła (napis)
+    public static event Action<GameEvent>? EventWarned;                    // zapowiedź zdarzenia losowego (Warn sekund wcześniej)
+    public static event Action<GameEvent>? EventStarted;
+    public static event Action<GameEvent>? EventEnded;
+    public static event Action<Question, float>? QuestionAsked;            // pytanie do gracza i czas na odpowiedź
+    public static event Action<AnswerResult>? QuestionAnswered;
+    public static event Action? SensorAlarm;
+    public static event Action<Vector3, Vector3>? TubeFired;               // (skąd, kierunek)
+    public static event Action<PelletTarget, int, Vector3>? PelletHit;     // (w co, numer studenta albo -1, gdzie)
+    public static event Action<float>? SnitchStunned;                      // na ile sekund
+    public static event Action? PouchTaken;
+    public static event Action? Hiccup;
+    public static event Action<int>? MoneyChanged;                         // nowy stan portfela
+    public static event Action<ItemId, bool>? BuyResult;                   // czy zakup się udał
     // UI -> Game
+    public static event Action? UiShop;                                    // wejście do sklepiku z menu lub ekranu wyniku
+    public static event Action<ItemId>? UiBuy;
+    public static event Action<ItemId?>? UiShopHover;                      // podświetlony towar (null = żaden)
+    public static event Action? UiLeaveShop;
     public static event Action<int>? UiStartLevel;
     public static event Action? UiResume;
     public static event Action? UiRestart;
@@ -108,6 +151,24 @@ public static class Bus
     public static void RaiseWindowRequested() => WindowRequested?.Invoke();
     public static void RaiseWindowToggled(bool open) => WindowToggled?.Invoke(open);
     public static void RaiseToast(string s) => Toast?.Invoke(s);
+    public static void RaiseAnnounced(string s) => Announced?.Invoke(s);
+    public static void RaiseEventWarned(GameEvent e) => EventWarned?.Invoke(e);
+    public static void RaiseEventStarted(GameEvent e) => EventStarted?.Invoke(e);
+    public static void RaiseEventEnded(GameEvent e) => EventEnded?.Invoke(e);
+    public static void RaiseQuestionAsked(Question q, float time) => QuestionAsked?.Invoke(q, time);
+    public static void RaiseQuestionAnswered(AnswerResult r) => QuestionAnswered?.Invoke(r);
+    public static void RaiseSensorAlarm() => SensorAlarm?.Invoke();
+    public static void RaiseTubeFired(Vector3 from, Vector3 dir) => TubeFired?.Invoke(from, dir);
+    public static void RaisePelletHit(PelletTarget t, int who, Vector3 at) => PelletHit?.Invoke(t, who, at);
+    public static void RaiseSnitchStunned(float s) => SnitchStunned?.Invoke(s);
+    public static void RaisePouchTaken() => PouchTaken?.Invoke();
+    public static void RaiseHiccup() => Hiccup?.Invoke();
+    public static void RaiseMoney(int zl) => MoneyChanged?.Invoke(zl);
+    public static void RaiseBuyResult(ItemId id, bool ok) => BuyResult?.Invoke(id, ok);
+    public static void RaiseUiShop() => UiShop?.Invoke();
+    public static void RaiseUiBuy(ItemId id) => UiBuy?.Invoke(id);
+    public static void RaiseUiShopHover(ItemId? id) => UiShopHover?.Invoke(id);
+    public static void RaiseUiLeaveShop() => UiLeaveShop?.Invoke();
     public static void RaiseUiStartLevel(int i) => UiStartLevel?.Invoke(i);
     public static void RaiseUiResume() => UiResume?.Invoke();
     public static void RaiseUiRestart() => UiRestart?.Invoke();
@@ -125,6 +186,9 @@ public sealed class PlayerInput
     public bool Duck;          // Ctrl / S, trzymane
     public bool Fan;           // F, trzymane
     public bool WindowPressed; // Q, tylko w klatce wciśnięcia
+    public bool Tube;          // 1 / środkowy przycisk: trzymasz = celujesz spluwką, puszczasz = strzał
+    public bool PouchPressed;  // 2, tylko w klatce wciśnięcia
+    public int Answer;         // odpowiedź na pytanie: 0 brak, 1 lewa (A / strzałka), 2 prawa (D / strzałka), tylko w klatce wciśnięcia
     public Vector2 Look;       // ruch myszy w pikselach od poprzedniej klatki
 }
 
@@ -135,6 +199,9 @@ public static class G
     public static LevelConfig Level = Levels.All[0];
     public static readonly PlayerInput In = new();
     public static Random Rng = new(1);
+    /// Trwające albo zapowiedziane zdarzenie losowe (null = nic). EventWarn > 0 oznacza, że dopiero nadchodzi.
+    public static GameEvent? Event;
+    public static float EventWarn, EventLeft;
     public static float Rand(float a, float b) => a + (float)G.Rng.NextDouble() * (b - a);
     public static bool Chance(float p) => G.Rng.NextDouble() < p;
 }
@@ -160,5 +227,12 @@ public static class Layout
     public const float TeacherHeight = 1.82f;
     public const float WindowSillY = 0.95f, WindowTopY = 2.75f;
     public static readonly float[] WindowZ = { -3.2f, -0.6f, 2.0f, 4.0f }; // środki okien, x = -4, szer. 1.7 (ostatnie 1.3)
+    public static readonly Vector3 DoorPos = new(3.9f, 1.05f, -4f);
+    public static readonly Vector3 SpeakerPos = new(2.6f, 2.75f, -4.9f);   // głośnik radiowęzła
+    public static readonly Vector3 SensorPos = new(-1.25f, 3.17f, 3.1f);   // czujnik dymu na suficie, w kadrze gracza po spojrzeniu w górę
+    public static readonly Vector3 KettlePos = new(-3.75f, 1.0f, 3.0f);    // czajnik na parapecie obok gracza
+    public static readonly Vector3 PigeonPos = new(-3.8f, 1.05f, 3.75f);   // gołąb na parapecie okna gracza
+    public const int LateCol = 2, LateRow = 3;                             // wolne miejsce, na którym siada spóźniony
+    public static readonly Vector3 ShopOrigin = new(60f, 0f, 0f);          // sklepik stoi daleko od sali, w tej samej scenie
     public static readonly Vector3 PlayerWindow = new(-4f, 1.85f, 4.0f);   // to okno otwiera gracz
 }

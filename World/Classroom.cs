@@ -4,6 +4,7 @@ using Godot;
 namespace OstatniaLawka;
 
 /// Sala: bryła, meble, tablica z pisanym tekstem, zegar, światło, widok za oknem i okno gracza.
+/// Zdarzenia losowe (prąd, slajdy, czajnik, czujnik, drzwi, gołąb, głośnik) są w Classroom.Events.cs.
 public partial class Classroom : Node3D, IModule
 {
     const float Wall = 0.25f, LamperiaY = 1.35f, StripeY = 1.4f;
@@ -39,31 +40,41 @@ public partial class Classroom : Node3D, IModule
         BuildFurniture(b);
         BuildBoard(b);
         BuildClock(b);
+        BuildEvents(b);
         b.Flush(this);
         BuildOutside();
         Bus.WindowRequested += OnWindowRequested;
+        Bus.SensorAlarm += OnSensorAlarm;
         ResetForLevel(G.Level);
     }
 
-    public override void _ExitTree() => Bus.WindowRequested -= OnWindowRequested;
+    public override void _ExitTree()
+    {
+        Bus.WindowRequested -= OnWindowRequested;
+        Bus.SensorAlarm -= OnSensorAlarm;
+    }
 
     public void ResetForLevel(LevelConfig cfg)
     {
         _lvl = Mathf.Clamp(cfg.Index, 0, SunY.Length - 1);
+        ResetEvents(cfg);
         ResetWindow();
         SetupBoardText(cfg);
         _tick = int.MinValue;
         ApplyDaytime();
         TickClock(0f);
+        Pose();
     }
 
     public void Tick(float dt)
     {
         _time += dt;
+        TickEvents(dt);
         TickWindow(dt);
         TickBoard();
         TickClock(dt);
         TickLamps(dt);
+        QueuePose();
     }
 
     // ================= bryła =================
@@ -85,7 +96,11 @@ public partial class Classroom : Node3D, IModule
         b.Slab(-hw - Wall, hw + Wall, h, h + 0.2f, -hl - Wall, hl + Wall, Palette.Ceiling);
         Band(b, -hw - Wall, hw + Wall, -hl - Wall, -hl);
         Band(b, -hw - Wall, hw + Wall, hl, hl + Wall);
-        Band(b, hw, hw + Wall, -hl, hl);
+        const float dz = -4f, dhw = 0.56f;      // drzwi
+        const float dw = ClassroomProps.DoorHalf;
+        Band(b, hw, hw + Wall, -hl, dz - dw);
+        Band(b, hw, hw + Wall, dz + dw, hl);
+        b.Slab(hw, hw + Wall, ClassroomProps.DoorTop, h, dz - dw, dz + dw, Palette.WallUpper);
 
         // ściana okienna: filary między otworami oraz pasy pod i nad oknami
         float z = -hl;
@@ -101,7 +116,6 @@ public partial class Classroom : Node3D, IModule
         }
 
         // listwy przypodłogowe i przysufitowe
-        const float dz = -4f, dhw = 0.56f;      // drzwi
         var lath = Palette.WoodDark;
         b.Slab(-hw, hw, 0f, 0.09f, -hl, -hl + 0.02f, lath, false);
         b.Slab(-hw, hw, 0f, 0.09f, hl - 0.02f, hl, lath, false);
@@ -113,7 +127,8 @@ public partial class Classroom : Node3D, IModule
         b.Slab(-hw, -hw + 0.03f, h - 0.05f, h, -hl, hl, WindowPaint, false);
         b.Slab(hw - 0.03f, hw, h - 0.05f, h, -hl, hl, WindowPaint, false);
 
-        ClassroomProps.Door(b, this, dz);
+        _doorLeaf = ClassroomProps.Door(b, this, dz, _exitMat);
+        ClassroomProps.Corridor(b, _hallMats[0], _hallMats[1], _hallMats[2], _hallMats[3]);
         ClassroomProps.NoSmokingSign(b, V(3.05f, 1.95f, -hl + 0.001f));
         ClassroomProps.BackWall(b, this);
         BuildLamps(b);
@@ -127,42 +142,55 @@ public partial class Classroom : Node3D, IModule
         b.Slab(x0, x1, StripeY, Layout.Height, z0, z1, Palette.WallUpper);
     }
 
-    StandardMaterial3D _tubeMat = null!, _badTubeMat = null!;
+    // Lampy numerowane rzędami: 0..2 przy oknach (przód, środek, tył), 3..5 przy drzwiach.
+    const int LampCount = 6, BadLamp = 4;
+    readonly StandardMaterial3D[] _tubeMats = new StandardMaterial3D[LampCount];
+    readonly float[] _lamp = new float[LampCount];   // 0..1, ile lampa teraz świeci
     float _flickT;
     bool _flickOff;
 
     void BuildLamps(ClassroomProps.Batch b)
     {
-        _tubeMat = MeshKit.NewMat(new Color("fff6e2"), 0.6f, 0f, 1f);
-        _badTubeMat = MeshKit.NewMat(new Color("fff6e2"), 0.6f, 0f, 1f);
         const float y = Layout.Height - 0.13f;
+        int j = 0;
         for (int ix = -1; ix <= 1; ix += 2)
             for (int iz = -1; iz <= 1; iz++)
             {
                 float x = ix * 1.9f, z = iz * 3f;
-                bool bad = ix == 1 && iz == 0;
                 b.At(Vector3.Zero);
                 b.Box(V(0.26f, 0.045f, 1.36f), WindowPaint, V(x, y, z), default, false);
                 b.Box(V(0.24f, 0.05f, 0.03f), Palette.MetalLight, V(x, y - 0.035f, z - 0.66f), default, false);
                 b.Box(V(0.24f, 0.05f, 0.03f), Palette.MetalLight, V(x, y - 0.035f, z + 0.66f), default, false);
                 b.Tube(V(x, y, z - 0.45f), V(x, Layout.Height, z - 0.45f), 0.008f, Palette.MetalLight, false);
                 b.Tube(V(x, y, z + 0.45f), V(x, Layout.Height, z + 0.45f), 0.008f, Palette.MetalLight, false);
-                var m = bad ? _badTubeMat : _tubeMat;
+                var m = _tubeMats[j++] = MeshKit.NewMat(new Color("fff6e2"), 0.6f, 0f, 1f);
                 b.Tube(b.TubeM, V(x - 0.06f, y - 0.04f, z - 0.645f), V(x - 0.06f, y - 0.04f, z + 0.645f), 0.017f, m, false);
                 b.Tube(b.TubeM, V(x + 0.06f, y - 0.04f, z - 0.645f), V(x + 0.06f, y - 0.04f, z + 0.645f), 0.017f, m, false);
             }
     }
 
-    /// Na późnych poziomach jedna świetlówka czasem mruga.
+    /// Ile prądu dostaje każda lampa: awaria, wyłącznik przy slajdach, przygasanie. Na późnych poziomach jedna czasem mruga.
     void TickLamps(float dt)
     {
-        if (_lvl < 3) return;
-        _flickT -= dt;
-        if (_flickT > 0f) return;
-        _flickOff = !_flickOff;
-        float r = (float)_vis.NextDouble();
-        _flickT = _flickOff ? 0.03f + 0.07f * r : (_vis.NextDouble() < 0.45 ? 0.05f + 0.1f * r : 2.5f + 5f * r);
-        _badTubeMat.EmissionEnergyMultiplier = TubeGlow[_lvl] * (_flickOff ? 0.12f : 1f);
+        if (_lvl >= 3)
+        {
+            _flickT -= dt;
+            if (_flickT <= 0f)
+            {
+                _flickOff = !_flickOff;
+                float r = (float)_vis.NextDouble();
+                _flickT = _flickOff ? 0.03f + 0.07f * r : (_vis.NextDouble() < 0.45 ? 0.05f + 0.1f * r : 2.5f + 5f * r);
+            }
+        }
+        float all = (1f - 0.98f * _dim) * (1f - 0.22f * _sens) * (1f - 0.1f * _spk * Mathf.Abs(Mathf.Sin(_time * 9f)));
+        float omen = WarnOf("prad");                // przed awarią światło się krztusi
+        float k = 1f - Mathf.Exp(-50f * dt);
+        for (int j = 0; j < LampCount; j++)
+        {
+            float want = LampPower(j) * all;
+            if (omen > 0f && Spark(j, _time, 13f) > 0.92f - 0.35f * omen) want *= 0.3f;
+            _lamp[j] = Mathf.Lerp(_lamp[j], want, k);
+        }
     }
 
     // ================= meble =================
@@ -183,7 +211,7 @@ public partial class Classroom : Node3D, IModule
                 else ClassroomProps.DeskClutter(b, x, z, !((c, k) is (0, 0) or (1, 0) or (2, 3)), r);
             }
         ClassroomProps.TeacherDesk(b, top);
-        ClassroomProps.Chair(b, V(Layout.TeacherDesk.X + 0.35f, 0f, Layout.TeacherDesk.Z - 0.5f), 172f);
+        ClassroomProps.Chair(b, V(Layout.TeacherDesk.X + 0.2f, 0f, Layout.TeacherDesk.Z - 0.47f), 172f); // poza zasięgiem skrzydła drzwi
     }
 
     // ================= tablica =================
@@ -194,7 +222,7 @@ public partial class Classroom : Node3D, IModule
 
     Node3D _board = null!;
     Font _chalk = null!;
-    Label3D _title = null!;
+    Label3D _title = null!, _keep = null!;
     MeshInstance3D _underline = null!;
     readonly List<Label3D> _lines = new();
     readonly TextLine _probe = new();
@@ -247,7 +275,7 @@ public partial class Classroom : Node3D, IModule
         _underline.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
 
         // stały napis w rogu, którego nikt nie odważył się zetrzeć
-        var keep = ChalkLabel(new Color(Palette.Chalk, 0.55f));
+        var keep = _keep = ChalkLabel(new Color(Palette.Chalk, 0.55f));
         keep.Text = "NIE ŚCIERAĆ!";
         keep.PixelSize = 0.085f / ChalkFs;
         keep.HorizontalAlignment = HorizontalAlignment.Right;
@@ -292,6 +320,7 @@ public partial class Classroom : Node3D, IModule
         _base = new Vector2[n];
         _tilt = new float[n];
         _cut = new int[n];
+        _chalkLit = -1f;                                       // nowe napisy też muszą dostać jasność
         _total = 0;
         _shown = -1;
         float step = 0.94f / Mathf.Max(n, 4);
@@ -321,6 +350,25 @@ public partial class Classroom : Node3D, IModule
         }
     }
 
+    float _chalkLit = -1f;
+
+    /// Napisy nie korzystają ze świateł, więc przygasza się je razem z salą.
+    void SetChalkLight(float v)
+    {
+        if (Mathf.Abs(v - _chalkLit) < 0.015f) return;
+        _chalkLit = v;
+        Dim(_title, v);
+        Dim(_keep, v);
+        foreach (var l in _lines) Dim(l, v);
+    }
+
+    static void Dim(Label3D l, float v)
+    {
+        var c = Palette.Chalk;
+        l.Modulate = new Color(c.R * v, c.G * v, c.B * v, l.Modulate.A);
+        l.OutlineModulate = new Color(c.R * v, c.G * v, c.B * v, l.OutlineModulate.A);
+    }
+
     void TickBoard()
     {
         int shown = Mathf.Clamp(Mathf.FloorToInt(G.S.BoardProgress * _total + 0.001f), 0, _total);
@@ -342,6 +390,7 @@ public partial class Classroom : Node3D, IModule
     /// Punkt (świat), w którym powstaje kolejna litera. Kreska chodzi w górę i w dół w rytm liter.
     public Vector3 ChalkTip()
     {
+        if (_slide > 0.35f) return SlidePointer();             // przy slajdach pokazuje na ekran, nie pisze po nim
         if (_total == 0) return Layout.BoardCenter;
         float p = Mathf.Clamp(G.S.BoardProgress, 0f, 1f) * _total;
         int i = 0;
@@ -395,8 +444,8 @@ public partial class Classroom : Node3D, IModule
     void TickClock(float dt)
     {
         var s = G.S;
-        bool idle = s.Phase is GamePhase.Menu or GamePhase.Intro;
-        float left = s.Phase == GamePhase.Menu ? 0.45f : Mathf.Clamp(s.TimeLeft / Mathf.Max(G.Level.Duration, 1f), 0f, 1f);
+        bool idle = s.Phase is GamePhase.Menu or GamePhase.Shop or GamePhase.Intro;
+        float left = (s.Phase is GamePhase.Menu or GamePhase.Shop) ? 0.45f : Mathf.Clamp(s.TimeLeft / Mathf.Max(G.Level.Duration, 1f), 0f, 1f);
         _minHand.RotationDegrees = new Vector3(0f, 0f, 270f * left);
         _hourHand.RotationDegrees = new Vector3(0f, 0f, -30f * (12 + _lvl - 0.75f * left));
 
@@ -416,7 +465,10 @@ public partial class Classroom : Node3D, IModule
     WinState _win = WinState.Shut;
     float _winT, _angle, _slamFrom, _sinceShut = 99f, _sinceJam = 99f, _wind, _windPhase;
     Node3D _sash = null!, _handle = null!;
-    ShaderMaterial _curtainMat = null!;
+    ShaderMaterial _curtainMat = null!, _curtainRest = null!;
+    MeshInstance3D _myCurtain = null!;
+    StandardMaterial3D _glass = null!;
+    const float CurtainTop = 2.92f, CurtainH = 1.95f, CurtainZ = 3.08f;
     GpuParticles3D _gust = null!;
     static readonly StringName PWind = "wind", PPhase = "phase", PTint = "tint";
 
@@ -428,17 +480,19 @@ uniform float height = 1.95;
 uniform float wind = 0.0;
 uniform float phase = 0.0;
 
-float fold(float x, float down) {
+// lag: każda zasłona faluje w swoim czasie
+float fold(float x, float down, float lag) {
 	float z = sin(x * 78.0 + sin(down * 2.2) * 0.6) * (0.016 + 0.012 * down);
-	float flap = 0.24 + 0.09 * sin(phase * 2.3 - down * 4.0 + x * 5.0) + 0.035 * sin(phase * 5.1 - down * 9.0);
+	float flap = 0.24 + 0.09 * sin(phase * 2.3 + lag - down * 4.0 + x * 5.0) + 0.035 * sin(phase * 5.1 + 2.0 * lag - down * 9.0);
 	return z + wind * down * down * flap;
 }
 
 void vertex() {
 	float e = 0.004;
-	float z0 = fold(VERTEX.x, UV.y);
-	float zx = fold(VERTEX.x + e, UV.y);
-	float zd = fold(VERTEX.x, UV.y + e);
+	float lag = MODEL_MATRIX[3].z * 1.9;
+	float z0 = fold(VERTEX.x, UV.y, lag);
+	float zx = fold(VERTEX.x + e, UV.y, lag);
+	float zd = fold(VERTEX.x, UV.y + e, lag);
 	VERTEX.z += z0;
 	NORMAL = normalize(vec3(-(zx - z0) / e, (zd - z0) / (e * height), 1.0));
 }
@@ -454,7 +508,7 @@ void fragment() {
     void BuildWindows(ClassroomProps.Batch b)
     {
         float y0 = Layout.WindowSillY, y1 = Layout.WindowTopY;
-        var glass = MeshKit.NewMat(new Color(0.8f, 0.9f, 1f, 0.07f), 0.08f);
+        var glass = _glass = MeshKit.NewMat(new Color(0.8f, 0.9f, 1f, 0.07f), 0.08f);
         var rib = ClassroomProps.RadiatorRib();
         int mine = Layout.WindowZ.Length - 1;
 
@@ -517,22 +571,23 @@ void fragment() {
 
     void BuildCurtains(ClassroomProps.Batch b)
     {
-        const float x = -3.7f, top = 2.92f, h = 1.95f, w = 0.5f;
+        const float x = -3.7f, top = CurtainTop, h = CurtainH, w = 0.5f;
         b.At(Vector3.Zero);
         b.Tube(V(x, top + 0.025f, -4.7f), V(x, top + 0.025f, 4.85f), 0.014f, Palette.WoodDark);
         var shader = new Shader { Code = CurtainShader };
-        var still = new ShaderMaterial { Shader = shader };
+        var still = _curtainRest = new ShaderMaterial { Shader = shader };
         _curtainMat = new ShaderMaterial { Shader = shader };
         var tint = new Color("c4a05a");
         still.SetShaderParameter(PTint, tint);
         _curtainMat.SetShaderParameter(PTint, tint);
         var mesh = new QuadMesh { Size = new Vector2(w, h), SubdivideWidth = 44, SubdivideDepth = 14 };
-        float[] zs = { -4.4f, -1.9f, 0.7f, 3.08f };            // na filarach, ostatnia przy oknie gracza
+        float[] zs = { -4.4f, -1.9f, 0.7f, CurtainZ };            // na filarach, ostatnia przy oknie gracza
         for (int i = 0; i < zs.Length; i++)
         {
             bool mine = i == zs.Length - 1;
             var c = MeshKit.Add(this, mesh, mine ? _curtainMat : still, V(x, top - h * 0.5f, zs[i]), V(0f, 90f, 0f));
-            if (mine) c.ExtraCullMargin = 0.6f;
+            c.ExtraCullMargin = 1f;
+            if (mine) _myCurtain = c;
             for (int k = 0; k < 5; k++)
                 b.Round(V(0.042f, 0.008f, 0.042f), Palette.Wood, V(x, top + 0.02f, zs[i] - 0.2f + k * 0.1f), V(90f, 0f, 0f), false);
         }
@@ -568,7 +623,7 @@ void fragment() {
     {
         var s = G.S;
         bool playing = s.Phase == GamePhase.Playing;
-        if (s.Phase == GamePhase.Menu && _win != WinState.Shut) ResetWindow();
+        if ((s.Phase is GamePhase.Menu or GamePhase.Shop) && _win != WinState.Shut) ResetWindow();
         _sinceShut += dt;
         _sinceJam += dt;
         float handle = 0f;
@@ -626,7 +681,7 @@ void fragment() {
 
         float gust = _win == WinState.Open ? 0.85f + 0.3f * Mathf.Sin(_time * 1.3f) : 0.03f;
         _wind = MeshKit.Damp(_wind, gust, _win == WinState.Open ? 3f : 1.8f, dt);
-        _windPhase += dt * (0.6f + 1.2f * _wind);
+        _windPhase += dt * (0.6f + 1.2f * _wind + 4.5f * _draught);
         PoseWindow(_angle, handle);
     }
 
@@ -634,7 +689,7 @@ void fragment() {
     {
         _sash.RotationDegrees = new Vector3(0f, -angle, 0f);      // minus = swobodny brzeg do środka sali (+X)
         _handle.RotationDegrees = new Vector3(handle, 0f, 0f);
-        _curtainMat.SetShaderParameter(PWind, _wind);
+        _curtainMat.SetShaderParameter(PWind, Mathf.Max(_wind, _draught));
         _curtainMat.SetShaderParameter(PPhase, _windPhase);
     }
 
@@ -650,7 +705,8 @@ void fragment() {
     DirectionalLight3D _sun = null!;
     Godot.Environment _env = null!;
     ProceduralSkyMaterial _sky = null!;
-    readonly List<(Light3D light, float energy)> _fills = new();
+    /// row: rząd lamp, który to światło udaje. floor: ile z niego zostaje od okien, gdy lampy zgasną.
+    readonly List<(Light3D light, float energy, Color color, int row, float floor)> _fills = new();
 
     void BuildLight()
     {
@@ -673,7 +729,7 @@ void fragment() {
             GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Softlight,
             // gęstość mała, smugi robi podbita energia mgły w słońcu
             VolumetricFogEnabled = true,
-            VolumetricFogDensity = 0.014f,
+            VolumetricFogDensity = FogDensity,
             VolumetricFogAlbedo = new Color("fff4e2"),
             VolumetricFogAnisotropy = 0.2f,
             VolumetricFogLength = 16f,
@@ -694,43 +750,95 @@ void fragment() {
         AddChild(_sun);
 
         // front: twarz prowadzącego i tablica, potem środek i tył sali
-        Fill(new OmniLight3D { OmniRange = 6.5f, OmniAttenuation = 0.5f }, V(0f, 2.75f, -2.5f), 0.75f, new Color("fff1dc"));
+        Fill(new OmniLight3D { OmniRange = 6.5f, OmniAttenuation = 0.5f }, V(0f, 2.75f, -2.5f), 0.75f, new Color("fff1dc"), 0, 0.08f);
         var key = new SpotLight3D { SpotRange = 9f, SpotAttenuation = 0.5f, SpotAngle = 42f };
-        Fill(key, V(-2.4f, 2.5f, 0.2f), 1.5f, new Color("ffe9cf"));
+        Fill(key, V(-2.4f, 2.5f, 0.2f), 1.5f, new Color("ffe9cf"), 0, 0.15f);
         key.LookAtFromPosition(key.Position, V(-0.1f, 1.45f, -4.6f), Vector3.Up);
-        Fill(new OmniLight3D { OmniRange = 7f, OmniAttenuation = 0.6f }, V(0.8f, 2.7f, 1.2f), 0.6f, new Color("fff3e2"));
-        Fill(new OmniLight3D { OmniRange = 4f, OmniAttenuation = 0.6f }, V(-2.1f, 2.5f, 3.3f), 0.35f, new Color("fff0da"));
+        Fill(new OmniLight3D { OmniRange = 7f, OmniAttenuation = 0.6f }, V(0.8f, 2.7f, 1.2f), 0.6f, new Color("fff3e2"), 1, 0.05f);
+        Fill(new OmniLight3D { OmniRange = 4f, OmniAttenuation = 0.6f }, V(-2.1f, 2.5f, 3.3f), 0.35f, new Color("fff0da"), 2, 0.12f);
     }
 
-    void Fill(Light3D l, Vector3 pos, float energy, Color c)
+    void Fill(Light3D l, Vector3 pos, float energy, Color c, int row, float floor)
     {
         l.Position = pos;
-        l.LightColor = c;
         l.LightSpecular = 0.1f;
         l.LightVolumetricFogEnergy = 0f;
         l.ShadowEnabled = false;
         AddChild(l);
-        _fills.Add((l, energy));
+        _fills.Add((l, energy, c, row, floor));
+    }
+
+    static readonly Color Cool = new("8fa6cc"), AlarmRed = new("ff2414");
+    const float FogDensity = 0.014f;
+    readonly StandardMaterial3D[] _outMats = new StandardMaterial3D[7];
+    readonly Color[] _outCols = new Color[7];
+    float _outLit = -1f;
+
+    /// JEDYNE miejsce, które ustawia światło sali (zdarzenia dokładają tylko własne lampy przez Extra). Składa porę dnia, prąd (_lamp, _dark), slajdy (_dim, _proj),
+    /// czujnik (_sens, _alarm), parę (_boil) i drzwi. Czynniki liczą TickEvents i TickLamps.
+    void PoseLight()
+    {
+        int i = _lvl;
+        float flash = _alarm * (0.6f + 0.4f * Mathf.Cos(_alarm * 2f * Mathf.Tau));
+
+        _sun.LightEnergy = SunE[i] * (1f - 0.88f * _dark) * (1f - 0.6f * _dim);
+        _sun.LightColor = SunCol[i].Lerp(Cool, 0.85f * _dark);
+        _sun.LightVolumetricFogEnergy = SunFog[i] * (1f + 1.2f * _dark);
+
+        _env.AmbientLightColor = Ambient[i].Lerp(Cool, Mathf.Max(0.9f * _dark, 0.6f * _dim)).Lerp(AlarmRed, Mathf.Max(0.75f * flash, 0.14f * _sens));
+        _env.AmbientLightEnergy = AmbientE[i] * (1f - 0.52f * _dark) * (1f - 0.58f * _dim) * (1f - 0.15f * _sens) + 0.45f * flash;
+        _env.VolumetricFogDensity = FogDensity * (1f + 1.1f * _proj + 0.5f * _boil);
+
+        foreach (var f in _fills)
+        {
+            float on = 0.5f * (_lamp[f.row] + _lamp[f.row + 3]);
+            f.light.LightEnergy = f.energy * Lamps[i] * (Mathf.Lerp(f.floor, 1f, on) + 0.7f * flash);
+            f.light.LightColor = f.color.Lerp(Cool, 0.85f * (1f - on)).Lerp(AlarmRed, 0.85f * flash);
+        }
+        for (int j = 0; j < LampCount; j++)
+            _tubeMats[j].EmissionEnergyMultiplier = TubeGlow[i] * _lamp[j] * (j == BadLamp && _flickOff ? 0.12f : 1f);
+
+        SetChalkLight((1f - 0.5f * _dark) * (1f - 0.5f * _dim));
+        _exitMat.EmissionEnergyMultiplier = 0.7f + 1.8f * Mathf.Max(_dark, 0.7f * _dim);
+        Lit(_exitLight, 0.8f * _dark + 0.35f * _dim);
+
+        float hall = (1f - 0.55f * _dark) * (1f - 0.04f * i);
+        if (Mathf.Abs(hall - _hallLit) > 0.01f)
+        {
+            _hallLit = hall;
+            for (int j = 0; j < _hallMats.Length; j++) _hallMats[j].AlbedoColor = Scaled(HallCols[j].Lerp(Cool, 0.4f * _dark), hall);
+        }
+        Lit(_hallLight, 1.5f * hall * Mathf.Sin(Mathf.DegToRad(Mathf.Clamp(_doorA, 0f, 90f))));
+
+        SetOutside((1f - 0.6f * _dark) * (1f - 0.5f * _dim));
+    }
+
+    /// Światło o zerowej mocy lepiej wyłączyć, bo i tak kosztuje.
+    static void Lit(Light3D l, float energy)
+    {
+        l.Visible = energy > 0.005f;
+        l.LightEnergy = energy;
+    }
+
+    static Color Scaled(Color c, float k) => new(c.R * k, c.G * k, c.B * k, c.A);
+
+    /// Widok za oknem nie korzysta ze świateł, więc ciemnieje osobno.
+    void SetOutside(float k)
+    {
+        if (Mathf.Abs(k - _outLit) < 0.01f) return;
+        _outLit = k;
+        _env.BackgroundEnergyMultiplier = k;
+        for (int j = 0; j < _outMats.Length; j++) _outMats[j].AlbedoColor = Scaled(_outCols[j], k);
     }
 
     void ApplyDaytime()
     {
         int i = _lvl;
         _sun.Basis = Godot.Basis.LookingAt(new Vector3(1f, SunY[i], -0.35f).Normalized(), Vector3.Up);
-        _sun.LightColor = SunCol[i];
-        _sun.LightEnergy = SunE[i];
-        _sun.LightVolumetricFogEnergy = SunFog[i];
-
         _sky.SkyTopColor = SkyTop[i];
         _sky.SkyHorizonColor = SkyHor[i];
         _sky.GroundHorizonColor = SkyHor[i];
         _sky.GroundBottomColor = SkyHor[i].Darkened(0.35f);
-        _env.AmbientLightColor = Ambient[i];
-        _env.AmbientLightEnergy = AmbientE[i];
-
-        foreach (var (light, energy) in _fills) light.LightEnergy = energy * Lamps[i];
-        _tubeMat.EmissionEnergyMultiplier = TubeGlow[i];
-        _badTubeMat.EmissionEnergyMultiplier = TubeGlow[i];
         _flickOff = false;
         _flickT = 2f;
 
@@ -738,13 +846,20 @@ void fragment() {
         var haze = SkyHor[i].Lerp(SkyTop[i], 0.45f);
         var wall = haze.Darkened(0.2f + 0.06f * i);
         var dark = wall.Darkened(0.22f);
-        _towerMat.AlbedoColor = wall;
-        _towerFarMat.AlbedoColor = wall.Lerp(haze, 0.45f);
-        _darkWinMat.AlbedoColor = dark;
-        _litWinMat.AlbedoColor = dark.Lerp(new Color("ffdc8c"), LitWindows[i]);
-        _treeMat.AlbedoColor = new Color("4a4040").Lerp(haze, 0.16f).Darkened(0.05f * i);
-        _snowMat.AlbedoColor = SkyHor[i].Lerp(new Color("f6f9ff"), 0.6f - 0.09f * i).Darkened(0.05f * i);
-        _flakeMat.AlbedoColor = new Color("ffffff").Darkened(0.05f * i);
+        Outside(0, _towerMat, wall);
+        Outside(1, _towerFarMat, wall.Lerp(haze, 0.45f));
+        Outside(2, _darkWinMat, dark);
+        Outside(3, _litWinMat, dark.Lerp(new Color("ffdc8c"), LitWindows[i]));
+        Outside(4, _treeMat, new Color("4a4040").Lerp(haze, 0.16f).Darkened(0.05f * i));
+        Outside(5, _snowMat, SkyHor[i].Lerp(new Color("f6f9ff"), 0.6f - 0.09f * i).Darkened(0.05f * i));
+        Outside(6, _flakeMat, new Color("ffffff").Darkened(0.05f * i));
+        _outLit = _hallLit = -1f;                              // PoseLight ma ustawić wszystko od nowa
+    }
+
+    void Outside(int slot, StandardMaterial3D m, Color c)
+    {
+        _outMats[slot] = m;
+        _outCols[slot] = c;
     }
 
     // ================= za oknem =================

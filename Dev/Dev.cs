@@ -48,13 +48,14 @@ public sealed class Dev
 
     void Sim(float seconds) { for (float t = 0; t < seconds; t += 1f / 60f) _g.Step(1f / 60f); }
     static void Keys(bool inhale = false, bool exhale = false, bool duck = false, bool fan = false)
-    { G.In.Inhale = inhale; G.In.Exhale = exhale; G.In.Duck = duck; G.In.Fan = fan; G.In.Look = Vector2.Zero; G.In.WindowPressed = false; }
+    { G.In.Inhale = inhale; G.In.Exhale = exhale; G.In.Duck = duck; G.In.Fan = fan; G.In.Look = Vector2.Zero; G.In.WindowPressed = false; G.In.Tube = false; G.In.PouchPressed = false; G.In.Answer = 0; }
 
     void Play(int level) { Keys(); _g.StartLevel(level); Sim(3f); _g.SetPhase(GamePhase.Playing); Sim(0.5f); }
 
     void BuildShots()
     {
         SaveData.Unlocked = 5;
+        Inventory.Set(ItemId.Tube, 1); Inventory.Set(ItemId.Pellets, 5); Inventory.Set(ItemId.Pouches, 3); Inventory.Money = 180;
         _list.Add(("01_menu", () => { Keys(); _g.ToMenu(); }, 2.5f));
         _list.Add(("02_intro", () => { Keys(); _g.StartLevel(0); }, 1.6f));
         _list.Add(("03_pisze", () => Play(0), 2.5f));
@@ -76,6 +77,22 @@ public sealed class Dev
             int lv = l;
             _list.Add(($"2{lv}_poziom", () => { Play(lv); _g.Teacher.DebugForce(TeacherState.Scanning); Sim(0.5f); Bus.RaiseTeacherSaid(G.Level.ScanLines[1]); }, 0.4f));
         }
+        (string id, int level, float after, float look)[] ev =
+        {
+            ("telefon", 0, 1.6f, 200), ("pytanie", 0, 2f, 100), ("spozniony", 0, 2.6f, 250), ("radiowezel", 2, 1.5f, 100), ("przeciag", 2, 0.7f, 0), ("prad", 3, 2f, 0),
+            ("golab", 1, 2.5f, -560), ("kartkowka", 2, 4f, 100), ("slajdy", 1, 3f, 0), ("czajnik", 2, 3f, -200), ("czujnik", 3, 2f, 0), ("odpowiedz", 4, 2f, 0),
+        };
+        foreach (var e in ev)
+        {
+            var x = e;
+            _list.Add(($"3_{x.id}", () => { Play(x.level); _g.Events.Force(x.id); while (G.EventWarn > 0f) _g.Step(1f / 60f); G.In.Look = new Vector2(x.look, 0); _g.Step(1f / 60f); Keys(); }, x.after));
+        }
+        _list.Add(("3_zslajdy_dym", () => { Play(1); _g.Events.Force("slajdy"); Sim(2.5f); Keys(inhale: true); Sim(2.3f); Keys(exhale: true); Sim(0.9f); Keys(); }, 0.6f));
+        _list.Add(("4_spluwka", () => { Play(3); G.In.Look = new Vector2(330, 0); _g.Step(1f / 60f); Keys(); G.In.Tube = true; }, 0.8f));
+        _list.Add(("4_ogluszony", () => { Play(3); G.In.Look = new Vector2(300, 0); _g.Step(1f / 60f); Keys(); for (int i = 0; i < 12; i++) if (_g.Students.IsSnitch(i)) { _g.Students.HitByPellet(i); break; } }, 1.6f));
+        _list.Add(("4_saszetka", () => { Play(3); G.In.PouchPressed = true; _g.Step(1f / 60f); Keys(); }, 0.5f));
+        _list.Add(("5_sklepik", () => { Keys(); Inventory.Money = 180; _g.OpenShop(2); }, 2.5f));
+        _list.Add(("5_sklepik_wybor", () => { Bus.RaiseUiShopHover(ItemId.Tube); }, 1f));
         if (_only != null) _list.RemoveAll(x => !Array.Exists(_only.Split(','), o => x.name.StartsWith(o)));
         DirAccess.MakeDirRecursiveAbsolute(_shots!);
     }
@@ -102,13 +119,15 @@ public sealed class Dev
     sealed class Bot
     {
         public float Skill;
-        float _react, _hold, _target;
+        float _react, _hold, _target, _think;
         bool _danger;
         public void Think(float dt)
         {
             var s = G.S;
             Keys();
-            bool dangerNow = s.Teacher != TeacherState.Writing || s.SnitchWatching;
+            bool away = s.Teacher == TeacherState.Distracted && s.Watch < 0.1f;
+            bool dangerNow = (s.Teacher != TeacherState.Writing && !away) || s.SnitchWatching || s.Mod.Crowd > 0f || (G.Event is { Good: false } && G.EventWarn < 1.2f);
+            if (s.Teacher == TeacherState.Asking && G.Event is AnswerEvent && s.Lung < 0.05f && !s.Exhaling) { _think += dt; if (_think > 2f) { _think = 0; G.In.Answer = G.Rng.Next(1, 3); } }
             if (dangerNow != _danger) { _react += dt; if (_react > Mathf.Lerp(0.42f, 0.2f, Skill)) { _danger = dangerNow; _react = 0; } }
             else _react = 0;
 

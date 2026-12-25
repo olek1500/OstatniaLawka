@@ -13,11 +13,15 @@ public partial class Game : Node3D
     public Teacher Teacher = null!;
     public Hud Hud = null!;
     public AudioDirector Sound = null!;
+    public ShopRoom Shop = null!;
+    public EventDirector Events = null!;
     public readonly Rules Rules = new();
 
     IModule[] _modules = Array.Empty<IModule>();
     Vector2 _look;
-    bool _windowPressed;
+    bool _windowPressed, _pouchPressed;
+    int _answer;
+    int _pending = -1; // lekcja, na którą idziemy po wyjściu ze sklepiku; -1 = menu
     float _phaseTime;
     Dev? _dev;
 
@@ -39,17 +43,28 @@ public partial class Game : Node3D
         Teacher = new Teacher { Name = "Prowadzacy" };
         Hud = new Hud { Name = "Hud" };
         Sound = new AudioDirector { Name = "Dzwiek" };
-        _modules = new IModule[] { Player, Smoke, Room, Students, Teacher, Hud, Sound };
-        foreach (var m in _modules) AddChild((Node)m);
+        Shop = new ShopRoom { Name = "Sklepik" };
+        Events = new EventDirector(this);
+        _modules = new IModule[] { Events, Player, Smoke, Room, Students, Teacher, Shop, Hud, Sound };
+        foreach (var m in _modules) if (m is Node n) AddChild(n);
         foreach (var m in _modules) m.Build();
         Teacher.ChalkTip = Room.ChalkTip;
+        Player.Students = Students;
+        Player.Teacher = Teacher;
+        Shop.ReturnCam = Player.Cam;
+        Hud.PendingLevel = () => _pending;
+        Hud.ShopLine = () => (Shop.Line, Shop.LineTime);
 
         Bus.Puffed += Rules.OnPuffed;
         Bus.Noise += Rules.OnNoise;
         Bus.UiStartLevel += StartLevel;
         Bus.UiResume += () => { if (G.S.Phase == GamePhase.Paused) SetPhase(GamePhase.Playing); };
         Bus.UiRestart += () => StartLevel(G.Level.Index);
-        Bus.UiNext += () => StartLevel(Mathf.Min(G.Level.Index + 1, Levels.All.Length - 1));
+        Bus.UiNext += () => OpenShop(Mathf.Min(G.Level.Index + 1, Levels.All.Length - 1));
+        Bus.UiShop += () => OpenShop(G.S.Phase == GamePhase.Menu ? -1 : G.Level.Index);
+        Bus.UiLeaveShop += () => { if (G.S.Phase != GamePhase.Shop) return; if (_pending >= 0) StartLevel(_pending); else ToMenu(); };
+        Bus.UiBuy += id => { if (G.S.Phase == GamePhase.Shop) Bus.RaiseBuyResult(id, Inventory.TryBuy(id)); };
+        Bus.PelletHit += Rules.OnPelletHit;
         Bus.UiMenu += ToMenu;
         Bus.UiQuit += () => { SaveData.Save(); GetTree().Quit(); };
 
@@ -78,6 +93,7 @@ public partial class Game : Node3D
         s.Score = s.Combo = s.Puffs = 0;
         s.CaughtReason = "";
         s.GoalReached = false;
+        s.Watch = s.SensorHeat = 0;
         Rules.Reset();
         foreach (var m in _modules) m.ResetForLevel(cfg);
     }
@@ -86,6 +102,16 @@ public partial class Game : Node3D
     {
         ResetAll(G.Level);
         SetPhase(GamePhase.Menu);
+    }
+
+    /// Następna lekcja po wyjściu ze sklepiku albo -1, gdy wraca się do menu.
+    public int Pending => _pending;
+
+    public void OpenShop(int nextLevel)
+    {
+        _pending = nextLevel;
+        ResetAll(G.Level);
+        SetPhase(GamePhase.Shop);
     }
 
     public void StartLevel(int i)
@@ -99,7 +125,8 @@ public partial class Game : Node3D
         var old = G.S.Phase;
         G.S.Phase = p;
         if (!(old == GamePhase.Paused && p == GamePhase.Playing)) _phaseTime = 0;
-        _windowPressed = false;
+        _windowPressed = _pouchPressed = false;
+        _answer = 0;
         _look = Vector2.Zero;
         bool capture = p is GamePhase.Playing or GamePhase.Intro;
         if (_dev == null) Input.MouseMode = capture ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
@@ -113,6 +140,10 @@ public partial class Game : Node3D
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
         var phase = G.S.Phase;
         if (k.PhysicalKeycode == Key.Q) _windowPressed = true;
+        else if (k.PhysicalKeycode == Key.Key2) _pouchPressed = true;
+        else if (phase == GamePhase.Playing && (k.PhysicalKeycode is Key.A or Key.Left)) _answer = 1;
+        else if (phase == GamePhase.Playing && (k.PhysicalKeycode is Key.D or Key.Right)) _answer = 2;
+        else if (phase == GamePhase.Shop && k.PhysicalKeycode == Key.Escape) Bus.RaiseUiLeaveShop();
         else if (k.PhysicalKeycode is Key.Escape or Key.P)
         {
             if (phase == GamePhase.Playing) SetPhase(GamePhase.Paused);
@@ -134,6 +165,9 @@ public partial class Game : Node3D
         var i = G.In;
         i.Look = _look; _look = Vector2.Zero;
         i.WindowPressed = _windowPressed; _windowPressed = false;
+        i.PouchPressed = _pouchPressed; _pouchPressed = false;
+        i.Answer = _answer; _answer = 0;
+        i.Tube = Input.IsPhysicalKeyPressed(Key.Key1) || Input.IsMouseButtonPressed(MouseButton.Middle);
         i.Inhale = Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsPhysicalKeyPressed(Key.Space);
         i.Exhale = Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsPhysicalKeyPressed(Key.E);
         i.Duck = Input.IsPhysicalKeyPressed(Key.Ctrl) || Input.IsPhysicalKeyPressed(Key.S);
@@ -153,11 +187,13 @@ public partial class Game : Node3D
     {
         if (G.S.Phase == GamePhase.Paused) return;
         _phaseTime += dt;
+        Events.Tick(dt);
         Player.Tick(dt);
         Smoke.Tick(dt);
         Room.Tick(dt);
         Students.Tick(dt);
         Teacher.Tick(dt);
+        Shop.Tick(dt);
         if (G.S.Phase == GamePhase.Intro && _phaseTime >= IntroTime) SetPhase(GamePhase.Playing);
         else if (G.S.Phase == GamePhase.Playing)
         {

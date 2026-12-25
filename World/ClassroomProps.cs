@@ -507,25 +507,59 @@ public static class ClassroomProps
                 };
                 if (col is { } cc) b.Box(V(0.078f, 0.066f, 0.004f), cc, V((k - 8.5f) * 0.088f, 0.27f - r * 0.076f, 0.005f), default, false);
             }
-        Text(parent, "UKŁAD OKRESOWY", 0.1f, Palette.Ink, c + V(0f, 0.39f, -0.008f), V(0f, 180f, 0f));
+        Text(parent, "UKŁAD OKRESOWY", 0.1f, Palette.Ink, c + V(0f, 0.39f, -0.008f), V(0f, 180f, 0f)).Shaded = true;
     }
 
-    /// Drzwi na ścianie x = +4 i tablica wyjścia nad nimi.
-    public static void Door(Batch b, Node3D parent, float zc)
+    public const float DoorHalf = 0.47f, DoorTop = 2.05f;
+
+    /// Drzwi na ścianie x = +4 i tablica wyjścia nad nimi. Zwraca zawias skrzydła (obrót o -kąt wokół Y otwiera do sali).
+    public static Node3D Door(Batch b, Node3D parent, float zc, Material exit)
     {
-        const float x = 4f, hw = 0.47f, top = 2.05f;
+        const float x = 4f, hw = DoorHalf, top = DoorTop;
         b.At(Vector3.Zero);
         b.Slab(x - 0.05f, x + 0.01f, 0f, top + 0.09f, zc - hw - 0.09f, zc - hw, Cream);
         b.Slab(x - 0.05f, x + 0.01f, 0f, top + 0.09f, zc + hw, zc + hw + 0.09f, Cream);
         b.Slab(x - 0.05f, x + 0.01f, top, top + 0.09f, zc - hw, zc + hw, Cream);
-        b.Slab(x - 0.025f, x + 0.01f, 0.01f, top, zc - hw, zc + hw, new Color("96683c"));
-        b.Slab(x - 0.034f, x, 0.2f, 0.95f, zc - hw + 0.13f, zc + hw - 0.13f, new Color("a87746"));
-        b.Slab(x - 0.034f, x, 1.1f, 1.88f, zc - hw + 0.13f, zc + hw - 0.13f, new Color("a87746"));
-        b.Box(V(0.012f, 0.2f, 0.045f), Palette.MetalLight, V(x - 0.032f, 1.03f, zc + hw - 0.07f));
-        b.Tube(V(x - 0.07f, 1.05f, zc + hw - 0.07f), V(x - 0.07f, 1.05f, zc + hw - 0.19f), 0.011f, Palette.MetalLight);
-        b.Tube(V(x - 0.03f, 1.05f, zc + hw - 0.07f), V(x - 0.07f, 1.05f, zc + hw - 0.07f), 0.01f, Palette.MetalLight);
-        b.Box(V(0.05f, 0.17f, 0.46f), MeshKit.Mat(new Color("2f8f5b"), 0.6f, 0f, 0.7f), V(x - 0.03f, 2.34f, zc), default, false);
+        b.Box(V(0.05f, 0.17f, 0.46f), exit, V(x - 0.03f, 2.34f, zc), default, false);
         Text(parent, "WYJŚCIE", 0.11f, Palette.Paper, V(x - 0.057f, 2.34f, zc), V(0f, -90f, 0f));
+
+        var hinge = MeshKit.Pivot(parent, V(x, 0f, zc - hw), "Drzwi");
+        const float w = 2f * hw;
+        var d = new Batch();
+        d.Slab(-0.025f, 0.01f, 0.01f, top - 0.004f, 0.003f, w - 0.003f, new Color("96683c"));
+        for (int i = -1; i <= 1; i += 2)              // płyciny z obu stron, bo otwarte skrzydło widać też od tyłu
+        {
+            float fx = i < 0 ? -0.03f : 0.015f;
+            d.Slab(fx - 0.004f, fx + 0.004f, 0.2f, 0.95f, 0.13f, w - 0.13f, new Color("a87746"));
+            d.Slab(fx - 0.004f, fx + 0.004f, 1.1f, 1.88f, 0.13f, w - 0.13f, new Color("a87746"));
+            float ox = i < 0 ? -0.07f : 0.055f;
+            d.Box(V(0.012f, 0.2f, 0.045f), Palette.MetalLight, V(i < 0 ? -0.032f : 0.017f, 1.03f, w - 0.07f));
+            d.Tube(V(ox, 1.05f, w - 0.07f), V(ox, 1.05f, w - 0.19f), 0.011f, Palette.MetalLight);
+            d.Tube(V(0f, 1.05f, w - 0.07f), V(ox, 1.05f, w - 0.07f), 0.01f, Palette.MetalLight);
+        }
+        d.Flush(hinge);
+        return hinge;
+    }
+
+    /// Korytarz za drzwiami, widziany tylko przez szparę. Materiały: ściana, lamperia, podłoga, drzwi naprzeciwko.
+    public static void Corridor(Batch b, Material wall, Material low, Material floor, Material door)
+    {
+        const float x0 = 4.25f, x1 = 6.1f, z0 = -8.8f, z1 = -2.4f, h = 2.7f;
+        void S(Material m, float ax, float bx, float ay, float by, float az, float bz) =>
+            b.Box(V(bx - ax, by - ay, bz - az), m, V((ax + bx) * 0.5f, (ay + by) * 0.5f, (az + bz) * 0.5f), default, false);
+        b.At(Vector3.Zero);
+        S(floor, 4f, x1, -0.05f, 0f, z0, z1);
+        S(wall, x0, x1, h, h + 0.05f, z0, z1);
+        S(low, x1, x1 + 0.05f, 0f, 1.35f, z0, z1);
+        S(wall, x1, x1 + 0.05f, 1.35f, h, z0, z1);
+        S(low, x0, x1, 0f, 1.35f, z0 - 0.05f, z0);
+        S(wall, x0, x1, 1.35f, h, z0 - 0.05f, z0);
+        S(wall, x0, x1, 0f, h, z1, z1 + 0.05f);
+        S(door, x1 - 0.02f, x1, 0f, 2.05f, -6.6f, -5.7f);
+        S(wall, x1 - 0.03f, x1 - 0.02f, 1.5f, 1.72f, -6.28f, -6.02f);
+        S(door, x1 - 0.42f, x1 - 0.06f, 0.42f, 0.46f, -5.4f, -4.2f);   // ławka, na której się czeka na wpis
+        S(door, x1 - 0.4f, x1 - 0.08f, 0f, 0.42f, -5.3f, -5.24f);
+        S(door, x1 - 0.4f, x1 - 0.08f, 0f, 0.42f, -4.36f, -4.3f);
     }
 
     /// Znak, o który tu wszystkim chodzi.
@@ -553,6 +587,452 @@ public static class ClassroomProps
         b.Box(V(d, t, width - 2f * t), paint, V(0f, y1 - t * 0.5f, -width * 0.5f));
         b.Box(V(d * 0.8f, 0.03f, width - 2f * t), paint, V(0f, y0 + h * 0.68f, -width * 0.5f));
         b.Box(V(0.006f, h - 2f * t, width - 2f * t), glass, V(0f, ym, -width * 0.5f), default, false);
+    }
+
+    // ---------- zdarzenia losowe ----------
+
+    static ImageTexture TexA(int n, System.Func<float, float, float> alpha)
+    {
+        var data = new byte[n * n * 4];
+        int k = 0;
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                data[k++] = 255; data[k++] = 255; data[k++] = 255;
+                data[k++] = B(alpha((x + 0.5f) / n * 2f - 1f, (y + 0.5f) / n * 2f - 1f));
+            }
+        var img = Image.CreateFromData(n, n, false, Image.Format.Rgba8, data);
+        img.GenerateMipmaps();
+        return ImageTexture.CreateFromImage(img);
+    }
+
+    /// Miękki, postrzępiony obłok pary (biały, kształt w alfie).
+    public static ImageTexture PuffTexture() => TexA(128, (x, y) =>
+    {
+        float wx = x + 0.35f * (Noise(x * 2.4f + 9f, y * 2.4f + 9f, 71) - 0.5f);
+        float wy = y + 0.35f * (Noise(x * 2.4f + 9f, y * 2.4f + 9f, 73) - 0.5f);
+        float body = Mathf.Clamp(1f - Mathf.Sqrt(wx * wx + wy * wy) / 0.92f, 0f, 1f);
+        float grain = 0.55f * Noise(x * 3.5f + 20f, y * 3.5f + 20f, 79) + 0.45f * Noise(x * 8f + 20f, y * 8f + 20f, 83);
+        float edge = Mathf.Clamp((1f - Mathf.Sqrt(x * x + y * y)) / 0.2f, 0f, 1f);
+        return body * body * (3f - 2f * body) * (0.45f + 0.8f * grain) * edge;
+    });
+
+    /// Prostokątna przesłona rzutnika. Symetryczna, więc nie zależy od tego, jak silnik odwraca obraz.
+    public static ImageTexture BeamMask(float hx, float hy) => Tex(256, 256, (px, py) =>
+    {
+        float x = Mathf.Abs((px + 0.5f) / 128f - 1f), y = Mathf.Abs((py + 0.5f) / 128f - 1f);
+        float a = Mathf.Clamp((hx - x) / 0.03f + 0.5f, 0f, 1f) * Mathf.Clamp((hy - y) / 0.03f + 0.5f, 0f, 1f);
+        return new Color(a, a, a);
+    });
+
+    /// Płótno slajdu: 16 x 9 jednostek, y w dół, wygładzone krawędzie.
+    sealed class Canvas
+    {
+        const int W = 640, H = 360;
+        const float K = 40f;
+        readonly Color[] _px = new Color[W * H];
+
+        public Canvas(Color paper, Color barLeft, Color barRight, float barH)
+        {
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                    _px[y * W + x] = y < barH * K ? barLeft.Lerp(barRight, x / (float)W) : paper;
+        }
+
+        void Paint(float x0, float y0, float x1, float y1, Color c, System.Func<float, float, float> inside)
+        {
+            int ax = Mathf.Max(0, Mathf.FloorToInt(x0) - 1), bx = Mathf.Min(W - 1, Mathf.CeilToInt(x1) + 1);
+            int ay = Mathf.Max(0, Mathf.FloorToInt(y0) - 1), by = Mathf.Min(H - 1, Mathf.CeilToInt(y1) + 1);
+            for (int y = ay; y <= by; y++)
+                for (int x = ax; x <= bx; x++)
+                {
+                    float a = Mathf.Clamp(inside(x + 0.5f, y + 0.5f) + 0.5f, 0f, 1f);
+                    if (a > 0f) _px[y * W + x] = _px[y * W + x].Lerp(c, a);
+                }
+        }
+
+        public void Line(float x0, float y0, float x1, float y1, float w, Color c)
+        {
+            var a = new Vector2(x0, y0) * K;
+            var d = new Vector2(x1, y1) * K - a;
+            float r = w * K * 0.5f, len2 = Mathf.Max(d.LengthSquared(), 0.0001f);
+            Paint(Mathf.Min(x0, x1) * K - r, Mathf.Min(y0, y1) * K - r, Mathf.Max(x0, x1) * K + r, Mathf.Max(y0, y1) * K + r, c, (x, y) =>
+            {
+                var q = new Vector2(x, y) - a;
+                return r - (q - d * Mathf.Clamp(q.Dot(d) / len2, 0f, 1f)).Length();
+            });
+        }
+
+        public void Rect(float x0, float y0, float x1, float y1, Color c) =>
+            Paint(x0 * K, y0 * K, x1 * K, y1 * K, c, (x, y) => Mathf.Min(Mathf.Min(x - x0 * K, x1 * K - x), Mathf.Min(y - y0 * K, y1 * K - y)));
+
+        public void Disc(float cx, float cy, float r, Color c) =>
+            Paint((cx - r) * K, (cy - r) * K, (cx + r) * K, (cy + r) * K, c, (x, y) => r * K - new Vector2(x - cx * K, y - cy * K).Length());
+
+        public void Tri(Vector2 a, Vector2 b, Vector2 c, Color col)
+        {
+            a *= K; b *= K; c *= K;
+            float s = Mathf.Sign((b - a).Cross(c - a));
+            float Side(Vector2 p, Vector2 q, Vector2 m) => s * (q - p).Normalized().Cross(m - p);
+            Paint(Mathf.Min(a.X, Mathf.Min(b.X, c.X)), Mathf.Min(a.Y, Mathf.Min(b.Y, c.Y)), Mathf.Max(a.X, Mathf.Max(b.X, c.X)), Mathf.Max(a.Y, Mathf.Max(b.Y, c.Y)), col,
+                (x, y) => { var m = new Vector2(x, y); return Mathf.Min(Side(a, b, m), Mathf.Min(Side(b, c, m), Side(c, a, m))); });
+        }
+
+        public void Arrow(float x0, float y0, float x1, float y1, float w, Color c)
+        {
+            var e = new Vector2(x1, y1);
+            var d = (e - new Vector2(x0, y0)).Normalized();
+            var n = new Vector2(-d.Y, d.X);
+            var neck = e - d * (w * 4f);
+            Line(x0, y0, neck.X, neck.Y, w, c);
+            Tri(e, neck + n * (w * 2.2f), neck - n * (w * 2.2f), c);
+        }
+
+        /// Wykres funkcji v(u) od u0 do u1.
+        public void Plot(float u0, float u1, float w, Color c, System.Func<float, float> f)
+        {
+            const int n = 70;
+            float pu = u0, pv = f(u0);
+            for (int i = 1; i <= n; i++)
+            {
+                float u = Mathf.Lerp(u0, u1, i / (float)n), v = f(u);
+                Line(pu, pv, u, v, w, c);
+                pu = u; pv = v;
+            }
+        }
+
+        public ImageTexture Bake() => Tex(W, H, (x, y) => _px[y * W + x]);
+    }
+
+    public const int SlideCount = 5;
+    static readonly Color SlideInk = new("20304f"), SlideRed = new("d23b2a"), SlideGreen = new("2f8a4c");
+
+    /// Slajdy w szablonie, który pamięta poprzedni system operacyjny. Napisy dokłada SlideText.
+    public static ImageTexture SlideTexture(int n)
+    {
+        var c = new Canvas(new Color("f7f5ec"), new Color("1b2f7a"), new Color("4f86d9"), 1.8f);
+        switch (n)
+        {
+            case 0:
+                c.Line(1.6f, 7f, 11.2f, 7f, 0.05f, new Color("9aa3b5"));
+                c.Plot(1.6f, 11.2f, 0.13f, SlideRed, u => 7f - 1.15f * Mathf.Exp(-0.28f * (u - 1.6f)) * Mathf.Cos(3.4f * (u - 1.6f)));
+                break;
+            case 1:
+                for (int i = 0; i < 2; i++)
+                {
+                    float x = i == 0 ? 3.2f : 12.8f;
+                    c.Tri(new Vector2(x, 5.1f), new Vector2(x - 0.6f, 6.1f), new Vector2(x + 0.6f, 6.1f), SlideInk);
+                    if (i == 1) { c.Disc(x - 0.35f, 6.3f, 0.17f, SlideInk); c.Disc(x + 0.35f, 6.3f, 0.17f, SlideInk); }
+                    c.Line(x - 0.9f, i == 0 ? 6.18f : 6.54f, x + 0.9f, i == 0 ? 6.18f : 6.54f, 0.08f, SlideInk);
+                    c.Arrow(x, 8.6f, x, 6.8f, 0.16f, SlideGreen);
+                }
+                c.Rect(2.2f, 4.5f, 13.8f, 5.1f, new Color("c98a4b"));
+                c.Line(2.2f, 4.5f, 13.8f, 4.5f, 0.07f, SlideInk);
+                c.Line(2.2f, 5.1f, 13.8f, 5.1f, 0.07f, SlideInk);
+                c.Arrow(6f, 2.3f, 6f, 4.4f, 0.2f, SlideRed);
+                c.Arrow(10.4f, 2.7f, 10.4f, 4.4f, 0.2f, SlideRed);
+                break;
+            case 2:
+                c.Arrow(2f, 7.7f, 2f, 2.2f, 0.1f, SlideInk);
+                c.Arrow(2f, 7.7f, 14.8f, 7.7f, 0.1f, SlideInk);
+                for (int i = 1; i < 7; i++) c.Line(2f + i * 1.75f, 7.55f, 2f + i * 1.75f, 7.85f, 0.07f, SlideInk);
+                c.Plot(2.05f, 14f, 0.17f, SlideRed, u => 7.5f - 4.5f * Mathf.Exp(-(u - 2.05f) / 1.5f) - 2f * Mathf.Exp(-(u - 10.2f) * (u - 10.2f) / 0.28f));
+                break;
+            case 3:
+                c.Rect(2f, 2.5f, 2.35f, 6.5f, SlideInk);
+                for (int i = 0; i < 8; i++) c.Line(2f, 2.7f + i * 0.5f, 1.5f, 3.1f + i * 0.5f, 0.06f, SlideInk);
+                c.Line(2f, 6.5f, 14.2f, 6.5f, 0.1f, SlideInk);
+                float px = 2.35f, py = 5f;
+                for (int i = 1; i <= 13; i++)
+                {
+                    float nx = 2.35f + i * 0.39f, ny = i == 1 || i > 11 ? 5f : i % 2 == 0 ? 4.3f : 5.7f;
+                    c.Line(px, py, nx, ny, 0.12f, SlideRed);
+                    px = nx; py = ny;
+                }
+                c.Rect(7.4f, 3.7f, 10.6f, 6.44f, SlideInk);
+                c.Rect(7.52f, 3.82f, 10.48f, 6.32f, new Color("e6b04a"));
+                c.Arrow(9f, 2.8f, 11.8f, 2.8f, 0.14f, SlideGreen);
+                break;
+            default:
+                c.Line(2.4f, 4.95f, 13.6f, 4.95f, 0.08f, new Color("4f86d9"));
+                c.Plot(4.6f, 11.4f, 0.12f, SlideRed, u => 7.75f + 0.18f * Mathf.Sin(5f * u));
+                break;
+        }
+        return c.Bake();
+    }
+
+    /// Napisy slajdu nad teksturą. unit = metry na jednostkę slajdu, środek slajdu w zerze.
+    public static Node3D SlideText(Node3D parent, int n, Font font, float unit)
+    {
+        var root = MeshKit.Pivot(parent, Vector3.Zero, "Slajd" + n);
+        void T(string s, float h, Color c, float u, float v)
+        {
+            var l = Text(root, s, h, c, V((u - 8f) * unit, (4.5f - v) * unit, 0f), Vector3.Zero);
+            l.Font = font;
+        }
+        string[] titles = { "DRGANIA", "Belka i jej problemy", "Uwaga słuchaczy", "Masa na sprężynie", "KONIEC" };
+        T(titles[n], 0.19f, new Color("ffe66b"), 8f, 0.92f);
+        switch (n)
+        {
+            case 0:
+                T("wprowadzenie do wstępu", 0.18f, SlideInk, 8f, 3.5f);
+                T("część pierwsza", 0.14f, SlideRed, 8f, 4.9f);
+                break;
+            case 1:
+                T("F₁", 0.17f, SlideRed, 6.9f, 2.9f);
+                T("F₂", 0.17f, SlideRed, 11.3f, 3.2f);
+                T("Ra", 0.15f, SlideGreen, 4.1f, 7.8f);
+                T("Rb", 0.15f, SlideGreen, 11.8f, 7.8f);
+                T("ΣF = 0", 0.17f, SlideInk, 8f, 7f);
+                break;
+            case 2:
+                T("„kolokwium”", 0.14f, SlideInk, 10.2f, 4.7f);
+                T("start", 0.13f, SlideInk, 3.9f, 3f);
+                break;
+            case 3:
+                T("k", 0.19f, SlideRed, 4.9f, 3.4f);
+                T("m", 0.26f, SlideInk, 9f, 5f);
+                T("x(t)", 0.15f, SlideGreen, 12.9f, 2.8f);
+                T("m·ẍ + k·x = 0", 0.19f, SlideInk, 7.4f, 7.6f);
+                break;
+            default:
+                T("Dziękuję za uwagę...", 0.21f, SlideInk, 8f, 3.7f);
+                T("to był wstęp", 0.21f, SlideRed, 8f, 6.2f);
+                break;
+        }
+        return root;
+    }
+
+    /// Rzutnik na wysięgniku. Obiektyw w (0, 0, 0), świeci w stronę -Z.
+    public static void Projector(Batch b, Vector3 lens, Material glow)
+    {
+        b.At(lens);
+        b.Box(V(0.34f, 0.12f, 0.3f), Cream, V(0f, 0.03f, 0.19f), default, false);
+        b.Box(V(0.36f, 0.03f, 0.32f), Palette.MetalLight, V(0f, -0.03f, 0.19f), default, false);
+        b.Round(V(0.085f, 0.05f, 0.085f), Palette.VapeTip, V(0f, 0.02f, 0.025f), V(90f, 0f, 0f), false);
+        b.Put(b.RoundM, glow, Xf(V(0f, 0.02f, -0.002f), V(0.06f, 0.006f, 0.06f), V(90f, 0f, 0f)), false);
+        for (int i = 0; i < 5; i++) b.Box(V(0.004f, 0.05f, 0.016f), Palette.Metal, V(0.171f, 0.035f, 0.1f + i * 0.036f), default, false);
+        b.Tube(V(0f, 0.09f, 0.19f), V(0f, Layout.Height - lens.Y, 0.19f), 0.018f, Palette.MetalLight, false);
+        b.Round(V(0.13f, 0.012f, 0.13f), Palette.MetalLight, V(0f, Layout.Height - lens.Y - 0.006f, 0.19f), default, false);
+    }
+
+    /// Roleta zewnętrzna na jedno okno. Zero na dole otworu, podnosi się przesunięciem w górę.
+    public static void Shutter(Batch b, float width, float height)
+    {
+        const float step = 0.089f;
+        var slat = new Color("b7b09d");
+        int n = Mathf.CeilToInt(height / step);
+        for (int i = 0; i < n; i++)
+            b.Box(V(0.014f, step * 0.99f, width), i % 2 == 0 ? slat : new Color("aaa390"), V(0f, (i + 0.5f) * step, 0f), V(0f, 0f, 7f));
+        b.Box(V(0.03f, 0.04f, width), Palette.MetalLight, V(0f, 0.02f, 0f));
+    }
+
+    public sealed class KettleRig
+    {
+        public Node3D Root = null!, Pot = null!, Lid = null!;
+        public StandardMaterial3D Lamp = null!;
+        public Vector3 Spout;              // w układzie rodzica
+    }
+
+    /// Czajnik na desce łączącej dwa parapety, z listwą, kubkami i prośbą od katedry.
+    public static KettleRig Kettle(Node3D parent)
+    {
+        var k = new KettleRig { Root = MeshKit.Pivot(parent, Vector3.Zero, "Kacik kawowy"), Lamp = MeshKit.NewMat(new Color("ff8a2a"), 0.4f, 0f, 0.2f) };
+        var at = Layout.KettlePos;
+        const float top = 0.978f, yaw = 30f;
+        var b = new Batch();
+        b.Slab(-3.985f, -3.55f, 0.956f, top, 2.66f, 3.36f, Palette.Wood);
+        b.Slab(-3.553f, -3.547f, 0.952f, top + 0.002f, 2.66f, 3.36f, Palette.WoodDark);
+        b.Tube(V(-3.6f, 0.95f, 3.1f), V(-3.98f, 0.62f, 3.1f), 0.012f, Palette.Metal);
+        b.Round(V(0.18f, at.Y - top, 0.18f), Palette.VapeTip, V(at.X, (at.Y + top) * 0.5f, at.Z));
+        // listwa i przewody
+        b.Box(V(0.055f, 0.034f, 0.25f), Palette.Paper, V(-3.925f, top + 0.017f, 3.215f));
+        for (int i = 0; i < 3; i++) b.Round(V(0.04f, 0.003f, 0.04f), Palette.Metal, V(-3.925f, top + 0.0345f, 3.14f + i * 0.055f), default, false);
+        b.Box(V(0.03f, 0.012f, 0.026f), MeshKit.Mat(Palette.Red, 0.5f, 0f, 0.9f), V(-3.925f, top + 0.037f, 3.31f), default, false);
+        b.Tube(V(at.X - 0.07f, top + 0.012f, at.Z + 0.05f), V(-3.925f, top + 0.045f, 3.14f), 0.006f, Palette.Ink);
+        b.Tube(V(-3.96f, top + 0.012f, 3.34f), V(-3.985f, 0.9f, 3.345f), 0.006f, Palette.Paper);
+        b.Tube(V(-3.985f, 0.9f, 3.345f), V(-3.985f, 0.3f, 3.33f), 0.006f, Palette.Paper);
+        b.Box(V(0.02f, 0.08f, 0.08f), Palette.Paper, V(-3.99f, 0.3f, 3.33f));
+        Mug(b, V(-3.65f, top, 2.8f), Palette.Clothes[1], 200f);
+        Mug(b, V(-3.82f, top, 2.74f), Palette.Clothes[2], 80f);
+        Mug(b, V(-3.64f, top, 3.24f), Palette.Clothes[4], 320f);
+        b.At(V(-3.546f, 0.915f, 3.02f), 90f);
+        b.Box(V(0.27f, 0.1f, 0.003f), Palette.Paper, Vector3.Zero, V(0f, 0f, 2f), false);
+        b.Flush(k.Root);
+        Text(k.Root, "NIE DOTYKAĆ\nwłasność katedry", 0.03f, Palette.Ink, V(-3.542f, 0.915f, 3.02f), V(0f, 90f, 2f)).Shaded = true;
+
+        k.Pot = MeshKit.Pivot(k.Root, at, "Czajnik");
+        k.Pot.RotationDegrees = V(0f, yaw, 0f);
+        var enamel = new Color("e9dcc2");
+        var p = new Batch();
+        var belly = new CylinderMesh { TopRadius = 0.064f, BottomRadius = 0.084f, Height = 0.16f, RadialSegments = 28, Rings = 1 };
+        p.Put(belly, MeshKit.Mat(enamel, 0.35f), Xf(V(0f, 0.085f, 0f), Vector3.One));
+        p.Round(V(0.172f, 0.014f, 0.172f), Palette.Red, V(0f, 0.012f, 0f));
+        p.Round(V(0.13f, 0.01f, 0.13f), Palette.Red, V(0f, 0.168f, 0f));
+        p.Tube(V(0.055f, 0.1f, 0f), V(0.125f, 0.162f, 0f), 0.019f, enamel);
+        p.Tube(V(-0.055f, 0.15f, 0f), V(-0.125f, 0.156f, 0f), 0.011f, Palette.VapeTip);
+        p.Tube(V(-0.125f, 0.156f, 0f), V(-0.137f, 0.06f, 0f), 0.013f, Palette.VapeTip);
+        p.Tube(V(-0.137f, 0.06f, 0f), V(-0.076f, 0.04f, 0f), 0.011f, Palette.VapeTip);
+        p.Put(p.BallM, k.Lamp, Xf(V(0.022f, 0.045f, 0.079f), V(0.022f, 0.022f, 0.012f)), false);
+        p.Flush(k.Pot);
+        k.Lid = MeshKit.Pivot(k.Pot, V(-0.055f, 0.173f, 0f), "Pokrywka");        // zawias od strony ucha
+        MeshKit.Cyl(k.Lid, 0.05f, 0.06f, 0.018f, enamel, V(0.055f, 0.009f, 0f), null, 24);
+        MeshKit.Ball(k.Lid, V(0.03f, 0.03f, 0.03f), Palette.VapeTip, V(0.055f, 0.03f, 0f));
+        k.Spout = at + new Basis(Vector3.Up, Mathf.DegToRad(yaw)) * V(0.13f, 0.168f, 0f);
+        return k;
+    }
+
+    /// Czujnik dymu na suficie; zwraca diodę do animowania.
+    public static StandardMaterial3D Sensor(Node3D parent, Vector3 pos)
+    {
+        MeshKit.Cyl(parent, 0.075f, 0.06f, 0.035f, Palette.Paper, pos + V(0f, 0.012f, 0f), null, 28);
+        MeshKit.Cyl(parent, 0.045f, 0.036f, 0.026f, Cream, pos + V(0f, -0.018f, 0f), null, 24);
+        for (int i = 0; i < 8; i++)
+        {
+            float a = i * Mathf.Tau / 8f;
+            MeshKit.Box(parent, V(0.012f, 0.008f, 0.004f), Palette.Metal, pos + V(0.069f * Mathf.Sin(a), 0.006f, 0.069f * Mathf.Cos(a)), V(0f, Mathf.RadToDeg(a), 0f));
+        }
+        var led = MeshKit.NewMat(new Color("4fd06a"), 0.4f, 0f, 1f);
+        MeshKit.Add(parent, new SphereMesh { Radius = 0.011f, Height = 0.022f, RadialSegments = 12, Rings = 6 }, led, pos + V(0.03f, -0.031f, 0.012f));
+        foreach (var n in parent.GetChildren()) if (n is GeometryInstance3D g) g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        return led;
+    }
+
+    /// Korkowa tablica ogłoszeń na jednym gwoździu. Zwraca gwóźdź, buja się wokół osi X.
+    public static Node3D NoticeBoard(Node3D parent, Vector3 nail)
+    {
+        var root = MeshKit.Pivot(parent, nail, "Ogloszenia");
+        var b = new Batch();
+        const float w = 1.15f, h = 0.7f, cy = -0.55f;
+        b.At(Vector3.Zero);
+        b.Ball(0.022f, Palette.MetalLight, V(-0.012f, 0f, 0f));
+        b.Tube(V(-0.004f, 0f, 0f), V(-0.004f, cy + h * 0.5f, -0.38f), 0.004f, Palette.Ink);
+        b.Tube(V(-0.004f, 0f, 0f), V(-0.004f, cy + h * 0.5f, 0.38f), 0.004f, Palette.Ink);
+        b.Box(V(0.02f, h, w), new Color("c79a62"), V(0f, cy, 0f));
+        b.Box(V(0.034f, 0.045f, w + 0.05f), Palette.WoodDark, V(-0.004f, cy + h * 0.5f, 0f));
+        b.Box(V(0.034f, 0.045f, w + 0.05f), Palette.WoodDark, V(-0.004f, cy - h * 0.5f, 0f));
+        b.Box(V(0.034f, h, 0.045f), Palette.WoodDark, V(-0.004f, cy, -w * 0.5f));
+        b.Box(V(0.034f, h, 0.045f), Palette.WoodDark, V(-0.004f, cy, w * 0.5f));
+        (float z, float y, float pw, float ph, float rot, Color c)[] notes =
+        {
+            (-0.36f, -0.08f, 0.21f, 0.28f, 4f, Palette.Paper), (-0.09f, -0.1f, 0.2f, 0.2f, -7f, new Color("f0d874")),
+            (0.15f, -0.07f, 0.21f, 0.29f, 2f, Palette.Paper), (0.4f, -0.12f, 0.17f, 0.17f, 9f, new Color("e79a9a")),
+        };
+        foreach (var n in notes)
+        {
+            b.Box(V(0.003f, n.ph, n.pw), n.c, V(-0.013f, cy + n.y, n.z), V(n.rot, 0f, 0f), false);
+            b.Ball(0.02f, Palette.Red, V(-0.018f, cy + n.y + n.ph * 0.42f, n.z), false);
+            for (int i = 0; i < 3; i++) b.Box(V(0.001f, 0.008f, n.pw * (0.7f - 0.15f * i)), Palette.Ink, V(-0.0152f, cy + n.y - 0.02f - 0.04f * i, n.z), V(n.rot, 0f, 0f), false);
+        }
+        b.Flush(root);
+        Text(root, "OGŁOSZENIA", 0.12f, Palette.Ink, V(-0.014f, cy + 0.24f, 0f), V(0f, -90f, 0f)).Shaded = true;
+        return root;
+    }
+
+    public sealed class SpeakerRig { public Node3D Root = null!, Cone = null!; public StandardMaterial3D Lamp = null!; }
+
+    /// Głośnik radiowęzła: drewniana skrzynka, membrana na wierzchu, lampka.
+    public static SpeakerRig Speaker(Node3D parent, Vector3 pos)
+    {
+        var s = new SpeakerRig { Root = MeshKit.Pivot(parent, pos, "Glosnik"), Lamp = MeshKit.NewMat(new Color("ff5a3a"), 0.4f, 0f, 0.1f) };
+        var b = new Batch();
+        b.Box(V(0.46f, 0.32f, 0.17f), Palette.WoodDark, V(0f, 0f, -0.01f));
+        b.Box(V(0.41f, 0.27f, 0.01f), new Color("d8c79c"), V(0f, 0f, 0.078f), default, false);
+        for (int i = -4; i <= 4; i++) b.Box(V(0.006f, 0.25f, 0.004f), new Color("b8a477"), V(i * 0.046f, 0f, 0.085f), default, false);
+        b.Tube(V(0.16f, 0.16f, -0.06f), V(0.16f, Layout.Height - pos.Y, -0.06f), 0.007f, Palette.Ink, false);
+        b.Put(b.BallM, s.Lamp, Xf(V(0.175f, -0.105f, 0.086f), Vector3.One * 0.024f), false);
+        b.Flush(s.Root);
+        s.Cone = MeshKit.Pivot(s.Root, V(-0.03f, 0f, 0.088f), "Membrana");
+        var c = new Batch();
+        c.Round(V(0.23f, 0.014f, 0.23f), Palette.VapeTip, Vector3.Zero, V(90f, 0f, 0f), false);
+        c.Round(V(0.18f, 0.012f, 0.18f), new Color("4a4038"), V(0f, 0f, 0.008f), V(90f, 0f, 0f), false);
+        c.Put(c.BallM, MeshKit.Mat(Palette.VapeTip), Xf(V(0f, 0f, 0.014f), V(0.075f, 0.075f, 0.04f)), false);
+        c.Flush(s.Cone);
+        return s;
+    }
+
+    /// Łuk "dźwięku" o promieniu 1, środek kąta w stronę sali (lewo-dół widziane z ławki).
+    public static void SoundArc(Batch b, Material m, float centerDeg)
+    {
+        const int n = 9;
+        for (int i = 0; i < n; i++)
+        {
+            float a = Mathf.DegToRad(centerDeg + (i - (n - 1) * 0.5f) * 9f);
+            b.Box(V(0.07f, 0.17f, 0.02f), m, V(Mathf.Cos(a), Mathf.Sin(a), 0f), V(0f, 0f, Mathf.RadToDeg(a)), false);
+        }
+    }
+
+    /// Nutka wycięta z zeszytu.
+    public static Node3D PaperNote(Node3D parent, bool twin, Color c)
+    {
+        var root = MeshKit.Pivot(parent, Vector3.Zero, "Nutka");
+        var b = new Batch();
+        for (int i = 0; i < (twin ? 2 : 1); i++)
+        {
+            float x = i * 0.1f;
+            b.Put(b.BallM, MeshKit.Mat(c), Xf(V(x, 0f, 0f), V(0.082f, 0.058f, 0.02f), V(0f, 0f, 18f)), false);
+            b.Box(V(0.014f, 0.17f, 0.012f), c, V(x + 0.034f, 0.088f, 0f), default, false);
+        }
+        if (twin) b.Box(V(0.114f, 0.03f, 0.012f), c, V(0.084f, 0.165f, 0f), default, false);
+        else b.Box(V(0.062f, 0.024f, 0.012f), c, V(0.06f, 0.148f, 0f), V(0f, 0f, -38f), false);
+        b.Flush(root);
+        return root;
+    }
+
+    public sealed class PigeonRig
+    {
+        public Node3D Root = null!, Body = null!, Head = null!, Folded = null!, Spread = null!;
+        public Node3D WingL = null!, WingR = null!, TipL = null!, TipR = null!, LegL = null!, LegR = null!;
+        public MeshInstance3D[] Lids = System.Array.Empty<MeshInstance3D>();
+    }
+
+    /// Gołąb. Łapki w zerze, dziób w stronę -Z.
+    public static PigeonRig Pigeon(Node3D parent)
+    {
+        Color grey = new("98a1ae"), dark = new("566072"), slate = new("6d7686"), foot = new("cf6a58"), bar = new("353a45");
+        var g = new PigeonRig { Root = MeshKit.Pivot(parent, Vector3.Zero, "Golab") };
+        g.Body = MeshKit.Pivot(g.Root, V(0f, 0.128f, 0f));
+        MeshKit.Ball(g.Body, V(0.138f, 0.128f, 0.24f), grey, Vector3.Zero, V(14f, 0f, 0f));
+        MeshKit.Ball(g.Body, V(0.122f, 0.13f, 0.125f), slate, V(0f, 0.018f, -0.068f));
+        MeshKit.Box(g.Body, V(0.08f, 0.014f, 0.13f), dark, V(0f, -0.012f, 0.158f), V(12f, 0f, 0f));
+        MeshKit.Box(g.Body, V(0.092f, 0.013f, 0.03f), bar, V(0f, -0.026f, 0.224f), V(12f, 0f, 0f));
+
+        g.Folded = MeshKit.Pivot(g.Body, Vector3.Zero);
+        g.Spread = MeshKit.Pivot(g.Body, Vector3.Zero);
+        for (int i = -1; i <= 1; i += 2)
+        {
+            MeshKit.Ball(g.Folded, V(0.034f, 0.092f, 0.215f), new Color("b3bac5"), V(i * 0.062f, 0.012f, 0.03f), V(12f, i * 5f, 0f));
+            MeshKit.Box(g.Folded, V(0.008f, 0.062f, 0.014f), bar, V(i * 0.078f, 0.006f, 0.05f), V(12f, i * 5f, 0f));
+            MeshKit.Box(g.Folded, V(0.008f, 0.05f, 0.014f), bar, V(i * 0.076f, 0f, 0.085f), V(12f, i * 5f, 0f));
+
+            var wing = MeshKit.Pivot(g.Spread, V(i * 0.05f, 0.04f, -0.02f));
+            MeshKit.Box(wing, V(0.18f, 0.014f, 0.13f), new Color("b3bac5"), V(i * 0.085f, 0f, 0.012f));
+            MeshKit.Box(wing, V(0.17f, 0.016f, 0.02f), bar, V(i * 0.085f, 0f, 0.05f));
+            var tip = MeshKit.Pivot(wing, V(i * 0.17f, 0f, 0f));
+            MeshKit.Box(tip, V(0.17f, 0.01f, 0.1f), dark, V(i * 0.08f, 0f, 0.022f), V(0f, i * -12f, 0f));
+            if (i < 0) { g.WingL = wing; g.TipL = tip; } else { g.WingR = wing; g.TipR = tip; }
+
+            var leg = MeshKit.Pivot(g.Root, V(i * 0.03f, 0.078f, 0.012f));
+            MeshKit.Cyl(leg, 0.007f, 0.007f, 0.076f, foot, V(0f, -0.038f, 0f), null, 8);
+            for (int t = -1; t <= 1; t++) MeshKit.Box(leg, V(0.009f, 0.007f, 0.044f), foot, V(t * 0.012f, -0.074f, -0.018f), V(0f, t * -26f, 0f));
+            MeshKit.Box(leg, V(0.009f, 0.007f, 0.024f), foot, V(0f, -0.074f, 0.012f));
+            if (i < 0) g.LegL = leg; else g.LegR = leg;
+        }
+
+        g.Head = MeshKit.Pivot(g.Root, V(0f, 0.205f, -0.085f));
+        MeshKit.Capsule(g.Head, 0.041f, 0.135f, new Color("3f7a68"), V(0f, -0.03f, 0.024f), V(24f, 0f, 0f));
+        MeshKit.Ball(g.Head, V(0.094f, 0.05f, 0.094f), new Color("7c5a8e"), V(0f, -0.055f, 0.036f), V(24f, 0f, 0f));
+        MeshKit.Ball(g.Head, V(0.076f, 0.074f, 0.084f), slate, V(0f, 0.035f, 0f));
+        MeshKit.Cyl(g.Head, 0.002f, 0.012f, 0.04f, bar, V(0f, 0.026f, -0.056f), V(-98f, 0f, 0f), 10);
+        MeshKit.Ball(g.Head, V(0.024f, 0.017f, 0.02f), Palette.Paper, V(0f, 0.037f, -0.041f));
+        g.Lids = new MeshInstance3D[2];
+        for (int i = -1; i <= 1; i += 2)
+        {
+            MeshKit.Ball(g.Head, V(0.016f, 0.026f, 0.026f), new Color("f08a2c"), V(i * 0.032f, 0.042f, -0.012f));
+            MeshKit.Ball(g.Head, V(0.012f, 0.014f, 0.014f), Palette.Ink, V(i * 0.0372f, 0.042f, -0.014f));
+            g.Lids[(i + 1) / 2] = MeshKit.Ball(g.Head, V(0.024f, 0.032f, 0.032f), slate, V(i * 0.032f, 0.042f, -0.012f));
+        }
+        return g;
     }
 
     // ---------- za oknem ----------

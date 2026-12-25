@@ -9,12 +9,18 @@ public partial class PlayerRig : Node3D, IModule
     /// Stopnie na piksel ruchu myszy.
     public float MouseSensitivity = 0.12f;
     public Camera3D Cam = null!;
+    /// Cele spluwki, ustawia Game. Bez nich kulki trafiają tylko w ściany.
+    public Students? Students;
+    public Teacher? Teacher;
 
     // ---------- stałe rozgrywki ----------
     const float RaiseTime = 0.25f, LowerTime = 0.2f, DuckTime = 0.25f;
-    const float InhaleTime = 2.0f, OverfullTime = 0.6f, ExhaleTime = 0.9f;
+    const float OverfullTime = 0.6f, ExhaleTime = 0.9f;               // czas wdechu daje Inventory.InhaleTime
     const float HoldLimit = 4.5f, HoldBonus = 0.75f, MinPuff = 0.06f;
     const float CoughTime = 1.3f, CoughBurst = 0.45f, ReachTime = 0.9f;
+    const float TubeTime = 0.3f, ShotReady = 0.85f, Handover = 0.35f; // Handover: ręka musi odłożyć jedno, zanim podniesie drugie
+    const float SpillTime = 0.35f, ShotVent = 0.15f, SmokyShot = 0.05f;
+    const float HiccupMin = 5f, HiccupMax = 9f, HiccupNoise = 0.3f, HiccupLeak = 0.1f;
     const float YawLimit = 75f, PitchMin = -55f, PitchMax = 35f;
     const float BaseFov = 62f, IntroTime = 2.5f;
     /// Domyślny punkt spojrzenia: tuż pod tablicą, żeby w kadrze było mniej sufitu.
@@ -24,6 +30,7 @@ public partial class PlayerRig : Node3D, IModule
     static readonly Vector3 DuckOffset = new(0.26f, -0.67f, 0.10f);   // oko na y = 0.55, obok siedziska krzesła
     static readonly Vector3 ClockPos = new(0f, 2.74f, -4.93f);
     const float DeskY = 0.74f;
+    const float AimZoom = 10f, PouchAnim = 1.45f;
 
     // ---------- pozy (dobrane na podglądzie, kadr 68 stopni) ----------
     // W układzie kamery: urządzenie przy ustach, dłoń, punkt pośredni łuku.
@@ -37,14 +44,30 @@ public partial class PlayerRig : Node3D, IModule
     static readonly Transform3D RightSurrender = HandModel.Frame(new Vector3(0.225f, -0.255f, -0.40f), new Vector3(-0.10f, 0.97f, -0.12f), new Vector3(-1f, -0.1f, 0.1f), 1f);
     static readonly Transform3D LeftSurrender = HandModel.Frame(new Vector3(-0.235f, -0.245f, -0.40f), new Vector3(0.12f, 0.97f, -0.12f), new Vector3(1f, -0.1f, 0.1f), -1f);
     static readonly Transform3D LeftReach = HandModel.Frame(new Vector3(-0.43f, -0.075f, -0.42f), new Vector3(-0.72f, 0.45f, -0.53f), new Vector3(0.55f, 0.80f, 0.2f), -1f);
+    // Rurka: +Y ku celowi, tylny koniec przy ustach, oś zbiega się ze środkiem ekranu 7 m dalej.
+    static readonly Vector3 TubeLips = new(0f, -0.062f, -0.098f);
+    static readonly Vector3 TubeAxis = (new Vector3(0f, 0f, -7f) - TubeLips).Normalized();
+    static readonly Vector3 TubeTip = TubeLips + TubeAxis * 0.145f;
+    static readonly Vector3 TubeCenter = TubeLips + TubeAxis * 0.065f;
+    static readonly Transform3D TubeAtLips = DeviceFrame(TubeCenter, TubeAxis, new Vector3(0f, 1f, 0.1f));
+    static readonly Transform3D RightTube = HandModel.Frame(TubeCenter + new Vector3(0.034f, -0.043f, 0.022f), new Vector3(-0.45f, 0.72f, -0.30f), -TubeAxis, 1f);
+    // Saszetka: kieszeń, pudełko na otwartej dłoni, przy ustach.
+    static readonly Transform3D LeftPocket = HandModel.Frame(new Vector3(-0.25f, -0.50f, -0.20f), new Vector3(0.30f, -0.30f, -0.90f), new Vector3(-0.60f, 0.60f, -0.40f), -1f);
+    static readonly Transform3D LeftTin = HandModel.Frame(new Vector3(-0.115f, -0.175f, -0.36f), new Vector3(0.62f, 0.18f, -0.76f), new Vector3(-0.50f, 0.35f, -0.42f), -1f);
+    static readonly Transform3D LeftSnus = HandModel.Frame(new Vector3(-0.055f, -0.148f, -0.245f), new Vector3(0.72f, 0.34f, -0.55f), new Vector3(-0.45f, 0.55f, -0.30f), -1f);
     static readonly Transform3D LeftFist = HandModel.Frame(new Vector3(-0.050f, -0.128f, -0.205f), new Vector3(0.80f, 0.42f, -0.40f), new Vector3(-0.10f, 0.55f, 0.83f), -1f);
     // W układzie sali: dłonie na blacie i chwyt krawędzi ławki po schyleniu.
     static readonly Transform3D RightRest = HandModel.Frame(new Vector3(-2.245f, 0.761f, 3.60f), new Vector3(-0.28f, -0.10f, -0.95f), new Vector3(-0.95f, 0.12f, 0.28f), 1f);
     static readonly Transform3D LeftRest = HandModel.Frame(new Vector3(-2.655f, 0.769f, 3.575f), new Vector3(0.37f, -0.10f, -0.92f), new Vector3(0.92f, 0.10f, 0.37f), -1f);
+    static readonly Transform3D RightAsk = HandModel.Frame(new Vector3(-2.375f, 0.763f, 3.63f), new Vector3(-0.80f, -0.06f, -0.60f), new Vector3(-0.60f, 0.12f, 0.80f), 1f);
+    static readonly Transform3D LeftAsk = HandModel.Frame(new Vector3(-2.60f, 0.771f, 3.61f), new Vector3(0.80f, -0.06f, -0.60f), new Vector3(0.60f, 0.10f, 0.80f), -1f);
     static readonly Transform3D LeftGrip = HandModel.Frame(new Vector3(-2.42f, 0.752f, 3.785f), new Vector3(0.05f, 0.40f, -0.91f), new Vector3(1f, 0f, 0.05f), -1f);
     // Względem dłoni i zeszytu.
     static readonly Transform3D DeviceInHand = RightMouth.AffineInverse() * MouthDevice;
     static readonly Transform3D DeviceInSleeve = new(new Basis(Vector3.Right, -Mathf.Pi / 2f), new Vector3(0f, -0.001f, 0.165f));
+    static readonly Transform3D TubeInHand = RightTube.AffineInverse() * TubeAtLips;
+    static readonly Transform3D TubeInSleeve = new(new Basis(Vector3.Right, -Mathf.Pi / 2f), new Vector3(0f, -0.001f, 0.185f));
+    static readonly Transform3D TinInHand = new(new Basis(Vector3.Back, Mathf.Pi), new Vector3(0.004f, -0.030f, -0.034f));
     static readonly Transform3D HandOnNote = HandModel.Frame(new Vector3(-0.098f, -0.020f, 0.040f), new Vector3(0.90f, -0.05f, -0.42f), new Vector3(-0.42f, 0.05f, -0.90f), -1f);
     static readonly Transform3D NoteRest = new(new Basis(Vector3.Up, Mathf.Pi * 8f / 180f), new Vector3(-2.56f, 0.746f, 3.50f));
 
@@ -77,6 +100,11 @@ public partial class PlayerRig : Node3D, IModule
     float _mass, _cloud;          // ile wciągnięte i ile dymu już wyszło w tym buchu
     bool _inhaling, _exhaling, _fanning, _burned;
     bool _wantRaise, _latch, _exhalePrev;
+    float _tube, _boost, _hicT;
+    int _pouches;
+    bool _aiming, _hiccups;
+    float _ventT, _ventTime, _ventMass; // szybkie opróżnianie płuc: Spill albo strzał z dymem
+    bool _ventTube;
 
     // ---------- stan obrazu ----------
     GamePhase _phase = GamePhase.Menu;
@@ -88,6 +116,12 @@ public partial class PlayerRig : Node3D, IModule
     Vector3 _lean;
     float _fovKick, _rollKick, _breathPh, _breathAmp = 1f, _beatPh, _stress, _lungVis, _exhaleVis;
     float _reachT, _reachAmp, _fanPh;
+    Spring _tubeHand;
+    float _aimVis, _boostVis, _askVis;
+    float _hicAge = Long, _shotAge = Long, _pouchT = -1f; // czasy od czkawki i strzału; animacja saszetki, < 0 = nie trwa
+    const float Long = 99f;
+    bool _vivid, _adjustWas;                              // podbite kolory po saszetce i to, co było przedtem
+    float _saturationWas;
 
     // ---------- węzły ----------
     Node3D _body = null!, _legs = null!, _device = null!, _note = null!;
@@ -96,6 +130,12 @@ public partial class PlayerRig : Node3D, IModule
     Label3D _noteTitle = null!;
     OmniLight3D _glow = null!;
     readonly StandardMaterial3D[] _led = new StandardMaterial3D[5];
+    StandardMaterial3D _shell = null!, _tapeMat = null!;
+    readonly Node3D[] _coils = new Node3D[2], _filters = new Node3D[2];
+    Node3D _ledTape = null!, _tubeNode = null!, _loaded = null!, _tin = null!, _tinLid = null!, _snus = null!, _dots = null!;
+    readonly Node3D[] _dot = new Node3D[3];
+    StandardMaterial3D _dotLight = null!, _dotDark = null!;
+    PelletFx _fx = null!;
 
     // ---------- upadek urządzenia ----------
     int _drop;                    // 0 = w ręce, 1 = leci, 2 = leży
@@ -121,6 +161,12 @@ public partial class PlayerRig : Node3D, IModule
         _armL = MeshKit.Cyl(_body, 0.060f, 0.046f, 1f, sleeve, Vector3.Zero, null, 20, "LeweRamie");
         BuildLegs();
         BuildDevice();
+        BuildUpgrades();
+        BuildTube();
+        BuildTin();
+        _fx = new PelletFx { Name = "Kulki", Landed = OnPelletLanded };
+        AddChild(_fx);
+        _fx.Build();
 
         Bus.PhaseChanged += OnPhaseChanged;
         ResetForLevel(G.Level);
@@ -180,10 +226,11 @@ public partial class PlayerRig : Node3D, IModule
     void BuildDevice()
     {
         _device = MeshKit.Pivot(_body, Vector3.Zero, "Urzadzenie");
-        Slab(0f, 0.074f, 0f, Palette.Vape);
-        Slab(-0.030f, 0.010f, 0.0004f, Palette.Paper);
-        Slab(0.0385f, 0.005f, 0.0004f, Palette.VapeTip);
-        Slab(-0.0385f, 0.004f, 0.0004f, Palette.VapeTip);
+        _shell = MeshKit.NewMat(Palette.Vape);
+        Slab(_device, 0f, 0.074f, 0f, _shell);
+        Slab(_device, -0.030f, 0.010f, 0.0004f, MeshKit.Mat(Palette.Paper));
+        Slab(_device, 0.0385f, 0.005f, 0.0004f, MeshKit.Mat(Palette.VapeTip));
+        Slab(_device, -0.0385f, 0.004f, 0.0004f, MeshKit.Mat(Palette.VapeTip));
         MeshKit.Cyl(_device, 0.0062f, 0.0105f, 0.014f, Palette.VapeTip, new Vector3(0f, 0.048f, 0f));
         MeshKit.Cyl(_device, 0.0066f, 0.0058f, 0.012f, Palette.VapeTip, new Vector3(0f, 0.060f, 0f));
         MeshKit.Box(_device, new Vector3(0.010f, 0.050f, 0.0012f), Palette.VapeTip, new Vector3(0f, 0.004f, 0.0092f));
@@ -202,11 +249,124 @@ public partial class PlayerRig : Node3D, IModule
     }
 
     /// Plaster korpusu o przekroju stadionu.
-    void Slab(float y, float h, float grow, Color c)
+    static void Slab(Node3D parent, float y, float h, float grow, Material mat)
     {
-        MeshKit.Box(_device, new Vector3(0.020f, h, 0.018f + 2f * grow), c, new Vector3(0f, y, 0f));
-        MeshKit.Cyl(_device, 0.009f + grow, 0.009f + grow, h, c, new Vector3(0.010f, y, 0f));
-        MeshKit.Cyl(_device, 0.009f + grow, 0.009f + grow, h, c, new Vector3(-0.010f, y, 0f));
+        MeshKit.Add(parent, new BoxMesh { Size = new Vector3(0.020f, h, 0.018f + 2f * grow) }, mat, new Vector3(0f, y, 0f));
+        for (int k = -1; k <= 1; k += 2)
+            MeshKit.Add(parent, new CylinderMesh { TopRadius = 0.009f + grow, BottomRadius = 0.009f + grow, Height = h, RadialSegments = 16, Rings = 1 }, mat, new Vector3(0.010f * k, y, 0f));
+    }
+
+    /// Ślady zakupów na urządzeniu: miedziane zwoje grzałki, filtr z probówek i taśma na diodach.
+    void BuildUpgrades()
+    {
+        var copper = MeshKit.Mat(Palette.BoardFrame, 0.4f, 0.6f);
+        var glass = MeshKit.NewMat(new Color(0.86f, 0.94f, 0.97f, 0.38f), 0.1f);
+        var tape = new Color("dccb93");
+        for (int k = 0; k < 2; k++)
+        {
+            _coils[k] = MeshKit.Pivot(_device, Vector3.Zero, $"Zwoj{k + 1}");
+            Slab(_coils[k], 0.030f - 0.006f * k, 0.0028f, 0.0010f, copper);
+
+            var f = _filters[k] = MeshKit.Pivot(_device, Vector3.Zero, $"Filtr{k + 1}");
+            for (int j = 0; j <= k; j++)
+            {
+                var t = MeshKit.Pivot(f, new Vector3(k == 0 ? 0f : j == 0 ? -0.0085f : 0.0085f, -0.052f, 0.0060f));
+                t.RotationDegrees = new Vector3(-14f, 0f, 0f);
+                MeshKit.Add(t, new CapsuleMesh { Radius = 0.0078f, Height = 0.052f, RadialSegments = 16, Rings = 5 }, glass, Vector3.Zero);
+                MeshKit.Ball(t, new Vector3(0.0125f, 0.020f, 0.0125f), Palette.Paper, new Vector3(0f, 0.004f, 0f));   // wata
+                MeshKit.Ball(t, new Vector3(0.0125f, 0.013f, 0.0125f), Palette.Ink, new Vector3(0f, -0.013f, 0f));    // węgiel
+            }
+            MeshKit.Box(f, new Vector3(0.0400f, 0.0075f, 0.0250f), tape, new Vector3(0f, -0.0365f, 0.0020f), new Vector3(0f, 0f, 3f));
+        }
+        _tapeMat = MeshKit.NewMat(tape.Lightened(0.3f), 0.9f, 0f, 1f);
+        _tapeMat.Emission = Palette.VapeLed;
+        _tapeMat.EmissionEnergyMultiplier = 0f;
+        _ledTape = MeshKit.Add(_device, new BoxMesh { Size = new Vector3(0.0125f, 0.052f, 0.0010f) }, _tapeMat, new Vector3(0f, 0.004f, 0.0110f), new Vector3(0f, 0f, 6f), "Tasma");
+    }
+
+    /// Obudowa długopisu bez wkładu: sześciokątna, przezroczysta, trochę pogryziona.
+    void BuildTube()
+    {
+        _tubeNode = MeshKit.Pivot(_body, Vector3.Zero, "Rurka");
+        var clear = MeshKit.NewMat(new Color(0.88f, 0.95f, 1f, 0.34f), 0.08f);
+        clear.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+        var edge = MeshKit.NewMat(new Color(0.95f, 0.98f, 1f, 0.75f), 0.15f);
+        MeshKit.Add(_tubeNode, new CylinderMesh { TopRadius = 0.0066f, BottomRadius = 0.0066f, Height = 0.130f, RadialSegments = 6, Rings = 1, CapTop = false, CapBottom = false }, clear, Vector3.Zero);
+        MeshKit.Add(_tubeNode, new CylinderMesh { TopRadius = 0.0046f, BottomRadius = 0.0066f, Height = 0.015f, RadialSegments = 12, Rings = 1, CapTop = false, CapBottom = false }, clear, new Vector3(0f, 0.0725f, 0f));
+        MeshKit.Add(_tubeNode, new TorusMesh { InnerRadius = 0.0034f, OuterRadius = 0.0052f, Rings = 16, RingSegments = 6 }, edge, new Vector3(0f, 0.080f, 0f));
+        MeshKit.Add(_tubeNode, new TorusMesh { InnerRadius = 0.0048f, OuterRadius = 0.0070f, Rings = 16, RingSegments = 6 }, edge, new Vector3(0f, 0.065f, 0f));
+        MeshKit.Add(_tubeNode, new TorusMesh { InnerRadius = 0.0046f, OuterRadius = 0.0072f, Rings = 16, RingSegments = 6 }, edge, new Vector3(0f, -0.065f, 0f));
+        // Krawędzie sześciokąta łapią światło, inaczej plastik ginie na tle sali.
+        for (int k = 0; k < 6; k++)
+        {
+            float a = k * Mathf.Tau / 6f;
+            MeshKit.Add(_tubeNode, new BoxMesh { Size = new Vector3(0.0008f, 0.128f, 0.0008f) }, edge, new Vector3(Mathf.Sin(a) * 0.0066f, 0f, Mathf.Cos(a) * 0.0066f));
+        }
+        MeshKit.Cyl(_tubeNode, 0.0011f, 0.0011f, 0.0006f, Palette.Ink, new Vector3(0f, 0.012f, 0.0060f), new Vector3(90f, 0f, 0f), 8);   // dziurka w obudowie
+        MeshKit.Ball(_tubeNode, new Vector3(0.0040f, 0.024f, 0.0022f), Palette.Clothes[1], new Vector3(0.0022f, 0.044f, -0.0030f));      // resztka tuszu
+        for (int k = 0; k < 3; k++)
+            MeshKit.Ball(_tubeNode, new Vector3(0.0030f, 0.0016f, 0.0012f), Palette.Sky, new Vector3(0.0012f * (k - 1), -0.050f + 0.005f * k, 0.0062f), new Vector3(0f, 0f, 20f * k));   // ślady zębów
+        _loaded = MeshKit.Ball(_tubeNode, new Vector3(0.0092f, 0.0090f, 0.0092f), Palette.Paper, new Vector3(0f, -0.030f, 0f), null, "KulkaWRurce");
+        _tubeNode.Visible = false;
+
+        // Celownik: trzy kropki wokół środka ekranu, zawsze na wierzchu.
+        _dots = MeshKit.Pivot(Cam, new Vector3(0f, 0f, -1f), "Celownik");
+        _dotDark = DotMat(Palette.Ink, 100);
+        _dotLight = DotMat(Palette.Paper, 101);
+        for (int k = 0; k < _dot.Length; k++)
+        {
+            _dot[k] = MeshKit.Pivot(_dots, Vector3.Zero, $"Kropka{k}");
+            Dot(_dot[k], 0.0072f, _dotDark);
+            Dot(_dot[k], 0.0046f, _dotLight);
+        }
+        _dots.Visible = false;
+    }
+
+    static StandardMaterial3D DotMat(Color c, int priority) => new()
+    {
+        AlbedoColor = new Color(c, 0f),
+        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        NoDepthTest = true,
+        RenderPriority = priority,
+    };
+
+    static void Dot(Node3D parent, float size, Material mat)
+    {
+        var m = MeshKit.Add(parent, new SphereMesh { Radius = size * 0.5f, Height = size, RadialSegments = 16, Rings = 8 }, mat, Vector3.Zero);
+        m.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+    }
+
+    /// Okrągłe pudełko z saszetkami. Bez napisów.
+    void BuildTin()
+    {
+        var mint = new Color("5f9b8a");
+        _tin = MeshKit.Pivot(_body, Vector3.Zero, "Pudelko");
+        MeshKit.Cyl(_tin, 0.034f, 0.034f, 0.013f, Palette.Paper, Vector3.Zero, null, 28);
+        MeshKit.Cyl(_tin, 0.031f, 0.031f, 0.001f, Palette.Clothes[5], new Vector3(0f, 0.0066f, 0f), null, 28);
+        for (int k = 0; k < 6; k++)
+        {
+            float a = k * Mathf.Tau / 6f + 0.3f;
+            MeshKit.Box(_tin, new Vector3(0.015f, 0.0045f, 0.009f), Palette.Paper, new Vector3(Mathf.Cos(a) * 0.018f, 0.0085f, Mathf.Sin(a) * 0.018f), new Vector3(0f, 40f * k, 6f));
+        }
+        _tinLid = MeshKit.Pivot(_tin, new Vector3(0f, 0.0105f, 0.034f), "Wieczko");
+        MeshKit.Cyl(_tinLid, 0.0345f, 0.0345f, 0.008f, mint, new Vector3(0f, 0.004f, -0.034f), null, 28);
+        MeshKit.Cyl(_tinLid, 0.022f, 0.022f, 0.0006f, mint.Lightened(0.35f), new Vector3(0f, 0.0082f, -0.034f), null, 28);
+        _snus = MeshKit.Box(_body, new Vector3(0.016f, 0.005f, 0.010f), Palette.Paper, Vector3.Zero, null, "Saszetka");
+        _tin.Visible = _snus.Visible = false;
+    }
+
+    /// Wygląd urządzenia według plecaka. Zakupy są tylko między lekcjami, więc wystarczy raz na lekcję.
+    void DressDevice()
+    {
+        int coil = Inventory.Has(ItemId.Coil), filter = Inventory.Has(ItemId.Filter);
+        _shell.AlbedoColor = coil switch { 0 => Palette.Vape, 1 => Palette.Clothes[2], _ => Palette.Clothes[4] };
+        for (int k = 0; k < 2; k++)
+        {
+            _coils[k].Visible = coil > k;
+            _filters[k].Visible = Mathf.Min(filter, 2) == k + 1;
+        }
+        _ledTape.Visible = Inventory.Has(ItemId.LedCap) > 0;
     }
 
     // =====================================================================
@@ -216,6 +376,9 @@ public partial class PlayerRig : Node3D, IModule
 
         _raise = _lung = _held = _duck = _over = _coughT = _coughMass = _mass = _cloud = 0f;
         _inhaling = _exhaling = _fanning = _burned = _wantRaise = _latch = _exhalePrev = false;
+        _tube = _boost = _hicT = _ventT = _ventTime = _ventMass = 0f;
+        _pouches = 0;
+        _aiming = _hiccups = _ventTube = false;
 
         _time = _phaseT = 0f;
         var look = AimAt(Layout.PlayerEye, HomeLook);
@@ -227,10 +390,18 @@ public partial class PlayerRig : Node3D, IModule
         _fovKick = _rollKick = _breathPh = _beatPh = _stress = _lungVis = _exhaleVis = 0f;
         _breathAmp = 1f;
         _reachT = _reachAmp = _fanPh = 0f;
+        _tubeHand.Set(0f);
+        _aimVis = _boostVis = _askVis = 0f;
+        _hicAge = _shotAge = Long;
+        _pouchT = -1f;
+        UpdateVivid();
+        _fx.Clear();
+        DressDevice();
         _drop = 0; _dropT = 0f; _catchHold = 0.5f;
 
         _device.Visible = false;
         _glow.Visible = false;
+        _tubeNode.Visible = _dots.Visible = _tin.Visible = _snus.Visible = false;
         _note.Transform = NoteRest;
         _noteTitle.Text = cfg.Subject;
         _right.Snap(0.25f, 0.25f, 0.30f, 0.2f, 0.3f);
@@ -251,13 +422,19 @@ public partial class PlayerRig : Node3D, IModule
         _phaseT += dt;
         bool playing = _phase == GamePhase.Playing;
         if (!playing) StopMechanics(false);
+        if (_phase == GamePhase.Shop) return;   // sala czeka, kamerą rządzi ShopRoom
 
         _duck = Mathf.MoveToward(_duck, playing && G.In.Duck ? 1f : 0f, dt / DuckTime);
         UpdateLook(dt);
         UpdateCamera(dt);
         if (playing) UpdateBreath(dt);
-        else _raise = Mathf.MoveToward(_raise, 0f, dt / LowerTime);
+        else
+        {
+            _raise = Mathf.MoveToward(_raise, 0f, dt / LowerTime);
+            _tube = Mathf.MoveToward(_tube, 0f, dt / LowerTime);
+        }
         Publish();
+        _fx.Tick(dt);
         UpdateBody(dt);
     }
 
@@ -270,7 +447,16 @@ public partial class PlayerRig : Node3D, IModule
     {
         bool skippedIntro = from == GamePhase.Intro && to == GamePhase.Playing && _phaseT < IntroTime;
         _phaseT = 0f;
-        if (to == GamePhase.Menu || skippedIntro)
+        if (to == GamePhase.Shop)
+        {
+            _raise = _tube = _duck = 0f;
+            _body.Visible = _dots.Visible = false;
+            _boostVis = 0f;
+            UpdateVivid();
+            return;
+        }
+        if (from == GamePhase.Shop) _cut = 1f;   // kamera wraca ze sklepiku cięciem, nie ma z czego płynąć
+        else if (to == GamePhase.Menu || skippedIntro)
         {
             _cutFrom = _pose;
             _cut = 0f;
@@ -292,6 +478,10 @@ public partial class PlayerRig : Node3D, IModule
         s.Duck = _duck;
         s.Fanning = _fanning;
         s.Coughing = _coughT > 0f;
+        s.TubeRaise = _tube;
+        s.BoostLeft = _boost;
+        s.PouchesUsed = _pouches;
+        s.Hiccups = _hiccups;
     }
 
     // ===================== mechanika oddechu =====================
@@ -300,8 +490,8 @@ public partial class PlayerRig : Node3D, IModule
     void StopMechanics(bool pause)
     {
         if (_inhaling) EndInhale();
-        _exhaling = _fanning = _wantRaise = false;
-        if (!pause) _coughT = 0f;
+        _exhaling = _fanning = _wantRaise = _aiming = false;   // przerwane celowanie nie strzela
+        if (!pause) _coughT = _ventT = 0f;
         Publish();
     }
 
@@ -324,16 +514,19 @@ public partial class PlayerRig : Node3D, IModule
             Bus.RaiseWindowRequested();
         }
 
-        _fanning = i.Fan;
+        UpdatePouch(dt);
+        UpdateHiccups(dt);
+        UpdateTube(dt);
+        _fanning = i.Fan && !_aiming;
 
         // Wdech
-        _wantRaise = i.Inhale && !_latch && !i.Fan && _coughT <= 0f && (_inhaling ? !exhaleEdge : _lung <= 0f);
+        _wantRaise = i.Inhale && !_latch && !i.Fan && !_aiming && _tube < Handover && _coughT <= 0f && _ventT <= 0f && (_inhaling ? !exhaleEdge : _lung <= 0f);
         _raise = Mathf.MoveToward(_raise, _wantRaise ? 1f : 0f, dt / (_wantRaise ? RaiseTime : LowerTime));
         if (_inhaling && !_wantRaise) EndInhale();
         else if (_wantRaise && _raise > 0.9f)
         {
             if (!_inhaling) BeginInhale();
-            _lung += dt / InhaleTime;
+            _lung += dt / Inventory.InhaleTime;
             if (_lung >= 1f)
             {
                 _lung = 1f;
@@ -353,6 +546,17 @@ public partial class PlayerRig : Node3D, IModule
                 Release(part, 1f);
             }
             _coughT = Mathf.Max(0f, _coughT - dt);
+            return;
+        }
+
+        // Całe płuca naraz: rozlane przy odpowiedzi albo wystrzelone przez rurkę
+        if (_ventT > 0f)
+        {
+            _ventT -= dt;
+            float part = _ventMass * dt / _ventTime;
+            if (_ventT <= 0f || _lung - part < 0.01f) { part = _lung; _ventT = 0f; }
+            float gone = 1f - _ventT / _ventTime;
+            Release(part, 1f, _ventTube ? _camT * TubeTip + s.CameraForward * (0.5f * gone) : s.MouthPos + s.CameraForward * 0.08f);
             return;
         }
 
@@ -405,14 +609,126 @@ public partial class PlayerRig : Node3D, IModule
         Bus.RaiseNoise(0.9f, "cough");
     }
 
-    /// Wypuszcza porcję z płuc. Suma mas porcji daje cloud w zdarzeniu Puffed.
-    void Release(float part, float factor)
+    void StartVent(float time, bool tube)
     {
-        var s = G.S;
+        _ventT = _ventTime = time;
+        _ventMass = _lung;
+        _ventTube = tube;
+        _burned = true;      // buch bez premii: Puffed z mass = 0
+        _exhaling = false;
+        _held = 0f;
+        Publish();
+    }
+
+    /// Wypuszcza od razu cały dym przed twarz, bez kaszlu i bez premii. Bez dymu w płucach nic nie robi.
+    public void Spill()
+    {
+        if (G.S.Phase != GamePhase.Playing || _coughT > 0f || _ventT > 0f) return;
+        if (_inhaling) EndInhale();
+        if (_lung <= 0f) return;
+        _aiming = false;
+        StartVent(SpillTime, false);
+    }
+
+    // ---------- spluwka ----------
+
+    /// Kto pierwszy, ten lepszy: trwający wdech albo machanie nie pozwala sięgnąć po rurkę, a celowanie blokuje jedno i drugie.
+    void UpdateTube(float dt)
+    {
+        var i = G.In;
+        bool can = _coughT <= 0f && _ventT <= 0f && Inventory.Has(ItemId.Tube) > 0;
+        if (!_aiming) _aiming = can && i.Tube && !_wantRaise && _raise < Handover && !(_fanning && i.Fan);
+        else if (!can) _aiming = false;
+        else if (!i.Tube)
+        {
+            _aiming = false;
+            if (_tube > ShotReady) Fire();
+        }
+        _tube = Mathf.MoveToward(_tube, _aiming ? 1f : 0f, dt / (_aiming ? TubeTime : LowerTime));
+    }
+
+    /// Trafienie liczone od razu, dokładnie ze środka ekranu. Skutek przychodzi, gdy kulka doleci (OnPelletLanded).
+    void Fire()
+    {
+        if (!Inventory.Use(ItemId.Pellets)) { Bus.RaiseToast("Brak kulek"); return; }
+        var from = _camT.Origin;
+        var dir = -_camT.Basis.Z;
+        float best = PelletFx.HitRoom(from, dir, out var at, out var normal);
+        var kind = PelletTarget.Wall;
+        int who = -1;
+        if (Students != null && Students.Raycast(from, dir, best, out int hit, out var onStudent))
+        {
+            kind = Students.IsSnitch(hit) ? PelletTarget.Snitch : PelletTarget.Student;
+            who = hit;
+            at = onStudent;
+            normal = -dir;
+            best = (at - from).Length();
+        }
+        if (Teacher != null && Teacher.HitTest(from, dir, out var onTeacher) && (onTeacher - from).Length() < best)
+        {
+            kind = PelletTarget.Teacher;
+            who = -1;
+            at = onTeacher;
+            normal = -dir;
+        }
+        var tip = _camT * TubeTip;
+        _fx.Shoot(tip, at, normal, kind, who);
+        _shotAge = 0f;
+        Bus.RaiseTubeFired(tip, dir);
+        if (_lung <= SmokyShot) return;
+        StartVent(ShotVent, true);
+        Bus.RaiseToast("Kulka i chmura w pakiecie");
+    }
+
+    void OnPelletLanded(PelletTarget kind, int who, Vector3 at)
+    {
+        if (G.S.Phase != GamePhase.Playing) return;
+        Bus.RaisePelletHit(kind, who, at);
+        if (kind is PelletTarget.Student or PelletTarget.Snitch) Students?.HitByPellet(who);
+    }
+
+    // ---------- saszetki i czkawka ----------
+
+    void UpdatePouch(float dt)
+    {
+        _boost = Mathf.Max(0f, _boost - dt);
+        if (!G.In.PouchPressed) return;
+        if (_boost > 0f) { Bus.RaiseToast("Jedna już działa"); return; }
+        if (!Inventory.Use(ItemId.Pouches)) { Bus.RaiseToast("Brak saszetek"); return; }
+        _boost = Inventory.BoostTime;
+        _pouches++;
+        _pouchT = 0f;
+        if (_pouches > Inventory.SafePouches && !_hiccups)
+        {
+            _hiccups = true;
+            _hicT = G.Rand(HiccupMin, HiccupMax);
+        }
+        Publish();
+        Bus.RaisePouchTaken();
+    }
+
+    void UpdateHiccups(float dt)
+    {
+        if (!_hiccups || _coughT > 0f || _ventT > 0f) return;
+        _hicT -= dt;
+        if (_hicT > 0f) return;
+        _hicT = G.Rand(HiccupMin, HiccupMax);
+        _hicAge = 0f;
+        Bus.RaiseHiccup();
+        Bus.RaiseNoise(HiccupNoise, "hiccup");
+        // Ucieczka nigdy nie opróżnia płuc do końca ani nie schodzi poniżej progu ważnego buchu, więc buch kończy się zwykłą drogą.
+        if (_lung * (1f - HiccupLeak) >= MinPuff) Release(_lung * HiccupLeak, 1f);
+    }
+
+    void Release(float part, float factor) => Release(part, factor, G.S.MouthPos);
+
+    /// Wypuszcza porcję z płuc, pomniejszoną o filtr. Suma mas porcji daje cloud w zdarzeniu Puffed.
+    void Release(float part, float factor, Vector3 at)
+    {
         _lung = Mathf.Max(0f, _lung - part);
-        float m = part * factor;
+        float m = part * factor * Inventory.CloudMul;
         _cloud += m;
-        Bus.RaiseSmoke(m, s.MouthPos, s.CameraForward, _duck > 0.5f);
+        Bus.RaiseSmoke(m, at, G.S.CameraForward, _duck > 0.5f);
         if (_lung > 0f) return;
 
         float mass = _burned ? 0f : _mass, cloud = _cloud;
@@ -430,9 +746,12 @@ public partial class PlayerRig : Node3D, IModule
         switch (_phase)
         {
             case GamePhase.Playing:
-                _yaw.Set(Mathf.Clamp(_yaw.X + G.In.Look.X * MouseSensitivity, -YawLimit, YawLimit));
-                _pitch.Set(Mathf.Clamp(_pitch.X - G.In.Look.Y * MouseSensitivity, PitchMin, PitchMax));
+            {
+                float sens = MouseSensitivity * (1f - 0.3f * _tube);   // przy celowaniu precyzyjniej
+                _yaw.Set(Mathf.Clamp(_yaw.X + G.In.Look.X * sens, -YawLimit, YawLimit));
+                _pitch.Set(Mathf.Clamp(_pitch.X - G.In.Look.Y * sens, PitchMin, PitchMax));
                 break;
+            }
             case GamePhase.Caught:
             {
                 var a = AimAt(_camT.Origin, G.S.TeacherHead);
@@ -466,8 +785,14 @@ public partial class PlayerRig : Node3D, IModule
 
         _breathAmp = MeshKit.Damp(_breathAmp, playing && (holding || _inhaling) ? 0.1f : 1f, 5f, dt);
         _stress = MeshKit.Damp(_stress, playing ? Smooth((s.Suspicion - 0.4f) / 0.55f) : 0f, 3f, dt);
+        _aimVis = MeshKit.Damp(_aimVis, _tube, 16f, dt);
+        _boostVis = MeshKit.Damp(_boostVis, playing && _boost > 0f ? 1f : 0f, 2.2f, dt);
+        _askVis = MeshKit.Damp(_askVis, playing && s.Teacher == TeacherState.Asking ? 1f : 0f, 4f, dt);
+        _hicAge = Mathf.Min(Long, _hicAge + dt);
+        _shotAge = Mathf.Min(Long, _shotAge + dt);
+        UpdateVivid();
         _breathPh = (_breathPh + dt * Mathf.Tau * (0.23f + 0.22f * _stress)) % Mathf.Tau;
-        _beatPh = (_beatPh + dt * (1.2f + 1.3f * _stress)) % 1f;
+        _beatPh = (_beatPh + dt * (1.2f + 1.3f * _stress + 0.7f * _boostVis)) % 1f;
         _lungVis = MeshKit.Damp(_lungVis, playing ? _lung : 0f, 9f, dt);
         _exhaleVis = MeshKit.Damp(_exhaleVis, _exhaling ? 1f : 0f, 8f, dt);
 
@@ -534,7 +859,7 @@ public partial class PlayerRig : Node3D, IModule
         fov += 1.2f * _exhaleVis - 1.0f * _lungVis;
 
         // Serce
-        float beat = (Pulse(_beatPh, 0.10f, 0.045f) + 0.6f * Pulse(_beatPh, 0.31f, 0.055f)) * _stress;
+        float beat = (Pulse(_beatPh, 0.10f, 0.045f) + 0.6f * Pulse(_beatPh, 0.31f, 0.055f)) * Mathf.Max(_stress, 0.4f * _boostVis);
         pitch -= 0.30f * beat;
         pos.Y += 0.0024f * beat;
         fov -= 5f * _stress + 0.8f * beat;
@@ -543,6 +868,28 @@ public partial class PlayerRig : Node3D, IModule
         float strain = Smooth((_held - 2.6f) / (HoldLimit - 2.6f));
         yaw += 0.16f * strain * Mathf.Sin(t * 41f);
         roll += 0.30f * strain * Mathf.Sin(t * 33f + 1f);
+
+        // Celowanie: zbliżenie i oddech, który buja środkiem ekranu. Po strzale lekki odrzut głowy.
+        fov -= AimZoom * _aimVis;
+        pitch += _aimVis * (0.34f * Mathf.Sin(_breathPh) * _breathAmp + 0.10f * Mathf.Sin(t * 2.3f));
+        yaw += _aimVis * 0.30f * Mathf.Sin(t * 0.9f + 0.4f);
+        if (_shotAge < 0.7f)
+        {
+            float kick = Mathf.Exp(-9f * _shotAge);
+            pitch += 0.9f * kick;
+            fov += 1.6f * kick;
+        }
+
+        // Czkawka: krótki podskok
+        float hic = HiccupCurve(_hicAge);
+        pos.Y += 0.028f * hic;
+        pitch += 2.4f * hic;
+        roll += 0.9f * hic;
+
+        // Odpytywanie: głowa w ramiona
+        pos.Y -= 0.055f * _askVis;
+        pos.Z += 0.02f * _askVis;
+        fov -= 2f * _askVis;
 
         // Kaszel: trzy zgięcia i drżenie
         if (_coughT > 0f)
@@ -590,11 +937,28 @@ public partial class PlayerRig : Node3D, IModule
         return new CamPose { Pos = pos, Yaw = a.X, Pitch = a.Y, Roll = -1.5f, Fov = 50f };
     }
 
+    /// Po saszetce kolory są trochę żywsze. Środowisko należy do sali, więc potem wraca do tego, co było.
+    void UpdateVivid()
+    {
+        bool on = _boostVis > 0.01f;
+        if (!on && !_vivid) return;
+        var env = GetWorld3D()?.Environment;
+        if (env == null) return;
+        if (on && !_vivid)
+        {
+            _adjustWas = env.AdjustmentEnabled;
+            _saturationWas = env.AdjustmentSaturation;
+        }
+        _vivid = on;
+        env.AdjustmentEnabled = on || _adjustWas;
+        env.AdjustmentSaturation = on ? _saturationWas * (1f + 0.25f * _boostVis) : _saturationWas;
+    }
+
     // ===================== ręce i rekwizyty =====================
 
     void UpdateBody(float dt)
     {
-        bool shown = _phase != GamePhase.Menu && (_phase != GamePhase.Intro || _phaseT > IntroTime * 0.85f);
+        bool shown = _phase is not (GamePhase.Menu or GamePhase.Shop) && (_phase != GamePhase.Intro || _phaseT > IntroTime * 0.85f);
         if (_body.Visible != shown) _body.Visible = shown;
         _reachT = Mathf.Max(0f, _reachT - dt);
 
@@ -602,6 +966,10 @@ public partial class PlayerRig : Node3D, IModule
         float raiseTo = _wantRaise ? 1f : caught ? _catchHold : 0f;
         _hand.Step(raiseTo, raiseTo > 0f ? 16f : 24f, raiseTo > 0f ? 0.6f : 0.9f, dt);
         _fan.Step(_fanning ? 1f : 0f, 18f, 0.7f, dt);
+        bool up = _aiming || _shotAge < 0.14f;   // po strzale rurka zostaje chwilę przy ustach
+        _tubeHand.Step(up ? 1f : 0f, up ? 17f : 24f, up ? 0.72f : 0.9f, dt);
+        if (_pouchT >= 0f) _pouchT += dt;
+        if (_pouchT > PouchAnim || _fan.X > 0.97f || _surrender.X > 0.97f) _pouchT = -1f;
         if (_fan.X > 0.02f) _fanPh = (_fanPh + dt * Mathf.Tau * 3.3f) % Mathf.Tau;
         _surrender.Step(caught && _drop > 0 && _dropT > 0.12f ? 1f : 0f, 9f, 0.62f, dt);
 
@@ -618,18 +986,24 @@ public partial class PlayerRig : Node3D, IModule
         Stretch(_armL, _left.Elbow, _camT.Origin + turn * new Vector3(-0.19f, -0.30f, 0.10f));
 
         UpdateDevice(dt);
+        UpdateTubeModel();
+        UpdateTin();
     }
 
     void UpdateRight(float dt, float duck)
     {
         float x = _hand.X;
         float t = x > 1f ? 1f + (x - 1f) * 0.6f : Mathf.Max(x, -0.05f);
-        var low = Mix(RightRest, _camT * RightLap, duck);
-        var high = _camT * RightMouth;
-        var mid = _camT * RightArc;
-        float u = 1f - t;
-        var hand = Mix(low, high, Smooth(t));
-        hand.Origin = low.Origin * (u * u) + mid * (2f * u * t) + high.Origin * (t * t);
+        var hand = Arc(Mix(Mix(RightRest, RightAsk, _askVis), _camT * RightLap, duck), _camT * RightMouth, _camT * RightArc, t);
+
+        float aim = _tubeHand.X;
+        if (Mathf.Abs(aim) > 0.001f)
+        {
+            var high = _camT * RightTube;
+            high.Origin -= _camT.Basis * TubeAxis * (0.012f * Mathf.Exp(-16f * _shotAge));
+            hand = Arc(hand, high, _camT * RightArc, aim);
+        }
+        hand.Origin += Tremor(0f);
 
         float sur = _surrender.X;
         if (sur > 0.001f)
@@ -641,6 +1015,7 @@ public partial class PlayerRig : Node3D, IModule
         _right.Root.Transform = hand;
 
         if (_drop > 0) _right.Grip(0.08f, 0.05f, 0.10f, 0.05f, 1f, 16f, dt);
+        else if (aim > 0.25f) _right.Grip(0.55f, 0.62f, 0.80f, 0.70f, 0f, 22f, dt);
         else
         {
             float g = Smooth(t * 1.4f);
@@ -650,7 +1025,9 @@ public partial class PlayerRig : Node3D, IModule
 
     void UpdateLeft(float dt, float duck)
     {
-        var hand = Mix(LeftRest, LeftGrip, duck);
+        var hand = Mix(Mix(LeftRest, LeftAsk, _askVis), LeftGrip, duck);
+        if (_pouchT >= 0f) hand = PouchPose(hand);
+        hand.Origin += Tremor(2.1f);
         var note = NoteRest;
 
         if (Mathf.Abs(_fan.X) > 0.001f)
@@ -680,6 +1057,8 @@ public partial class PlayerRig : Node3D, IModule
         else if (fist > 0.3f) _left.Grip(0.95f, 0.95f, 0.95f, 0.8f, 0f, 22f, dt);
         else if (reach > 0.3f) _left.Grip(0.15f, 0.20f, 0.25f, 0.10f, 0.7f, 16f, dt);
         else if (_fanning) _left.Grip(0f, 0f, 0f, 0.45f, 0f, 20f, dt);
+        else if (_pouchT > 0.1f && _pouchT < 1.2f) _left.Grip(0.42f, 0.40f, 0.42f, 0.35f, 0.2f, 20f, dt);
+        else if (_askVis > 0.5f) _left.Grip(0.30f, 0.32f, 0.36f, 0.3f, 0f, 14f, dt);   // nawet palce siedzą cicho
         else if (_duck > 0.4f) _left.Grip(0.55f, 0.55f, 0.55f, 0.30f, 0.2f, 18f, dt);
         else
         {
@@ -688,6 +1067,75 @@ public partial class PlayerRig : Node3D, IModule
             float ph = _time * (9f + 6f * _stress);
             float a = gate * 0.16f * Mathf.Max(0f, Mathf.Sin(ph)), b = gate * 0.16f * Mathf.Max(0f, Mathf.Sin(ph - 0.7f)), c = gate * 0.16f * Mathf.Max(0f, Mathf.Sin(ph - 1.4f));
             _left.Grip(0.22f - a, 0.18f - b, 0.22f - c, 0.2f, 0.3f, 30f, dt);
+        }
+    }
+
+    /// Łuk dłoni przez punkt pośredni. t może lekko przestrzelić poza 0..1.
+    static Transform3D Arc(Transform3D low, Transform3D high, Vector3 mid, float t)
+    {
+        float u = 1f - t;
+        var hand = Mix(low, high, Smooth(t));
+        hand.Origin = low.Origin * (u * u) + mid * (2f * u * t) + high.Origin * (t * t);
+        return hand;
+    }
+
+    /// Drżenie rąk po saszetce.
+    Vector3 Tremor(float ph) => _boostVis < 0.01f ? Vector3.Zero
+        : _camT.Basis * new Vector3(Mathf.Sin(_time * 71f + ph), Mathf.Sin(_time * 87f + 1.3f * ph + 1f), 0f) * (0.0011f * _boostVis);
+
+    /// Lewa ręka: kieszeń, pudełko na dłoni, do ust, kieszeń i z powrotem na ławkę.
+    Transform3D PouchPose(Transform3D rest)
+    {
+        float t = _pouchT;
+        var hand = Mix(rest, _camT * LeftPocket, Smooth(t / 0.20f));
+        hand = Mix(hand, _camT * LeftTin, Smooth((t - 0.20f) / 0.24f));
+        hand = Mix(hand, _camT * LeftSnus, Smooth((t - 0.58f) / 0.17f));
+        hand = Mix(hand, _camT * LeftPocket, Smooth((t - 0.88f) / 0.28f));
+        return Mix(hand, rest, Smooth((t - 1.16f) / 0.28f));
+    }
+
+    void UpdateTin()
+    {
+        float t = _pouchT;
+        bool vis = t > 0.18f && t < 1.14f && _fan.X < 0.4f && _surrender.X < 0.2f;
+        if (_tin.Visible != vis) _tin.Visible = vis;
+        float fly = (t - 0.70f) / 0.16f;                       // saszetka przeskakuje z pudełka do ust
+        bool hop = vis && fly > 0f && fly < 1f;
+        if (_snus.Visible != hop) _snus.Visible = hop;
+        if (!vis) return;
+        var tin = _left.Root.Transform * TinInHand;
+        _tin.Transform = tin;
+        _tinLid.RotationDegrees = new Vector3(115f * Smooth((t - 0.42f) / 0.14f) * (1f - Smooth((t - 0.88f) / 0.12f)), 0f, 0f);
+        if (!hop) return;
+        var a = tin * new Vector3(0f, 0.015f, 0f);
+        var b = _camT * new Vector3(0f, -0.105f, -0.075f);
+        var p = a.Lerp(b, fly) + _camT.Basis.Y * (0.06f * fly * (1f - fly));
+        _snus.Transform = new Transform3D(_camT.Basis * new Basis(Vector3.Right, fly * 5f), p);
+    }
+
+    void UpdateTubeModel()
+    {
+        float slide = Smooth((_tubeHand.X - 0.12f) / 0.45f);   // jak urządzenie: z rękawa
+        bool vis = slide > 0.001f && _surrender.X < 0.3f;
+        if (_tubeNode.Visible != vis) _tubeNode.Visible = vis;
+        if (vis)
+        {
+            _tubeNode.Transform = _right.Root.Transform * Mix(TubeInSleeve, TubeInHand, slide);
+            bool loaded = _shotAge > 0.3f && Inventory.Has(ItemId.Pellets) > 0;
+            if (_loaded.Visible != loaded) _loaded.Visible = loaded;
+        }
+
+        float a = Smooth((_aimVis - 0.45f) / 0.5f);
+        bool dots = a > 0.01f && _phase == GamePhase.Playing;
+        if (_dots.Visible != dots) _dots.Visible = dots;
+        if (!dots) return;
+        _dotLight.AlbedoColor = new Color(Palette.Paper, 0.95f * a);
+        _dotDark.AlbedoColor = new Color(Palette.Ink, 0.55f * a);
+        float r = 0.014f + 0.030f * (1f - a) + 0.012f * Mathf.Exp(-10f * _shotAge);
+        for (int k = 0; k < _dot.Length; k++)
+        {
+            float ang = Mathf.Pi / 2f + k * Mathf.Tau / 3f;
+            _dot[k].Position = new Vector3(Mathf.Cos(ang) * r, Mathf.Sin(ang) * r, 0f);
         }
     }
 
@@ -765,6 +1213,7 @@ public partial class PlayerRig : Node3D, IModule
         if (!_device.Visible) return;
         bool alarm = _over > 0f && Mathf.Sin(_time * 38f) > 0f;   // miganie na czerwono: zaraz kaszel
         var color = alarm ? Palette.Red : Palette.VapeLed;
+        float cap = _ledTape.Visible ? 0.3f : 1f, dark = Mathf.Clamp(G.S.Mod.Dark, 0f, 1f);
         float sum = 0f;
         for (int k = 0; k < _led.Length; k++)
         {
@@ -773,14 +1222,17 @@ public partial class PlayerRig : Node3D, IModule
             if (_drop == 0 && !_inhaling && k == 0) on = 0.3f; // czuwanie
             _led[k].AlbedoColor = Palette.VapeTip.Lerp(color, 0.18f + 0.82f * on);
             _led[k].Emission = color;
-            _led[k].EmissionEnergyMultiplier = 2.4f * on;
+            _led[k].EmissionEnergyMultiplier = 2.4f * on * cap;
             sum += on;
         }
-        bool lit = _inhaling;
+        _tapeMat.Emission = color;
+        _tapeMat.EmissionEnergyMultiplier = 0.10f * sum;       // prześwituje przez taśmę
+        bool lit = _inhaling || (dark > 0.05f && _drop == 0);  // po ciemku nawet czuwanie oświetla dłoń
         if (_glow.Visible != lit) _glow.Visible = lit;
         if (!lit) return;
         _glow.LightColor = color;
-        _glow.LightEnergy = 0.012f + 0.010f * sum;
+        _glow.LightEnergy = Mathf.Lerp(0.012f + 0.010f * sum, 0.045f + 0.010f * sum, dark) * cap;
+        _glow.OmniRange = 0.45f + 0.35f * dark;
     }
 
     // ===================== matematyka =====================
@@ -812,6 +1264,8 @@ public partial class PlayerRig : Node3D, IModule
     }
 
     static float CoughHit(float age) => age <= 0f ? 0f : Mathf.Exp(-7f * age) * (1f - Mathf.Exp(-60f * age));
+
+    static float HiccupCurve(float age) => age >= 0.7f ? 0f : 1.6f * Mathf.Exp(-9f * age) * Mathf.Sin(26f * age);
 
     static CamPose Blend(CamPose a, CamPose b, float t) => new CamPose
     {

@@ -4,15 +4,17 @@ using Godot;
 namespace OstatniaLawka;
 
 /// Podejrzenie prowadzącego: para oczu na skrawku kartki. Otwierają się i czerwienieją, a gdy patrzy na gracza, źrenice idą na wprost.
+/// Gdy coś odwróci jego uwagę, oczy uciekają w bok, a gdy gapi się cała sala, obok wyskakują małe pary oczu.
 /// Obok kreda, która skrobie tylko wtedy, gdy prowadzący naprawdę pisze.
 public partial class TeacherEyes : Control
 {
     public const float W = 356f, H = 140f;
     const float Rx = 45f;
-    static readonly Vector2 Away = new(13f, -6f);
+    const int CrowdPairs = 6;
+    static readonly Vector2 Away = new(13f, -6f), Aside = new(-25f, 0f);
 
     readonly Vector2[] _paper = UiKit.TornShape(new Rect2(0f, 0f, W, H), 5, 6f, false, true);
-    float _open, _susp, _chalk, _frameT, _blink;
+    float _open, _susp, _chalk, _frameT, _blink, _crowd;
     Vector2 _look = Away;
     int _frame, _key;
 
@@ -24,6 +26,7 @@ public partial class TeacherEyes : Control
         _susp = 0f;
         _chalk = 1f;
         _blink = 0f;
+        _crowd = 0f;
         _look = Away;
         QueueRedraw();
     }
@@ -31,9 +34,11 @@ public partial class TeacherEyes : Control
     public void Tick(float dt)
     {
         var s = G.S;
-        bool looking = s.Gaze > 0.3f;
+        // Watch liczą zasady tylko w trakcie lekcji; przy łapaniu liczy się goły wzrok
+        float watch = s.Phase == GamePhase.Playing ? s.Watch : Mathf.Max(s.Watch, s.Gaze);
+        bool looking = watch > 0.3f, aside = s.Teacher == TeacherState.Distracted && watch < 0.1f;
         _susp = MeshKit.Damp(_susp, s.Suspicion, 12f, dt);
-        float open = Mathf.Clamp(0.20f + s.Suspicion * 0.80f + (looking ? 0.22f : 0f), 0f, 1f);
+        float open = Mathf.Clamp(0.20f + s.Suspicion * 0.80f + (looking || aside ? 0.22f : 0f), 0f, 1f);
 
         _frameT += dt;
         if (_frameT > 0.11f)
@@ -45,12 +50,13 @@ public partial class TeacherEyes : Control
         if (_blink > 0f) { _blink -= dt; open = 0.05f; }
         _open = MeshKit.Damp(_open, open, _blink > 0f ? 40f : 13f, dt);
 
-        var target = looking ? new Vector2(0f, 1.5f) : Away;
+        var target = looking ? new Vector2(0f, 1.5f) : aside ? Aside : Away;
+        _crowd = MeshKit.Damp(_crowd, s.Mod.Crowd > 0.2f ? 1f : 0f, 7f, dt);
         _look = _look.Lerp(target, 1f - Mathf.Exp(-16f * dt));
         _chalk = MeshKit.Damp(_chalk, s.Teacher == TeacherState.Writing ? 1f : 0f, 22f, dt);
 
-        bool lively = _chalk > 0.05f || _susp > 0.65f;
-        int key = HashCode.Combine((int)(_open * 60f), (int)(_look.X * 4f), (int)(_look.Y * 4f), (int)(_susp * 120f), (int)(_chalk * 12f), lively ? _frame : 0);
+        bool lively = _chalk > 0.05f || _susp > 0.65f || _crowd > 0.02f;
+        int key = HashCode.Combine((int)(_open * 60f), (int)(_look.X * 4f), (int)(_look.Y * 4f), (int)(_susp * 120f), (int)(_chalk * 12f), (int)(_crowd * 40f), lively ? _frame : 0);
         if (key == _key) return;
         _key = key;
         QueueRedraw();
@@ -58,6 +64,7 @@ public partial class TeacherEyes : Control
 
     public override void _Draw()
     {
+        if (_crowd > 0.02f) DrawCrowd();
         UiKit.TornPaper(this, _paper, UiKit.Paper);
         UiKit.GridLines(this, new Rect2(0f, 0f, W, H - 7f), 24f);
 
@@ -71,6 +78,29 @@ public partial class TeacherEyes : Control
         DrawRect(new Rect2(bar.Position, new Vector2(bar.Size.X * _susp, bar.Size.Y)), new Color(fill, 0.28f));
         UiKit.Hatch(this, new Rect2(bar.Position, new Vector2(bar.Size.X * _susp, bar.Size.Y)), fill, 7f, 2.4f);
         UiKit.PenRect(this, bar, UiKit.Ink, 2.2f, 2, 2f);
+    }
+
+    /// Skrawki z oczami sali, po trzy z każdej strony kartki; wyskakują po kolei.
+    void DrawCrowd()
+    {
+        for (int i = 0; i < CrowdPairs; i++)
+        {
+            float k = Mathf.Clamp(_crowd * 2.4f - i * 0.28f, 0f, 1f);
+            if (k < 0.05f) continue;
+            int row = i / 2;
+            float side = i % 2 == 0 ? -1f : 1f, off = row == 1 ? 72f : 52f;
+            var c = new Vector2(side < 0f ? -off : W + off, 25f + row * 42f);
+            DrawSetTransform(c, UiKit.Hash(i + 3) * 0.12f, new Vector2(k, k));
+            UiKit.Sheet(this, new Rect2(-41f, -18f, 82f, 36f), UiKit.PaperWhite, 0f);
+            bool shut = (_frame + i * 7) % 36 < 2;
+            foreach (float x in new[] { -16f, 16f })
+            {
+                if (shut) { DrawLine(new Vector2(x - 10f, 2f), new Vector2(x + 10f, 2f), UiKit.Ink, 2.6f, true); continue; }
+                DrawArc(new Vector2(x, 0f), 11f, 0f, Mathf.Tau, 18, UiKit.Ink, 2.4f, true);
+                DrawCircle(new Vector2(x + UiKit.Hash(_frame / 6 + i) * 1.5f, 2f), 5f, UiKit.Ink);
+            }
+        }
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
     /// Kształt powieki: 1 na środku, 0 w kącikach.

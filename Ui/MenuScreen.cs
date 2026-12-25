@@ -11,6 +11,7 @@ public partial class MenuScreen : UiScreen
     SettingsPage _settings = null!;
     Label _tagline = null!;
     InkButton _start = null!, _options = null!;
+    WalletTag _wallet = null!;
     int _chosen = -1;
     bool _freshPick;    // ten klik dopiero wybrał lekcję, więc jej nie zaczyna
 
@@ -23,13 +24,17 @@ public partial class MenuScreen : UiScreen
         _title = UiKit.Place(new MenuTitle(), 0f, 0f, 64f, 22f, MenuTitle.W, MenuTitle.H);
         book.AddChild(_title);
 
-        var side = UiKit.Place(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 0f, 0f, 62f, 532f, 268f, 210f);
-        side.AddThemeConstantOverride("separation", 14);
+        var side = UiKit.Place(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 0f, 0f, 62f, 512f, 268f, 248f);
+        side.AddThemeConstantOverride("separation", 8);
         book.AddChild(side);
         _start = AddBtn(side, "Zacznij", true, StartChosen, 30);
+        var shop = AddBtn(side, "Sklepik", false, Bus.RaiseUiShop);
         _options = AddBtn(side, "Ustawienia", false, OpenSettings);
         var quit = AddBtn(side, "Wyjdź", false, Bus.RaiseUiQuit);
-        _options.Alignment = quit.Alignment = HorizontalAlignment.Left;
+        shop.Alignment = _options.Alignment = quit.Alignment = HorizontalAlignment.Left;
+        // portfel w tym samym wierszu co "Sklepik"
+        _wallet = UiKit.Place(new WalletTag(), 0f, 0f, 62f + 268f - WalletTag.W, 512f + 64f + 5f, WalletTag.W, WalletTag.H);
+        book.AddChild(_wallet);
 
         const float px = NotebookSpread.Spine + 34f, pw = 440f;
         _plan = UiKit.Place(new Control { MouseFilter = MouseFilterEnum.Ignore }, 0f, 0f, px, 20f, pw, 760f);
@@ -76,6 +81,7 @@ public partial class MenuScreen : UiScreen
         _settings.Visible = false;
         _plan.Visible = true;
         _plan.Modulate = _settings.Modulate = Colors.White;
+        _wallet.Fill(Inventory.Money, false);
         int unlocked = Mathf.Clamp(SaveData.Unlocked, 1, _rows.Length);
         for (int i = 0; i < _rows.Length; i++) _rows[i].Fill(SaveData.Best(i), SaveData.Stars(i), i >= unlocked);
         // za pierwszym razem najnowsza lekcja, potem ta, z której gracz wraca
@@ -87,6 +93,11 @@ public partial class MenuScreen : UiScreen
     }
 
     protected override void OnClosed() => _settings.Flush();
+
+    public void Money(int zl)
+    {
+        if (Active) _wallet.Fill(zl, true);
+    }
 
     public void Tick(float dt)
     {
