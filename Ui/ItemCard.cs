@@ -33,7 +33,7 @@ public partial class ItemCard : Control
     {
         var s = G.S;
         Shown = IsTube
-            ? Inventory.Has(ItemId.Tube) > 0
+            ? Inventory.Has(ItemId.Tube) > 0 && !G.B.On     // na bramce spluwka zostaje w szatni
             : Inventory.Has(ItemId.Pouches) > 0 || s.BoostLeft > 0f || s.Hiccups;
         if (Visible != Shown) Visible = Shown;
         if (!Shown) return;

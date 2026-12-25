@@ -3,6 +3,7 @@ using Godot;
 namespace OstatniaLawka;
 
 /// Zdarzenie losowe. Logika jest tutaj, a obraz i ruch robią metody modułów (Teacher, Students, Room, Smoke).
+/// Na egzaminie (G.X.On) część zdarzeń mówi co innego, ale działa tak samo.
 public abstract class GameEvent
 {
     internal Game G_ = null!;
@@ -30,27 +31,29 @@ public sealed class PhoneEvent : GameEvent
 {
     public override string Id => "telefon";
     public override string Title => "Komuś dzwoni telefon";
-    public override string Hint => "Prowadzący szuka winnego.";
+    public override string Hint => G.X.On ? "Komisja szuka winnego. To nie Ty!" : "Prowadzący szuka winnego.";
     public override bool Good => true;
     public override float Warn => 0.6f;
     public override float Length => 6f;
-    public override void Begin() => G_.Teacher.Focus(G_.Students.StartPhone(Length), Length, "Czyj to telefon?");
+    public override void Begin() => G_.Teacher.Focus(G_.Students.StartPhone(Length), Length, G.X.On ? "Telefony miały być wyłączone. Czyj to?" : "Czyj to telefon?");
     public override void End() { G_.Students.StopPhone(); G_.Teacher.EndFocus(); }
 }
 
 public sealed class StudentQuestionEvent : GameEvent
 {
     static readonly string[] Lines = { "A czy to będzie na kolokwium?", "Przepraszam, a skąd się wziął ten minus?", "Czy mógłby pan powtórzyć od początku?" };
+    static readonly string[] ExamLines = { "A jeśli dwie odpowiedzi są dobre?", "Przepraszam, w czwartym to literówka czy pułapka?", "Czy można zaznaczyć ołówkiem, a potem pomyśleć?" };
     public override string Id => "pytanie";
-    public override string Title => "Ktoś zadaje długie pytanie";
-    public override string Hint => "Prowadzący tłumaczy tylko jemu.";
+    public override string Title => G.X.On ? "Ktoś dopytuje o treść zadania" : "Ktoś zadaje długie pytanie";
+    public override string Hint => G.X.On ? "Komisja tłumaczy tylko jemu." : "Prowadzący tłumaczy tylko jemu.";
     public override bool Good => true;
     public override float Warn => 1f;
     public override float Length => 8f;
     public override void Begin()
     {
         var at = G_.Students.StartQuestion(Length);
-        Bus.RaiseStudentSaid(Lines[G.Rng.Next(Lines.Length)]);
+        var lines = G.X.On ? ExamLines : Lines;
+        Bus.RaiseStudentSaid(lines[G.Rng.Next(lines.Length)]);
         G_.Teacher.Focus(at, Length);
     }
     public override void End() { G_.Students.StopQuestion(); G_.Teacher.EndFocus(); }
@@ -122,11 +125,11 @@ public sealed class PowerCutEvent : GameEvent
 {
     public override string Id => "prad";
     public override string Title => "Awaria prądu";
-    public override string Hint => "Po ciemku widać głównie diodę.";
+    public override string Hint => G.X.On ? "Po ciemku świeci i ekran, i dioda." : "Po ciemku widać głównie diodę.";
     public override bool Good => true;
     public override float Warn => 1.2f;
     public override float Length => 10f;
-    public override void Begin() { G_.Room.SetPower(false); Bus.RaiseTeacherSaid("Spokojnie. Znam to na pamięć."); }
+    public override void Begin() { G_.Room.SetPower(false); Bus.RaiseTeacherSaid(G.X.On ? "Proszę pisać dalej. Czas też nie zgasł." : "Spokojnie. Znam to na pamięć."); }
     public override void Tick(float dt) { G.S.Mod.Dark = 1f; G.S.Mod.Sight = 0.4f; }
     public override void End() => G_.Room.SetPower(true);
 }
@@ -135,7 +138,7 @@ public sealed class PigeonEvent : GameEvent
 {
     public override string Id => "golab";
     public override string Title => "Gołąb na Twoim parapecie";
-    public override string Hint => "Cała sala patrzy w Twoją stronę!";
+    public override string Hint => G.X.On ? "Cała sala patrzy na Ciebie. Schowaj wszystko!" : "Cała sala patrzy w Twoją stronę!";
     public override bool Good => false;
     public override float Warn => 2.2f;
     public override float Length => 6f;
@@ -143,7 +146,7 @@ public sealed class PigeonEvent : GameEvent
     {
         G_.Room.SetPigeon(true);
         G_.Students.LookAtPoint(Layout.PigeonPos, Length);
-        G_.Teacher.Focus(Layout.PigeonPos, Length, "O, gołąb.");
+        G_.Teacher.Focus(Layout.PigeonPos, Length, G.X.On ? "Gołębia nie ma na liście." : "O, gołąb.");
     }
     public override void Tick(float dt) => G.S.Mod.Crowd = 0.5f * Mathf.SmoothStep(0.3f, 1f, Time);
     public override void End() { G_.Room.SetPigeon(false); G_.Teacher.EndFocus(); }
@@ -152,12 +155,12 @@ public sealed class PigeonEvent : GameEvent
 public sealed class QuizEvent : GameEvent
 {
     public override string Id => "kartkowka";
-    public override string Title => "Wyciągamy karteczki";
-    public override string Hint => "Prowadzący chodzi między ławkami.";
+    public override string Title => G.X.On ? "Komisja rusza w salę" : "Wyciągamy karteczki";
+    public override string Hint => G.X.On ? "Zajrzy pod ławki i pociągnie nosem." : "Prowadzący chodzi między ławkami.";
     public override bool Good => false;
     public override float Warn => 2.5f;
     public override float Length => 13f;
-    public override void Begin() { G_.Teacher.QuizWalk(Length); Bus.RaiseTeacherSaid("Niezapowiedziana, bo inaczej by państwo przyszli."); }
+    public override void Begin() { G_.Teacher.QuizWalk(Length); Bus.RaiseTeacherSaid(G.X.On ? "Przejdę się. Proszę sobie nie przeszkadzać." : "Niezapowiedziana, bo inaczej by państwo przyszli."); }
     public override void End() => G_.Teacher.EndFocus();
 }
 
@@ -232,7 +235,7 @@ public sealed class AnswerEvent : GameEvent
     {
         Done = false;
         _after = -1f;
-        _q = Questions.Draw(G.Level.Index);
+        _q = Questions.Draw(G.Level.Set);
         G_.Teacher.Ask(Length);
         Bus.RaiseTeacherSaid(_q.Text);
         Bus.RaiseQuestionAsked(_q, Limit);
@@ -265,4 +268,22 @@ public sealed class AnswerEvent : GameEvent
     }
 
     public override void End() { if (_after < 0f) G_.Teacher.EndAsk(false); }
+}
+
+public sealed class InspectionEvent : GameEvent
+{
+    public override string Id => "hospitacja";
+    public override string Title => "Hospitacja";
+    public override string Hint => "Prof. Komisja siada z tyłu i będzie zerkać.";
+    public override bool Good => false;
+    public override float Warn => 1.6f;
+    public override float Length => 6f;
+    public override void Begin()
+    {
+        G_.Inspect.Enter();
+        G_.Teacher.Greet(Layout.DoorPos, 3.5f, "O, pan profesor. Zapraszam.");
+    }
+    // Odprowadza gościa wzrokiem tylko przez przód sali, żeby nie zahaczyć o gracza.
+    public override void Tick(float dt) => G_.Teacher.MoveFocus(new Vector3(G.H.Pos.X, 1.5f, Mathf.Min(G.H.Pos.Z, -1.5f)));
+    public override void End() => G_.Teacher.EndFocus();
 }

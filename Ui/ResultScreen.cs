@@ -6,7 +6,7 @@ namespace OstatniaLawka;
 /// Po wygranej droga na następną lekcję prowadzi przez sklepik.
 public partial class ResultScreen : UiScreen
 {
-    const float W = 800f, H = 664f, X = 70f, Inner = W - X - 44f;
+    const float W = 800f, H = 664f, X = 70f, Inner = W - X - 44f, TableY = 220f;
     SheetCard _card = null!;
     Label _title = null!, _lesson = null!, _note = null!, _quote = null!, _foot = null!;
     VBoxContainer _body = null!;
@@ -39,7 +39,7 @@ public partial class ResultScreen : UiScreen
         _body.AddChild(_quote);
         _sign = UiKit.Place(new SignatureLine(), 0f, 0f, W - SignatureLine.W - 40f, 448f, SignatureLine.W, SignatureLine.H);
         _foot = UiKit.Place(UiKit.Lbl("", 22, UiKit.InkSoft), 0f, 0f, X + 2f, 472f, 300f, 66f);
-        _table = UiKit.Place(new ScoreTable(), 0f, 0f, X, 220f, ScoreTable.W, ScoreTable.RowH * 7f);
+        _table = UiKit.Place(new ScoreTable(), 0f, 0f, X, TableY, ScoreTable.W, ScoreTable.RowH * 7f);
         _stamp = UiKit.Place(new StampMark(), 0f, 0f, W - StampMark.W - 30f, 356f, StampMark.W, StampMark.H);
         foreach (var c in new Control[] { _title, _lesson, _grade, _body, _sign, _foot, _table, _stamp }) _card.AddChild(c);
 
@@ -71,7 +71,7 @@ public partial class ResultScreen : UiScreen
         _stamp.Visible = won && Results.NewBest;
         _last = cfg.Index >= Levels.All.Length - 1;
         _next.Visible = won;
-        _next.Text = _last ? "„Pan zostanie”" : "Na przerwę";
+        _next.Text = _last ? "Dalej" : "Na przerwę";
         _shop.Visible = !won || _last;
         _again.Primary = !won;
         _again.QueueRedraw();
@@ -84,9 +84,27 @@ public partial class ResultScreen : UiScreen
     void FillWon(Tween t, LevelConfig cfg)
     {
         int stars = Mathf.Clamp(Results.Stars, 1, 3);
-        UiKit.SetFit(_title, "Zaliczone", UiKit.HandBold, 42, 480f);
+        UiKit.SetFit(_title, cfg.Exam ? "Egzamin zdany" : "Zaliczone", UiKit.HandBold, 42, 480f);
         _grade.Fill(stars == 3 ? "5,0" : stars == 2 ? "4,0" : "3,0", stars);
-        _table.Fill(new[]
+        _table.Fill(cfg.Exam ? new[]
+        {
+            ("Dobre odpowiedzi", $"{Results.Right} z {ExamState.Count}", false),
+            ("Zaglądania do telefonu", $"{Results.Peeks}", false),
+            ("Buchy", $"{Results.Puffs}", false),
+            ("Premia za czas", $"{Results.TimeBonus}", false),
+            ("Razem", $"{Results.Score}", true),
+            ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
+            ("Zarobek", $"+{Results.Money} zł", true),
+        } : cfg.Where == Place.Pitch ? new[]
+        {
+            ("Buchy", $"{Results.Puffs}", false),
+            ("Obrony", $"{G.B.Saves}", false),
+            ("Wpuszczone gole", $"{G.B.Conceded}", false),
+            ("Premia za czas", $"{Results.TimeBonus}", false),
+            ("Razem", $"{Results.Score}", true),
+            ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
+            ("Zarobek", $"+{Results.Money} zł", true),
+        } : new[]
         {
             ("Buchy", $"{Results.Puffs}", false),
             ("Najlepsza seria", $"{Results.BestCombo}", false),
@@ -106,29 +124,59 @@ public partial class ResultScreen : UiScreen
         t.TweenProperty(_stamp, "scale", Vector2.One, 0.16).SetDelay(1.9).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
     }
 
+    /// Jedna rada po oblanym egzaminie, zależnie od tego, czego zabrakło.
+    static string ExamTip() => Results.Peeks == 0 ? "Odpowiedzi były na telefonie pod ławką. Wystarczyło przytrzymać spację."
+        : G.X.Done ? "Telefon podpowiadał dobrze. Trzeba tylko przepisać tę samą literę."
+        : Results.Puffs == 0 ? "Puste kratki liczą się jak złe odpowiedzi. Jeden buch daje skupienie i odpowiedzi lecą szybciej."
+        : "Puste kratki liczą się jak złe odpowiedzi. Zaglądaj do telefonu, kiedy prowadzący pisze.";
+
+    /// Powody z sali powiedziane tak, żeby pasowały do boiska.
+    static string OnPitch(string reason) =>
+        reason.StartsWith("Urządzenie") ? "Urządzenie przy ustach na oczach trenera i obu drużyn."
+        : reason.StartsWith("Zachmurzenie") ? "Zachmurzenie duże, miejscami nad bramką."
+        : reason.StartsWith("Wydech") ? "Wydech prosto w pole karne."
+        : reason.StartsWith("Atak kaszlu") ? "Atak kaszlu, i to nie od biegania."
+        : reason;
+
     void FillFailed(Tween t, LevelConfig cfg)
     {
-        bool caught = _kind == GamePhase.Caught;
+        bool caught = _kind == GamePhase.Caught, pitch = cfg.Where == Place.Pitch;
         string note;
         if (caught)
         {
-            UiKit.SetFit(_title, "Uwaga do dzienniczka", UiKit.HandBold, 40, 480f);
+            UiKit.SetFit(_title, cfg.Exam ? "Egzamin przerwany" : pitch ? "Czerwona kartka" : "Uwaga do dzienniczka", UiKit.HandBold, 40, 480f);
             note = G.S.CaughtReason.Length > 0 ? G.S.CaughtReason : cfg.CaughtLine;
+            if (pitch) note = OnPitch(note);
+        }
+        else if (cfg.Exam)
+        {
+            UiKit.SetFit(_title, "Egzamin oblany", UiKit.HandBold, 40, 480f);
+            note = G.S.CaughtReason.Length > 0 ? G.S.CaughtReason : $"Dobrych: {Results.Right} z {ExamState.Count}. Trzeba było {ExamState.Pass}.";
         }
         else
         {
-            UiKit.SetFit(_title, "Dzwonek. Nie zdążyłeś.", UiKit.HandBold, 40, 480f);
+            UiKit.SetFit(_title, pitch ? "Dzwonek. Koniec meczu." : "Dzwonek. Nie zdążyłeś.", UiKit.HandBold, 40, 480f);
             note = G.S.GoalReached
-                ? "Cel był zrobiony, ale dym jeszcze wisiał w powietrzu."
+                ? pitch ? "Cel był zrobiony, ale dym jeszcze wisiał nad bramką." : "Cel był zrobiony, ale dym jeszcze wisiał w powietrzu."
                 : $"Cel lekcji wykonany w {(int)(Mathf.Clamp(G.S.Goal, 0f, 1f) * 100f)}%. To za mało na zaliczenie.";
         }
         _note.Text = note;
         // kwestia prowadzącego, bo napis z sali znika razem z kadrem
         _quote.Visible = caught && note != cfg.CaughtLine && cfg.CaughtLine.Length > 0;
         _quote.Text = $"„{cfg.CaughtLine}”";
+        if (cfg.Exam && !caught)
+        {
+            _quote.Visible = true;
+            _quote.Text = ExamTip();
+        }
+        else if (pitch && !caught)
+        {
+            _quote.Visible = true;
+            _quote.Text = $"Obrony: {G.B.Saves}, wpuszczone gole: {G.B.Conceded}. Najwięcej czasu na buch jest, gdy piłka jest daleko.";
+        }
         _note.VisibleRatio = 0f;
-        _sign.Fill(cfg.Look.Name);
-        _foot.Text = $"Punkty z lekcji: {Results.Score}\nZarobek: {Results.Money} zł";
+        _sign.Fill(cfg.Look.Name, pitch ? "trenera" : "prowadzącego");
+        _foot.Text = $"{(cfg.Exam ? "Punkty z egzaminu" : "Punkty z lekcji")}: {Results.Score}\nZarobek: {Results.Money} zł";
         _grade.Fill("2,0", -1);
 
         double write = Mathf.Clamp(note.Length / 34f, 0.6f, 2.4f);

@@ -295,6 +295,23 @@ public static class UiKit
         ci.DrawPolyline(p, color, lineWidth, true);
     }
 
+    /// Piłka nożna: biała, z łatą na środku i szwami do brzegu.
+    public static void Football(CanvasItem ci, Vector2 c, float r, float spin, Color ink)
+    {
+        ci.DrawCircle(c, r, new Color(PaperWhite, ink.A));
+        var patch = new Vector2[5];
+        for (int i = 0; i < 5; i++)
+        {
+            float a = spin + i * Mathf.Tau / 5f;
+            var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            patch[i] = c + d * (r * 0.42f);
+            ci.DrawLine(patch[i], c + d * r, ink, 2f, true);
+            ci.DrawArc(c, r * 0.9f, a - 0.24f, a + 0.24f, 4, ink, r * 0.24f, true);
+        }
+        ci.DrawColoredPolygon(patch, ink);
+        ci.DrawArc(c, r, 0f, Mathf.Tau, 28, ink, 2.4f, true);
+    }
+
     // --- papier ---
     /// Prosta kartka z cieniem, kratką i opcjonalnym czerwonym marginesem (marginX od lewej krawędzi kartki, < 0 = brak).
     public static void Sheet(CanvasItem ci, Rect2 r, Color paper, float grid = 24f, float marginX = -1f, bool shadow = true)

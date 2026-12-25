@@ -3,7 +3,7 @@ using Godot;
 
 namespace OstatniaLawka;
 
-public enum GamePhase { Menu, Intro, Playing, Paused, Caught, TimeUp, Won, Shop, Epilogue, Ending }
+public enum GamePhase { Menu, Intro, Playing, Paused, Caught, TimeUp, Won, Shop, Ending }
 
 /// Writing/Pausing: tyłem do sali. Turning/TurningBack: obrót. Scanning/Walking/Investigating: patrzy na salę.
 /// Distracted: coś odwróciło jego uwagę (patrzy na wskazany punkt). Asking: stoi i odpytuje gracza.
@@ -12,13 +12,16 @@ public enum TeacherState { Writing, Pausing, Turning, Scanning, TurningBack, Wal
 public static class Phases
 {
     /// Fazy, w których gracz nie siedzi w swojej ławce: kamerą rządzi ktoś inny niż PlayerRig.
-    public static bool Away(GamePhase p) => p is GamePhase.Shop or GamePhase.Epilogue or GamePhase.Ending;
+    public static bool Away(GamePhase p) => p is GamePhase.Shop or GamePhase.Ending;
 }
 
 /// Zakończenia. Wartość to numer bitu w SaveData.Endings.
-public enum EndingKind { Zastepstwo, Rzucilem, Wrzesien }
+public enum EndingKind { Zastepstwo = 0, Rzucilem = 1, Piwo = 3 }   // bit 2 był kiedyś innym zakończeniem, w zapisach może być zajęty
 /// Jak prowadzący gra w scenach końcowych (Teacher.Stage). None = zwykła AI.
-public enum TeacherStage { None, Off, Linger, Vape, Front }
+public enum TeacherStage { None, Off, Linger, Vape }
+/// Gdzie toczy się lekcja: w sali albo na boisku (WF).
+public enum Place { Room, Pitch }
+
 /// Co robi student z ostatniej ławki, gdy to gracz prowadzi zajęcia.
 public enum RookieAct { Write, Inhale, Hold, Exhale, Innocent, Caught, Relief }
 
@@ -90,6 +93,8 @@ public sealed class GameState
     public Vector3 CameraPos = Layout.PlayerEye;
     public Vector3 CameraForward = Vector3.Forward;
     public float TubeRaise;           // 0 = schowana, 1 = spluwka przy ustach, można celować
+    public float KeeperX;             // WF: gdzie na linii bramki stoi gracz, -2.1..2.1
+    public float PhoneRaise;          // egzamin: 0 = telefon schowany, 1 = na kolanach i widać ekran
     public float BoostLeft;           // sekundy działania saszetki
     public int PouchesUsed;           // saszetki zużyte na tej lekcji
     public bool Hiccups;              // za dużo saszetek: czkawka do końca lekcji
@@ -151,6 +156,12 @@ public static class Bus
     public static event Action? Hiccup;
     public static event Action<int>? MoneyChanged;                         // nowy stan portfela
     public static event Action<ItemId, bool>? BuyResult;                   // czy zakup się udał
+    public static event Action<int>? ExamAnswer;                           // odpowiedź na pytanie nr (0..9) doszła na telefon
+    public static event Action<int, int>? ExamWriting;                     // (nr pytania, litera 1..4) gracz zaczyna stawiać krzyżyk
+    public static event Action<int, int>? ExamMarked;                      // (nr pytania, litera 1..4) krzyżyk postawiony
+    public static event Action<PitchPhase>? Pitch;                         // WF: zaczęła się nowa faza akcji
+    public static event Action<Vector3, float>? BallKicked;                // WF: (skąd, siła 0..1)
+    public static event Action<InspectStep, InspectStep>? Inspector;       // hospitant: (z, do)
     public static event Action<string, string>? FinaleSaid;                // (kto, co) napis w scenie końcowej
     public static event Action<Question?, float>? FinaleChoice;            // wybór A/D w scenie końcowej; null = schowaj
     public static event Action<string>? FinaleCue;                         // efekt dźwiękowy: "kosz", "dzwonek", "akord", "wpadka", "krok"
@@ -181,6 +192,12 @@ public static class Bus
     public static void RaiseWindowRequested() => WindowRequested?.Invoke();
     public static void RaiseWindowToggled(bool open) => WindowToggled?.Invoke(open);
     public static void RaiseToast(string s) => Toast?.Invoke(s);
+    public static void RaiseExamAnswer(int at) => ExamAnswer?.Invoke(at);
+    public static void RaiseExamWriting(int at, int mark) => ExamWriting?.Invoke(at, mark);
+    public static void RaiseExamMarked(int at, int mark) => ExamMarked?.Invoke(at, mark);
+    public static void RaisePitch(PitchPhase p) => Pitch?.Invoke(p);
+    public static void RaiseBallKicked(Vector3 at, float power) => BallKicked?.Invoke(at, power);
+    public static void RaiseInspector(InspectStep a, InspectStep b) => Inspector?.Invoke(a, b);
     public static void RaiseFinaleSaid(string who, string what) => FinaleSaid?.Invoke(who, what);
     public static void RaiseFinaleChoice(Question? q, float time) => FinaleChoice?.Invoke(q, time);
     public static void RaiseFinaleCue(string id) => FinaleCue?.Invoke(id);
@@ -222,6 +239,9 @@ public sealed class PlayerInput
     public bool Tube;          // 1 / środkowy przycisk: trzymasz = celujesz spluwką, puszczasz = strzał
     public bool PouchPressed;  // 2, tylko w klatce wciśnięcia
     public int Answer;         // odpowiedź na pytanie: 0 brak, 1 lewa (A / strzałka), 2 prawa (D / strzałka), tylko w klatce wciśnięcia
+    public int Mark;           // egzamin: 0 brak, 1..4 = klawisze A, B, C, D, tylko w klatce wciśnięcia
+    public bool Phone;         // egzamin: spacja, trzymana = telefon pod ławką (na egzaminie wdech jest tylko pod LPM)
+    public float Move;         // WF: -1 w lewo (A / strzałka), 1 w prawo (D / strzałka), trzymane
     public Vector2 Look;       // ruch myszy w pikselach od poprzedniej klatki
 }
 
@@ -232,6 +252,9 @@ public static class G
     public static LevelConfig Level = Levels.All[0];
     public static readonly PlayerInput In = new();
     public static readonly FinaleState F = new();
+    public static readonly ExamState X = new();
+    public static readonly PitchState B = new();
+    public static readonly InspectState H = new();
     public static Random Rng = new(1);
     /// Trwające albo zapowiedziane zdarzenie losowe (null = nic). EventWarn > 0 oznacza, że dopiero nadchodzi.
     public static GameEvent? Event;
@@ -268,5 +291,6 @@ public static class Layout
     public static readonly Vector3 PigeonPos = new(-3.8f, 1.05f, 3.75f);   // gołąb na parapecie okna gracza
     public const int LateCol = 2, LateRow = 3;                             // wolne miejsce, na którym siada spóźniony
     public static readonly Vector3 ShopOrigin = new(60f, 0f, 0f);          // sklepik stoi daleko od sali, w tej samej scenie
+    public static readonly Vector3 PubOrigin = new(120f, 0f, 0f);          // knajpa z zakończenia; za sklepikiem, bo po drugiej stronie stoją bloki zza okna
     public static readonly Vector3 PlayerWindow = new(-4f, 1.85f, 4.0f);   // to okno otwiera gracz
 }

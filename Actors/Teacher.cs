@@ -16,8 +16,8 @@ public partial class Teacher : Node3D, IModule
 
     /// Etapy wewnątrz Walking, Investigating i Asking.
     enum Leg { Out, Stop, Stare, Hm, TurnAway, Back, Tense, LookBack, Quiz, AskGo, AskWait, AskEnd }
-    /// Jak wygląda odwrócona uwaga: wytyka palcem, słucha i tłumaczy, zaciekawiony, tylko zerka.
-    enum Mood { Point, Listen, Curious, Glance }
+    /// Jak wygląda odwrócona uwaga: wytyka palcem, słucha i tłumaczy, zaciekawiony, tylko zerka, kłania się.
+    enum Mood { Point, Listen, Curious, Glance, Greet }
 
     const float Pi = Mathf.Pi, Tau = Mathf.Tau;
     const float AisleFrontZ = -3f, AisleBackZ = 2.6f, InspectZ = 3f, CatchTime = 1.4f, Jolt = 0.16f;
@@ -78,6 +78,7 @@ public partial class Teacher : Node3D, IModule
 
     // finały
     bool _farewell, _forced;
+    bool _phoneOut, _vapeOut;   // co gracz miał w rękach w ostatniej klatce gry
     float _farT, _runDur;
 
     public void Build()
@@ -122,7 +123,7 @@ public partial class Teacher : Node3D, IModule
     {
         G.S.BoardProgress = 0f;
         G.S.Gaze = 0f;
-        _farewell = _forced = _alert = _fake = _said = false;
+        _farewell = _forced = _alert = _fake = _said = _phoneOut = _vapeOut = false;
         _gaze = _attn = _talk = _scratch = _walkAmt = _gait = _spd = _t = 0f;
         DropAll();
         _flinch = _focusT = _askLeft = 0f;
@@ -163,6 +164,7 @@ public partial class Teacher : Node3D, IModule
             OnPhase(from, _phase);
         }
         if (_stage == TeacherStage.Off) return;
+        if (_phase == GamePhase.Playing) { _phoneOut = G.X.On && s.PhoneRaise > 0.1f; _vapeOut = s.VapeRaise > 0.1f; }
         _clock += dt;
         _t += dt;
         _legT += dt;
@@ -191,6 +193,7 @@ public partial class Teacher : Node3D, IModule
                 case TeacherState.Asking: gaze = TickAsking(dt); break;
             }
         if (_flinch > 0f) Flinch(dt);
+        if (G.H.Here && _phase == GamePhase.Playing) Tense();
         FlyCards(dt);
 
         bool counts = _phase == GamePhase.Playing || _phase == GamePhase.Caught || _forced;
@@ -811,6 +814,9 @@ public partial class Teacher : Node3D, IModule
             {
                 // Pochyla się nad ławką: ręka na blacie, druga za plecami, jedna brew w górze.
                 float k = Smooth(0f, 0.45f, _legT);
+                bool sniff = _legT > 0.9f && _legT < 1.5f && (!G.X.On || G.X.Smoked);
+                float under = G.X.Smoked ? 1.5f : 0.9f; // na egzaminie zagląda też pod blat, a wącha tylko, gdy było co
+                if (G.X.On && _legT > under && _legT < under + 0.65f) _look = eye + new Vector3(0f, -0.55f, -0.3f);
                 TurnTo(YawTo(_pos, eye), 9f, dt);
                 AimHead(dt, 10f);
                 _m.Goal(Ch.Lean, 31f * k + 3f * Mathf.Sin(_legT * 2.6f));
@@ -825,7 +831,7 @@ public partial class Teacher : Node3D, IModule
                 _m.Goal(Ch.CurlL, 0.15f);
                 Squint();
                 _m.Goal(Ch.BrowAsym, 1f);
-                _m.Layer(Ch.NeckOut, _legT > 0.9f && _legT < 1.5f ? 2.2f * Mathf.Sin(_legT * 30f) : 0f); // wącha
+                _m.Layer(Ch.NeckOut, sniff ? 2.2f * Mathf.Sin(_legT * 30f) : 0f); // wącha
                 if (_legT >= _legDur && !_forced)
                 {
                     GoLeg(Leg.Hm, 0.75f);
@@ -863,6 +869,9 @@ public partial class Teacher : Node3D, IModule
     /// Patrzy na punkt przez seconds. Bez efektu, gdy właśnie zajmuje się graczem.
     public void Focus(Vector3 point, float seconds, string? line = null)
         => TryFocus(point, seconds, line, line != null ? Mood.Point : Mood.Listen);
+
+    /// Jak Focus, tylko zamiast wytykać palcem kłania się gościowi.
+    public void Greet(Vector3 point, float seconds, string line) => TryFocus(point, seconds, line, Mood.Greet);
 
     void TryFocus(Vector3 point, float seconds, string? line, Mood mood)
     {
@@ -947,7 +956,7 @@ public partial class Teacher : Node3D, IModule
         float len = d.Length();
         if (_focusT > 0.35f && len > 0.002f) _pos += d * Mathf.Min(1f, 1.3f * dt / len);
 
-        if (_quizLeft > 0f) HoldPapers();
+        if (_quizLeft > 0f && !G.X.On) HoldPapers();
         if (peek) { _m.Goal(Ch.ElbowR, 42f); Face(Lip.Flat, 0.014f, 9f, 1f); }
         else FocusPose(at, 1f - Smooth(0.5f, 1.1f, off));
 
@@ -1028,6 +1037,18 @@ public partial class Teacher : Node3D, IModule
                 _m.Goal(Ch.LidL, -20f);
                 Face(Lip.Small, 0.014f, 3f, 0.9f);
                 break;
+            case Mood.Greet: // ukłon z dłonią na krawacie, potem zapraszający gest w głąb sali
+            {
+                float bow = Smooth(0.35f, 0.7f, t) * (1f - Smooth(1.0f, 1.4f, t)), show = Smooth(1.4f, 1.8f, t) * (1f - Smooth(2.7f, 3.1f, t));
+                _m.Layer(Ch.HeadPitch, -16f * bow);
+                _m.Goal(Ch.Lean, 15f * bow);
+                _m.Goal(Ch.TorsoRoll, 4f * show);
+                _m.Goal(Ch.ArmLX, 22f); _m.Goal(Ch.ArmLY, 52f); _m.Goal(Ch.ElbowL, 92f);
+                _m.Goal(Ch.ArmRX, 14f + 30f * show); _m.Goal(Ch.ArmRZ, 14f + 42f * show); _m.Goal(Ch.ElbowR, 34f);
+                _m.Goal(Ch.CurlR, 0.08f);
+                Face(Lip.Smile, 0.02f, -6f, 0f);
+                break;
+            }
             default:
                 _m.Goal(Ch.ElbowR, 48f); _m.Goal(Ch.ArmRX, 14f);
                 Face(Lip.Flat, 0.012f, 7f, 0.8f);
@@ -1147,7 +1168,7 @@ public partial class Teacher : Node3D, IModule
 
     // ------------------------------------------------------------------ kartkówka
 
-    /// Rozdaje karteczki: obchodzi oba przejścia mniej więcej w seconds i wraca do tablicy.
+    /// Rozdaje karteczki: obchodzi oba przejścia mniej więcej w seconds i wraca do tablicy. Na egzaminie tylko chodzi i zagląda, bo arkusze już leżą.
     public void QuizWalk(float seconds)
     {
         if (!CanAct || _st is TeacherState.Investigating or TeacherState.Catching or TeacherState.Asking) return;
@@ -1190,7 +1211,7 @@ public partial class Teacher : Node3D, IModule
         float speed = Mathf.Clamp(PathLeft() / Mathf.Max(0.6f, left), 1f, 2f) * Mathf.Lerp(1f, 0.16f, near);
         bool done = Advance(speed, dt);
 
-        Deal(dt);
+        if (!G.X.On) Deal(dt);
         bool lured = Lured(), sees = Forward(_yaw).Z > 0f;
         _lookFor -= dt;
         if (_lookFor <= 0f)
@@ -1204,7 +1225,7 @@ public partial class Teacher : Node3D, IModule
         AimHead(dt, 7.5f);
 
         WalkArms();
-        HoldPapers();
+        if (!G.X.On) HoldPapers();
         if (_dealT > 0f)
         {
             Vector3 sh = _pos + new Vector3(0f, _m.ShoulderY, 0f);
@@ -1403,6 +1424,9 @@ public partial class Teacher : Node3D, IModule
 
     // ------------------------------------------------------------------ złapany
 
+    /// Na egzaminie, gdy gracz wpadł z telefonem w ręce: zamiast grozić palcem wyciąga po niego dłoń.
+    bool WantsPhone => G.X.On && _phoneOut;
+
     void BeginCatching()
     {
         _farewell = false;
@@ -1446,15 +1470,18 @@ public partial class Teacher : Node3D, IModule
             Advance(PathLeft() / left * push, dt, 16f, false);
             AimHead(dt, 16f);
             _m.ChalkInHand = false;
-            _m.Goal(Ch.Lean, 20f);
-            _m.Goal(Ch.ElbowR, 92f); _m.Goal(Ch.ElbowL, 92f);
+            // Mocne wybicie z podskoku, przed ławką cofnięcie barków do hamowania.
+            float brake = 1f - Smooth(0f, 0.16f, _runDur - run);
+            _m.Goal(Ch.Lean, 20f + 9f * (1f - push) - 15f * brake);
+            _m.Goal(Ch.ElbowR, 82f); _m.Goal(Ch.ElbowL, 82f);
             _m.Goal(Ch.CurlR, 1f); _m.Goal(Ch.CurlL, 1f);
             Face(Lip.Grit, -0.008f, 17f, 0f);
             _m.Goal(Ch.Glare, 1f);
             return Mathf.Max(0.6f, GazeNow());
         }
 
-        // Wyrasta przed ławką: przysiad, wystrzał w górę, pochylenie i palec.
+        // Wyrasta przed ławką: przysiad, wystrzał w górę, pochylenie i palec albo otwarta dłoń.
+        bool phone = WantsPhone;
         _pos = MeshKit.Damp(_pos, CatchPos, 14f, dt);
         TurnTo(YawTo(_pos, eye), 14f, dt);
         AimHead(dt, 14f);
@@ -1470,13 +1497,14 @@ public partial class Teacher : Node3D, IModule
         float wag = arrived > 0.8f ? Mathf.Sin(arrived * 11f) * Mathf.Clamp(2.6f - arrived * 0.35f, 0f, 1f) : 0f;
         Vector3 toEye = (eye - _m.HeadPos).Normalized(); // palec w kadrze, obok twarzy
         Vector3 across = toEye.Cross(Vector3.Up).Normalized();
-        _hand = eye - toEye * 0.44f + new Vector3(0f, -0.1f + 0.025f * wag, 0f) + across * 0.13f;
+        _hand = eye - toEye * 0.44f + new Vector3(0f, phone ? -0.13f : -0.1f + 0.025f * wag, 0f) + across * 0.13f;
         _m.HoldR = Hold.World;
         _m.HandR = _hand;
-        _m.PoleR = new Vector3(0.75f, -0.8f, 0.5f);
+        _m.PoleR = phone ? new Vector3(-0.35f, -0.9f, 0.15f) : new Vector3(0.75f, -0.8f, 0.5f); // łokieć przy ciele obraca dłoń wnętrzem w górę
         _m.Goal(Ch.IkR, Smooth(0.16f, 0.4f, arrived));
-        _m.Goal(Ch.PointR, 1f);
-        _m.Goal(Ch.ArmRX, 150f); // zamach nad głową, zanim palec opadnie
+        _m.Goal(Ch.PointR, phone ? 0f : 1f);
+        if (phone) _m.Goal(Ch.CurlR, arrived > 0.8f ? 0.08f + 0.45f * Mathf.Max(0f, Mathf.Sin(arrived * 8f)) : 0.05f); // palce: „dawaj, dawaj”
+        _m.Goal(Ch.ArmRX, phone ? 70f : 150f); // zamach nad głową, zanim palec opadnie
         _m.Goal(Ch.ElbowR, 60f);
         Hip(false);
 
@@ -1486,7 +1514,7 @@ public partial class Teacher : Node3D, IModule
         if (!_said && arrived > 0.34f && (_phase == GamePhase.Caught || _forced))
         {
             _said = true;
-            Say(G.Level.CaughtLine);
+            Say((phone ? _vapeOut ? "Telefon poproszę. I to drugie też. " : "Telefon poproszę. " : "") + G.Level.CaughtLine);
         }
         if (arrived > 5f) _m.Layer(Ch.FootR, 9f * Mathf.Max(0f, Mathf.Sin(_clock * 13f))); // tupie
         return 1f;
@@ -1565,8 +1593,9 @@ public partial class Teacher : Node3D, IModule
 
     Vector3 PlayerPoint() => _phase == GamePhase.Playing || _phase == GamePhase.Caught ? G.S.CameraPos : Layout.PlayerEye;
 
-    /// Dym albo urządzenie na widoku przyciąga wzrok.
-    bool Lured() => _phase == GamePhase.Playing && (G.S.Smoke > 0.25f || (G.S.VapeRaise > 0.4f && G.S.Duck < 0.6f));
+    /// Dym albo urządzenie na widoku przyciąga wzrok. Na egzaminie także telefon, ale tylko gdy ławka gracza jest w polu widzenia.
+    bool Lured() => _phase == GamePhase.Playing && (G.S.Smoke > 0.25f || (G.S.VapeRaise > 0.4f && G.S.Duck < 0.6f)
+        || (G.X.On && G.S.PhoneRaise > 0.4f && GazeNow() > 0.1f));
 
     /// 0..1 z kąta w poziomie między kierunkiem głowy a graczem.
     float Cone()
@@ -1688,6 +1717,9 @@ public partial class Teacher : Node3D, IModule
         float along = moving ? Mathf.Abs((v / speed).Dot(Forward(_yaw))) : 0.4f;
         float amount = moving ? Mathf.Clamp(speed / 1.1f, 0.4f, 1f) * Mathf.Lerp(0.45f, 1f, along) : _turnSteps ? 0.45f : 0f;
         _walkAmt = MeshKit.Damp(_walkAmt, amount, moving || _turnSteps ? 11f : 8f, dt);
+        bool chasing = _st == TeacherState.Catching && _stage == TeacherStage.None && !_farewell;
+        if (chasing)
+            _walkAmt = Mathf.Min(_walkAmt, Smooth(0f, 0.12f, Jolt + _runDur - _t));
         if (_walkAmt < 0.004f) { _walkAmt = 0f; return; }
 
         float a = Mathf.Lerp(_m.StepDeg, 40f, run);
@@ -1695,10 +1727,15 @@ public partial class Teacher : Node3D, IModule
         _gait += Tau * dt * (moving ? Mathf.Min(speed / cycle, 3.4f) : 1.9f);
         if (_gait > Tau) _gait -= Tau;
 
-        float k = _walkAmt, sn = Mathf.Sin(_gait), cs = Mathf.Cos(_gait), waddle = _m.Waddle * k;
+        float sn = Mathf.Sin(_gait), cs = Mathf.Cos(_gait);
+        float sprint = chasing ? run : 0f;
+        if (sprint > 0f) Sprint(sn, cs, _walkAmt * sprint);
+        if (sprint >= 1f) return;
+
+        float k = _walkAmt * (1f - sprint), waddle = _m.Waddle * k;
         float knee = Mathf.Lerp(_m.KneeDeg, 96f, run);
-        LegCycle(sn, cs, a * k, knee * k, Ch.ThighR, Ch.KneeR, Ch.FootR);
-        LegCycle(-sn, -cs, a * k, knee * k, Ch.ThighL, Ch.KneeL, Ch.FootL);
+        LegCycle(sn, cs, a, knee, k, Ch.ThighR, Ch.KneeR, Ch.FootR);
+        LegCycle(-sn, -cs, a, knee, k, Ch.ThighL, Ch.KneeL, Ch.FootL);
         _m.Layer(Ch.HipX, -0.02f * cs * waddle);
         _m.Layer(Ch.HipRoll, 1.6f * cs * waddle);
         _m.Layer(Ch.TorsoRoll, 2.2f * cs * waddle);
@@ -1710,14 +1747,47 @@ public partial class Teacher : Node3D, IModule
         _m.Layer(Ch.ArmLX, swing * sn);
         _m.Layer(Ch.ElbowR, 8f * k * (1f - sn));
         _m.Layer(Ch.ElbowL, 8f * k * (1f + sn));
-        if (run > 0f) _m.Layer(Ch.HipY, 0.05f * run * Mathf.Abs(sn));
+        if (run > 0f) _m.Layer(Ch.HipY, 0.05f * run * Mathf.Abs(sn) * (1f - sprint));
     }
 
-    void LegCycle(float sn, float cs, float thigh, float knee, Ch t, Ch n, Ch f)
+    void LegCycle(float sn, float cs, float thigh, float knee, float k, Ch t, Ch n, Ch f)
     {
-        _m.Layer(t, thigh * sn + knee * 0.22f * Mathf.Max(0f, cs));
-        _m.Layer(n, 4f * _walkAmt + knee * Mathf.Max(0f, cs));
-        _m.Layer(f, sn > 0f ? 11f * sn * _walkAmt : 20f * sn * _walkAmt);
+        _m.Layer(t, (thigh * sn + knee * 0.22f * Mathf.Max(0f, cs)) * k);
+        _m.Layer(n, (4f + knee * Mathf.Max(0f, cs)) * k);
+        _m.Layer(f, (sn > 0f ? 11f : 20f) * sn * k);
+    }
+
+    void Sprint(float sn, float cs, float k)
+    {
+        // Model opiera niższą stopę na ziemi. W fazie lotu unosimy obie naraz.
+        float spread = sn * sn, flight = 0.11f * spread * spread;
+        _m.Layer(Ch.HipY, _m.LegLength * flight * k);
+        void LegPose(float stride, float swing, Ch thigh, Ch knee, Ch foot)
+        {
+            // Tor kostki w jednostkach długości nogi. Pięta wraca pod pośladek.
+            float recovery = swing > 0f ? swing * swing : 0f;
+            float forward = 0.52f * stride - 0.18f * recovery;
+            float down = 0.9f + 0.04f * spread - flight - 0.45f * recovery;
+            // Udo i goleń są równe, więc kierunek do kostki dzieli zgięcie na pół.
+            float half = Mathf.Acos(Mathf.Min(1f, Mathf.Sqrt(forward * forward + down * down)));
+            _m.Layer(thigh, Mathf.RadToDeg(Mathf.Atan2(forward, down) + half) * k);
+            _m.Layer(knee, Mathf.RadToDeg(2f * half) * k);
+            _m.Layer(foot, ((stride < 0f ? -23f : 5f) * spread * spread - 34f * recovery) * k);
+        }
+        LegPose(sn, cs, Ch.ThighR, Ch.KneeR, Ch.FootR);
+        LegPose(-sn, -cs, Ch.ThighL, Ch.KneeL, Ch.FootL);
+
+        // Barki kontrują biodra, przedramiona domykają wymach z opóźnieniem.
+        float drive = (0.98f * sn - 0.2f * cs) * k;
+        float pump = (36f + 12f * _m.Swing) * drive;
+        _m.Layer(Ch.HipX, -0.024f * cs * k);
+        _m.Layer(Ch.HipYaw, 8f * sn * k);
+        _m.Layer(Ch.TorsoYaw, -20f * drive);
+        _m.Layer(Ch.TorsoRoll, 4f * cs * k);
+        _m.Layer(Ch.Shrug, 0.018f * spread * k);
+        _m.Layer(Ch.ArmRX, -pump); _m.Layer(Ch.ArmLX, pump);
+        float flex = 15f * (0.88f * sn - 0.47f * cs) * k;
+        _m.Layer(Ch.ElbowR, -flex); _m.Layer(Ch.ElbowL, flex);
     }
 
     // ------------------------------------------------------------------ pozy i mimika
@@ -1825,6 +1895,22 @@ public partial class Teacher : Node3D, IModule
         _ => 8f,
     };
 
+    /// Hospitacja: barki przy uszach, brwi w górze, na skanie poluzowuje kołnierzyk. Sam wygląd: nie rusza głowy, kroków ani losowania.
+    void Tense()
+    {
+        _m.Layer(Ch.Shrug, 0.022f + 0.003f * Mathf.Sin(_clock * 5.3f));
+        _m.Layer(Ch.BrowY, 0.007f);
+        _m.Layer(Ch.LidU, 7f);
+        if (_st != TeacherState.Scanning || _struck > 0f) return;
+        if (_t < 0.15f || _t > 1.6f) return;
+        bool collar = _t > 0.4f;                 // najpierw puszcza rękę zza pleców, dopiero potem sięga
+        _m.Goal(Ch.IkL, collar && _t < 1.35f ? 1f : 0f);
+        if (!collar) return;
+        _m.HoldL = Hold.Chin;
+        _m.PoleL = new Vector3(-0.8f, -0.8f, -0.1f);
+        _m.Goal(Ch.CurlL, 0.55f + 0.3f * Mathf.Sin(_clock * 13f));
+    }
+
     void Squint()
     {
         Face(Lip.Frown, -0.01f, 16f, 0.3f);
@@ -1925,23 +2011,68 @@ public partial class Teacher : Node3D, IModule
 
     // ------------------------------------------------------------------ sceny końcowe
 
+    // Vape w scenie: urządzenie przy ustach, koniec wdechu, wydech od i do (sekundy od Stage)
+    const float VapeUp = 0.7f, PullEnd = 2.2f, BlowAt = 2.7f, BlowEnd = 4.3f;
+    static readonly Vector3 StageSpot = new(Layout.AisleX - 0.12f, 0f, 2.75f), StageFar = new(-0.55f, 0f, -3.5f);
+
     TeacherStage _stage;
+    bool _stageFar;                      // czeka przy tablicy
+    float _stageSpeed, _chalkT = -1f;    // _chalkT: sekundy, odkąd sięga po kredę, -1 = nie sięga
     /// Na kogo patrzy w scenie (zwykle kamera).
     public Vector3 StageLook = Layout.PlayerEye;
+    /// Stoi już nad ławką gracza, a nie przy tablicy ani w drodze.
+    public bool StageHere => !_stageFar && _pi >= _pn;
+    /// 1, gdy w scenie Vape właśnie wciąga albo wypuszcza dym (Finale podkłada pod to dźwięk).
+    public float StagePull => _stage == TeacherStage.Vape && _legT > VapeUp && _legT < PullEnd ? 1f : 0f;
+    public float StageBlow => _stage == TeacherStage.Vape && _legT > BlowAt && _legT < BlowEnd ? 1f : 0f;
 
     /// Wstawia prowadzącego w scenę końcową. None oddaje go zwykłej AI, Off chowa.
     public void Stage(TeacherStage s)
     {
         if (_m == null) return;
-        bool jump = _stage is TeacherStage.None or TeacherStage.Off || s == TeacherStage.Front;
+        bool jump = _stage is TeacherStage.None or TeacherStage.Off;
         _stage = s;
         Visible = s != TeacherStage.Off;
-        _legT = 0f;
+        _legT = _talk = 0f;
+        _chalkT = -1f;
         if (s is TeacherStage.None or TeacherStage.Off || !jump) return;
         _farewell = false;
-        _pos = s == TeacherStage.Front ? new Vector3(1.15f, 0f, -3.35f) : new Vector3(Layout.AisleX - 0.12f, 0f, 2.75f);
+        StageAt(StageSpot, false);
+    }
+
+    /// Cofa go pod tablicę. Rusza stamtąd dopiero po StageCome.
+    public void StageAway() => StageAt(StageFar, true);
+
+    /// Idzie spod tablicy przejściem i staje nad ławką gracza.
+    public void StageCome(float speed)
+    {
+        if (!_stageFar) return;
+        _stageFar = false;
+        _stageSpeed = speed;
+        _path[0] = new Vector3(Layout.AisleX, 0f, -2.5f);
+        _path[1] = StageSpot;
+        _pn = 2;
+        _pi = 0;
+        _spd = 0f;
+        Go(TeacherState.Walking);        // od tego zależą odgłosy kroków
+    }
+
+    /// Scena przewinięta: od razu stoi nad ławką.
+    public void StageArrive() { if (!StageHere) StageAt(StageSpot, false); }
+
+    /// Chowa urządzenie do kieszeni i podaje graczowi kredę.
+    public void StageChalk() => _chalkT = 0f;
+
+    void StageAt(Vector3 at, bool far)
+    {
+        if (_m == null) return;
+        _stageFar = far;
+        _pi = _pn = 0;
+        _spd = 0f;
+        _pos = at;
         _yaw = _headYaw = _headAim = YawTo(_pos, StageLook);
         _look = StageLook;
+        if (_st != TeacherState.Writing) Go(TeacherState.Writing);
         Place();
         _m.Settle();
     }
@@ -1949,15 +2080,17 @@ public partial class Teacher : Node3D, IModule
     void TickStage(float dt)
     {
         _look = StageLook;
-        TurnTo(YawTo(_pos, _look), 6f, dt);
-        AimHead(dt, 8f);
         _m.ChalkInHand = false;
-        if (_stage == TeacherStage.Front)
+        if (!_stageFar && _pi < _pn)
         {
-            StandArms();
-            Face(Lip.Frown, 0.004f, 6f, 0.5f);
+            WalkArms();
+            Face(Lip.Flat, -0.006f, 12f, 0f);
+            if (Advance(_stageSpeed, dt)) { _legT = 0f; Go(TeacherState.Writing); }
+            AimHead(dt, 8f);
             return;
         }
+        TurnTo(YawTo(_pos, _look), 6f, dt);
+        AimHead(dt, 8f);
         Behind(false);
         _m.Goal(Ch.Lean, 5f);
         if (_stage == TeacherStage.Linger)
@@ -1967,22 +2100,33 @@ public partial class Teacher : Node3D, IModule
             return;
         }
 
-        // Vape: do ust (0-0.7), wdech (do 2.2), opuszczenie i długi, zadowolony wydech (2.7-4.3), od nowa po 6.5 s
-        float t = _legT % 6.5f;
+        // Vape: do ust, wdech, opuszczenie i długi, zadowolony wydech. Potem trzyma je w garści, aż sięgnie po kredę.
+        float t = _legT;
         Vector3 f = Forward(_headYaw), mouth = _m.HeadPos + f * 0.13f - new Vector3(0f, 0.115f, 0f);
         Vector3 side = f.Cross(Vector3.Up), rest = _pos + f * 0.34f + side * 0.2f + new Vector3(0f, _m.ShoulderY - 0.20f, 0f);
-        float up = Smooth(0f, 0.7f, t) * (1f - Smooth(2.2f, 2.8f, t));
-        _m.DeviceInHand = true;
+        float up = Smooth(0f, VapeUp, t) * (1f - Smooth(PullEnd, 2.8f, t));
+        Vector3 hand = rest.Lerp(mouth - new Vector3(0f, 0.085f, 0f), up) + side * 0.05f * Mathf.Sin(up * Pi);
+        bool chalk = false;
+        if (_chalkT >= 0f)
+        {
+            _chalkT += dt;
+            chalk = _chalkT > 0.45f;
+            Vector3 pocket = _pos + f * 0.06f + side * 0.30f + new Vector3(0f, 0.92f, 0f);
+            Vector3 offer = _pos + f * 0.62f + side * 0.10f + new Vector3(0f, _m.ShoulderY - 0.20f, 0f);
+            hand = hand.Lerp(pocket, Smooth(0f, 0.4f, _chalkT)).Lerp(offer, Smooth(0.5f, 1.1f, _chalkT));
+        }
+        _m.DeviceInHand = !chalk;
+        _m.ChalkInHand = chalk;
         _m.HoldR = Hold.World;
-        _m.HandR = rest.Lerp(mouth - new Vector3(0f, 0.085f, 0f), up) + side * 0.05f * Mathf.Sin(up * Pi);
+        _m.HandR = hand;
         _m.PoleR = new Vector3(0.9f, -0.7f, 0.2f);
         _m.Goal(Ch.IkR, 1f);
-        _m.Goal(Ch.CurlR, 0.75f);
-        bool pull = t > 0.7f && t < 2.2f, blow = t > 2.7f && t < 4.3f;
+        _m.Goal(Ch.CurlR, chalk ? 0.6f : 0.75f);
+        bool pull = StagePull > 0f, blow = StageBlow > 0f;
         _m.Goal(Ch.HeadPitch, blow ? 14f : 0f);
-        Face(blow ? Lip.Small : pull ? Lip.Small : Lip.Smirk, blow ? 0.02f : 0.006f, blow ? -6f : 0f, blow ? 0f : 0.6f);
+        Face(blow || pull ? Lip.Small : Lip.Smirk, blow ? 0.02f : 0.006f, blow ? -6f : 0f, blow ? 0f : 0.6f);
         if (!blow) return;
         Vector3 dir = (f + new Vector3(0f, 0.55f, 0f) + side * 0.5f).Normalized();
-        Bus.RaiseSmoke(0.75f * dt / 1.6f, mouth + dir * 0.06f, dir, false);
+        Bus.RaiseSmoke(0.75f * dt / (BlowEnd - BlowAt), mouth + dir * 0.06f, dir, false);
     }
 }

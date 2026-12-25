@@ -56,8 +56,7 @@ public partial class Classroom : Node3D, IModule
 
     public void ResetForLevel(LevelConfig cfg)
     {
-        _lvl = Mathf.Clamp(cfg.Index, 0, SunY.Length - 1);
-        _summer = false;
+        _lvl = Mathf.Clamp(cfg.Set, 0, SunY.Length - 1);
         if (_snowfall != null) _snowfall.Visible = true;
         ResetEvents(cfg);
         ResetWindow();
@@ -344,8 +343,8 @@ public partial class Classroom : Node3D, IModule
             for (int k = 0; k <= s.Length; k++) { w[k] *= px; a[k] *= px; }
             _advance[i] = w;
             _ascent[i] = a;
-            _tilt[i] = Mathf.DegToRad((((i * 37 + cfg.Index * 11) % 7) - 3) * 0.2f);
-            _base[i] = new Vector2(TextX + (((i * 53 + cfg.Index * 7) % 5) - 2) * 0.018f, 0.2f - i * step);
+            _tilt[i] = Mathf.DegToRad((((i * 37 + cfg.Set * 11) % 7) - 3) * 0.2f);
+            _base[i] = new Vector2(TextX + (((i * 53 + cfg.Set * 7) % 5) - 2) * 0.018f, 0.2f - i * step);
             _cut[i] = -1;
             _lines[i].PixelSize = px;
             _lines[i].Rotation = V(0f, 0f, _tilt[i]);
@@ -855,26 +854,10 @@ void fragment() {
         Outside(4, _treeMat, new Color("4a4040").Lerp(haze, 0.16f).Darkened(0.05f * i));
         Outside(5, _snowMat, SkyHor[i].Lerp(new Color("f6f9ff"), 0.6f - 0.09f * i).Darkened(0.05f * i));
         Outside(6, _flakeMat, new Color("ffffff").Darkened(0.05f * i));
-        if (_summer)
-        {
-            Outside(4, _treeMat, new Color("5f8a45"));
-            Outside(5, _snowMat, new Color("9cb86a"));
-        }
         _outLit = _hallLit = -1f;                              // PoseLight ma ustawić wszystko od nowa
     }
 
     GpuParticles3D? _snowfall;
-    bool _summer;
-
-    /// Scena wrześniowa: bez śniegu, trawa i drzewa w liściach. Znika przy ResetForLevel.
-    public void SetSummer()
-    {
-        _summer = true;
-        if (_snowfall != null) _snowfall.Visible = false;
-        ApplyDaytime();
-        Pose();
-    }
-
     /// Nowy tekst na tablicy bez resetu sali (napisy końcowe).
     public void SetBoard(LevelConfig cfg) => SetupBoardText(cfg);
 

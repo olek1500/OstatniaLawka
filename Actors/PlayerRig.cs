@@ -122,6 +122,7 @@ public partial class PlayerRig : Node3D, IModule
     const float Long = 99f;
     bool _vivid, _adjustWas;                              // podbite kolory po saszetce i to, co było przedtem
     float _saturationWas;
+    Environment? _vividEnv;                              // środowisko, które teraz podbijamy
 
     // ---------- węzły ----------
     Node3D _body = null!, _legs = null!, _device = null!, _note = null!;
@@ -164,6 +165,8 @@ public partial class PlayerRig : Node3D, IModule
         BuildUpgrades();
         BuildTube();
         BuildTin();
+        BuildExam();
+        BuildPitch();
         _fx = new PelletFx { Name = "Kulki", Landed = OnPelletLanded };
         AddChild(_fx);
         _fx.Build();
@@ -201,12 +204,9 @@ public partial class PlayerRig : Node3D, IModule
         };
         _note.AddChild(_noteTitle);
 
-        var pen = MeshKit.Pivot(this, new Vector3(-2.42f, DeskY + 0.0045f, 3.50f), "Dlugopis");
-        pen.RotationDegrees = new Vector3(90f, -25f, 0f);
-        MeshKit.Cyl(pen, 0.0042f, 0.0042f, 0.110f, Palette.Clothes[1], Vector3.Zero, null, 12);
-        MeshKit.Cyl(pen, 0.0010f, 0.0040f, 0.016f, Palette.MetalLight, new Vector3(0f, -0.063f, 0f), new Vector3(180f, 0f, 0f), 12);
-        MeshKit.Cyl(pen, 0.0046f, 0.0046f, 0.036f, Palette.Ink, new Vector3(0f, 0.050f, 0f), null, 12);
-        MeshKit.Box(pen, new Vector3(0.0016f, 0.030f, 0.0030f), Palette.MetalLight, new Vector3(0f, 0.052f, -0.0055f));
+        _pen = PenModel(this, "Dlugopis");
+        _pen.Position = new Vector3(-2.42f, DeskY + 0.0045f, 3.50f);
+        _pen.RotationDegrees = new Vector3(90f, -25f, 0f);
     }
 
     void BuildLegs()
@@ -405,6 +405,8 @@ public partial class PlayerRig : Node3D, IModule
         _note.Transform = NoteRest;
         _noteTitle.Text = cfg.Subject;
         _right.Snap(0.25f, 0.25f, 0.30f, 0.2f, 0.3f);
+        ResetExam(cfg.Exam);
+        ResetPitch(cfg.Where == Place.Pitch);
         _left.Snap(0.22f, 0.18f, 0.22f, 0.2f, 0.3f);
 
         Publish();
@@ -412,6 +414,7 @@ public partial class PlayerRig : Node3D, IModule
         s.CameraPos = Layout.PlayerEye;
         s.MouthPos = Layout.PlayerEye + MouthLocal;
         s.CameraForward = (Layout.BoardCenter - Layout.PlayerEye).Normalized();
+        if (_onPitch) PublishPitchEye();   // G.B.On przestawi się dopiero w Football
     }
 
     public void Tick(float dt)
@@ -424,12 +427,18 @@ public partial class PlayerRig : Node3D, IModule
         if (!playing) StopMechanics(false);
         if (Phases.Away(_phase)) return;   // sala czeka, kamerą rządzi ShopRoom albo Finale
 
-        _duck = Mathf.MoveToward(_duck, playing && G.In.Duck ? 1f : 0f, dt / DuckTime);
+        _duck = Mathf.MoveToward(_duck, playing && G.In.Duck && _phone < Handover && G.X.Writing <= 0f ? 1f : 0f, dt / DuckTime);
         UpdateLook(dt);
         UpdateCamera(dt);
-        if (playing) UpdateBreath(dt);
+        if (playing)
+        {
+            if (G.X.On) UpdateExam(dt);
+            if (G.B.On) UpdatePitch(dt);
+            UpdateBreath(dt);
+        }
         else
         {
+            _phone = Mathf.MoveToward(_phone, 0f, dt / PhoneDown);
             _raise = Mathf.MoveToward(_raise, 0f, dt / LowerTime);
             _tube = Mathf.MoveToward(_tube, 0f, dt / LowerTime);
         }
@@ -449,7 +458,7 @@ public partial class PlayerRig : Node3D, IModule
         _phaseT = 0f;
         if (Phases.Away(to))
         {
-            _raise = _tube = _duck = 0f;
+            _raise = _tube = _duck = _phone = 0f;
             _body.Visible = _dots.Visible = false;
             _boostVis = 0f;
             UpdateVivid();
@@ -462,8 +471,12 @@ public partial class PlayerRig : Node3D, IModule
             _cut = 0f;
             _cutTime = skippedIntro ? 0.4f : 1.4f;
         }
-        if (to == GamePhase.Intro) _introFrom = from == GamePhase.Menu ? _pose : IntroStart();
-        else if (to == GamePhase.Caught) _catchHold = Mathf.Clamp(_hand.X, 0.55f, 0.85f);
+        if (to == GamePhase.Intro) _introFrom = from == GamePhase.Menu ? _pose : G.B.On ? PitchIntro() : IntroStart();
+        else if (to == GamePhase.Caught)
+        {
+            _catchHold = Mathf.Clamp(_hand.X, 0.55f, 0.85f);
+            if (G.X.On) SortCatch();
+        }
     }
 
     /// Przepisuje stan mechaniki do GameState.
@@ -476,9 +489,11 @@ public partial class PlayerRig : Node3D, IModule
         s.BreathHeld = _held;
         s.Exhaling = _exhaling;
         s.Duck = _duck;
-        s.Fanning = _fanning;
+        s.Fanning = _fanning || SheetInAir;
         s.Coughing = _coughT > 0f;
         s.TubeRaise = _tube;
+        s.PhoneRaise = _phone;
+        s.KeeperX = _keeperX;
         s.BoostLeft = _boost;
         s.PouchesUsed = _pouches;
         s.Hiccups = _hiccups;
@@ -490,7 +505,7 @@ public partial class PlayerRig : Node3D, IModule
     void StopMechanics(bool pause)
     {
         if (_inhaling) EndInhale();
-        _exhaling = _fanning = _wantRaise = _aiming = false;   // przerwane celowanie nie strzela
+        _exhaling = _fanning = _wantRaise = _wantPhone = _aiming = false;   // przerwane celowanie nie strzela
         if (!pause) _coughT = _ventT = 0f;
         Publish();
     }
@@ -517,10 +532,10 @@ public partial class PlayerRig : Node3D, IModule
         UpdatePouch(dt);
         UpdateHiccups(dt);
         UpdateTube(dt);
-        _fanning = i.Fan && !_aiming;
+        _fanning = i.Fan && !_aiming && LeftFree;
 
         // Wdech
-        _wantRaise = i.Inhale && !_latch && !i.Fan && !_aiming && _tube < Handover && _coughT <= 0f && _ventT <= 0f && (_inhaling ? !exhaleEdge : _lung <= 0f);
+        _wantRaise = i.Inhale && G.X.Writing <= 0f && !_latch && !i.Fan && !_aiming && _tube < Handover && _coughT <= 0f && _ventT <= 0f && (_inhaling ? !exhaleEdge : _lung <= 0f);
         _raise = Mathf.MoveToward(_raise, _wantRaise ? 1f : 0f, dt / (_wantRaise ? RaiseTime : LowerTime));
         if (_inhaling && !_wantRaise) EndInhale();
         else if (_wantRaise && _raise > 0.9f)
@@ -637,7 +652,7 @@ public partial class PlayerRig : Node3D, IModule
     {
         var i = G.In;
         bool can = _coughT <= 0f && _ventT <= 0f && Inventory.Has(ItemId.Tube) > 0;
-        if (!_aiming) _aiming = can && i.Tube && !_wantRaise && _raise < Handover && !(_fanning && i.Fan);
+        if (!_aiming) _aiming = can && i.Tube && !_wantRaise && _raise < Handover && _phone < Handover && G.X.Writing <= 0f && !(_fanning && i.Fan);
         else if (!can) _aiming = false;
         else if (!i.Tube)
         {
@@ -742,12 +757,13 @@ public partial class PlayerRig : Node3D, IModule
 
     void UpdateLook(float dt)
     {
-        var home = AimAt(Layout.PlayerEye, HomeLook);
+        var home = G.B.On ? KeeperHome() : AimAt(Layout.PlayerEye, HomeLook);
         switch (_phase)
         {
             case GamePhase.Playing:
             {
                 float sens = MouseSensitivity * (1f - 0.3f * _tube);   // przy celowaniu precyzyjniej
+                if (G.X.On) sens *= 1f - Mathf.Clamp(_phoneCam.X, 0f, 1f);   // nad telefonem mysz nie rusza głową, wzrok wróci tam, gdzie był
                 _yaw.Set(Mathf.Clamp(_yaw.X + G.In.Look.X * sens, -YawLimit, YawLimit));
                 _pitch.Set(Mathf.Clamp(_pitch.X - G.In.Look.Y * sens, PitchMin, PitchMax));
                 break;
@@ -755,13 +771,15 @@ public partial class PlayerRig : Node3D, IModule
             case GamePhase.Caught:
             {
                 var a = AimAt(_camT.Origin, G.S.TeacherHead);
+                if (_catchPhone && _phaseT < GlanceTime) a = new Vector2(Mathf.Lerp(a.X, Mathf.Clamp(a.X, -20f, 20f), 0.6f), Mathf.Min(a.Y, WritePitch));
+                if (G.B.On) a = PitchCaught(a);
                 _yaw.Step(Mathf.Clamp(a.X, -130f, 130f), 17f, 0.5f, dt);
                 _pitch.Step(Mathf.Clamp(a.Y, -40f, 60f), 17f, 0.6f, dt);
                 break;
             }
             case GamePhase.TimeUp:
             {
-                var a = AimAt(_camT.Origin, ClockPos);
+                var a = AimAt(_camT.Origin, G.B.On ? G.S.TeacherHead : ClockPos);   // na boisku koniec ogłasza trener
                 float w = _phaseT < 0.35f ? 1.5f : 5.5f;
                 _yaw.Step(a.X, w, 0.8f, dt);
                 _pitch.Step(a.Y, w, 0.75f, dt);
@@ -782,6 +800,8 @@ public partial class PlayerRig : Node3D, IModule
         var s = G.S;
         bool playing = _phase == GamePhase.Playing;
         bool holding = _lung > 0f && !_exhaling && !_inhaling && _coughT <= 0f;
+        if (G.X.On) StepExam(dt);
+        if (G.B.On) StepPitch(dt);
 
         _breathAmp = MeshKit.Damp(_breathAmp, playing && (holding || _inhaling) ? 0.1f : 1f, 5f, dt);
         _stress = MeshKit.Damp(_stress, playing ? Smooth((s.Suspicion - 0.4f) / 0.55f) : 0f, 3f, dt);
@@ -808,7 +828,7 @@ public partial class PlayerRig : Node3D, IModule
 
         if (_phase == GamePhase.Menu)
         {
-            _pose = MenuPose();
+            _pose = G.B.On ? PitchMenu() : MenuPose();
         }
         else
         {
@@ -918,7 +938,8 @@ public partial class PlayerRig : Node3D, IModule
             pos.Y += 0.02f * jolt * Mathf.Sin(_phaseT * 31f);
             fov -= 1.2f * Mathf.Min(_phaseT, 4f); // powolny dojazd na twarz
         }
-        return new CamPose { Pos = pos, Yaw = yaw, Pitch = pitch, Roll = roll, Fov = fov };
+        var pose = new CamPose { Pos = pos, Yaw = yaw, Pitch = pitch, Roll = roll, Fov = fov };
+        return G.X.On ? ExamPose(pose) : G.B.On ? PitchPose(pose) : pose;
     }
 
     /// Menu: powolny dryf za plecami gracza.
@@ -942,8 +963,9 @@ public partial class PlayerRig : Node3D, IModule
     {
         bool on = _boostVis > 0.01f;
         if (!on && !_vivid) return;
-        var env = GetWorld3D()?.Environment;
+        var env = _vividEnv ?? Cam.Environment ?? GetWorld3D()?.Environment;      // boisko ma własne środowisko w kamerze
         if (env == null) return;
+        _vividEnv = on ? env : null;
         if (on && !_vivid)
         {
             _adjustWas = env.AdjustmentEnabled;
@@ -963,28 +985,36 @@ public partial class PlayerRig : Node3D, IModule
         _reachT = Mathf.Max(0f, _reachT - dt);
 
         bool caught = _phase == GamePhase.Caught;
-        float raiseTo = _wantRaise ? 1f : caught ? _catchHold : 0f;
+        float raiseTo = _wantRaise ? 1f : caught && _catchVape ? _catchHold : 0f;
         _hand.Step(raiseTo, raiseTo > 0f ? 16f : 24f, raiseTo > 0f ? 0.6f : 0.9f, dt);
         _fan.Step(_fanning ? 1f : 0f, 18f, 0.7f, dt);
         bool up = _aiming || _shotAge < 0.14f;   // po strzale rurka zostaje chwilę przy ustach
         _tubeHand.Step(up ? 1f : 0f, up ? 17f : 24f, up ? 0.72f : 0.9f, dt);
-        if (_pouchT >= 0f) _pouchT += dt;
+        if (_pouchT >= 0f && _phoneHand.X < Handover) _pouchT += dt;   // najpierw lewa ręka chowa telefon
         if (_pouchT > PouchAnim || _fan.X > 0.97f || _surrender.X > 0.97f) _pouchT = -1f;
         if (_fan.X > 0.02f) _fanPh = (_fanPh + dt * Mathf.Tau * 3.3f) % Mathf.Tau;
-        _surrender.Step(caught && _drop > 0 && _dropT > 0.12f ? 1f : 0f, 9f, 0.62f, dt);
+        _surrender.Step(caught && HandsEmpty ? 1f : 0f, 9f, 0.62f, dt);
 
         float duck = Smooth(_duck);
-        bool legs = _duck < 0.5f;
+        bool legs = _duck < 0.5f && !G.B.On;   // na bramce stoi, nogi daje UpdateStand
         if (_legs.Visible != legs) _legs.Visible = legs;
+        if (G.B.On) UpdateStand();
 
         UpdateRight(dt, duck);
         UpdateLeft(dt, duck);
 
         // Ramiona łączą łokcie z barkami; tułów skręca się za głową tylko trochę.
         var turn = new Basis(Vector3.Up, Mathf.DegToRad(-_pose.Yaw * 0.35f));
-        Stretch(_armR, _right.Elbow, _camT.Origin + turn * new Vector3(0.19f, -0.30f, 0.10f));
-        Stretch(_armL, _left.Elbow, _camT.Origin + turn * new Vector3(-0.19f, -0.30f, 0.10f));
+        var neck = _camT.Origin + ExamShoulder;
+        Stretch(_armR, _right.Elbow, neck + turn * new Vector3(0.19f, -0.30f, 0.10f));
+        Stretch(_armL, _left.Elbow, neck + turn * new Vector3(-0.19f, -0.30f, 0.10f));
 
+        if (G.X.On)
+        {
+            UpdatePhone(dt);
+            UpdatePen();
+            UpdateSheet();
+        }
         UpdateDevice(dt);
         UpdateTubeModel();
         UpdateTin();
@@ -994,7 +1024,7 @@ public partial class PlayerRig : Node3D, IModule
     {
         float x = _hand.X;
         float t = x > 1f ? 1f + (x - 1f) * 0.6f : Mathf.Max(x, -0.05f);
-        var hand = Arc(Mix(Mix(RightRest, RightAsk, _askVis), _camT * RightLap, duck), _camT * RightMouth, _camT * RightArc, t);
+        var hand = Arc(Mix(Mix(G.X.On ? PenHand() : G.B.On ? PitchHand(1f) : RightRest, RightAsk, _askVis), _camT * RightLap, duck), _camT * MouthGrip(), RaiseArc(), t);
 
         float aim = _tubeHand.X;
         if (Mathf.Abs(aim) > 0.001f)
@@ -1014,8 +1044,10 @@ public partial class PlayerRig : Node3D, IModule
         }
         _right.Root.Transform = hand;
 
-        if (_drop > 0) _right.Grip(0.08f, 0.05f, 0.10f, 0.05f, 1f, 16f, dt);
+        if (_drop > 0 || _phoneDrop > 0) _right.Grip(0.08f, 0.05f, 0.10f, 0.05f, 1f, 16f, dt);
         else if (aim > 0.25f) _right.Grip(0.55f, 0.62f, 0.80f, 0.70f, 0f, 22f, dt);
+        else if (G.X.On) ExamGrip(Smooth(t * 1.4f), dt);
+        else if (G.B.On && t < 0.2f) PitchGrip(_right, dt);
         else
         {
             float g = Smooth(t * 1.4f);
@@ -1025,7 +1057,8 @@ public partial class PlayerRig : Node3D, IModule
 
     void UpdateLeft(float dt, float duck)
     {
-        var hand = Mix(Mix(LeftRest, LeftAsk, _askVis), LeftGrip, duck);
+        var hand = Mix(Mix(G.X.On ? LeftExam : G.B.On ? PitchHand(-1f) : LeftRest, LeftAsk, _askVis), LeftGrip, duck);
+        if (G.X.On) hand = PhoneHand(hand);
         if (_pouchT >= 0f) hand = PouchPose(hand);
         hand.Origin += Tremor(2.1f);
         var note = NoteRest;
@@ -1038,10 +1071,11 @@ public partial class PlayerRig : Node3D, IModule
         }
         _note.Transform = note;
 
-        float reach = ReachCurve();
+        float free = 1f - Mathf.Clamp(_phoneHand.X, 0f, 1f);   // telefon schodzi pod blat, zanim ręka zajmie się czym innym
+        float reach = ReachCurve() * free;
         if (reach > 0.001f) hand = Mix(hand, _camT * LeftReach, reach);
 
-        float fist = _coughT > 0f ? Smooth((CoughTime - _coughT) / 0.14f) * Smooth(_coughT / 0.25f) * (1f - Mathf.Clamp(_fan.X, 0f, 1f)) : 0f;
+        float fist = _coughT > 0f ? Smooth((CoughTime - _coughT) / 0.14f) * Smooth(_coughT / 0.25f) * (1f - Mathf.Clamp(_fan.X, 0f, 1f)) * free : 0f;
         if (fist > 0.001f) hand = Mix(hand, _camT * LeftFist, fist);
 
         float sur = _surrender.X;
@@ -1054,12 +1088,14 @@ public partial class PlayerRig : Node3D, IModule
         _left.Root.Transform = hand;
 
         if (_phase == GamePhase.Caught && sur > 0.05f) _left.Grip(0.08f, 0.05f, 0.10f, 0.05f, 1f, 16f, dt);
+        else if (G.X.On && _phoneHand.X > 0.3f) _left.Grip(0.80f, 0.84f, 0.86f, 0.05f, 0.25f, 26f, dt);
         else if (fist > 0.3f) _left.Grip(0.95f, 0.95f, 0.95f, 0.8f, 0f, 22f, dt);
         else if (reach > 0.3f) _left.Grip(0.15f, 0.20f, 0.25f, 0.10f, 0.7f, 16f, dt);
         else if (_fanning) _left.Grip(0f, 0f, 0f, 0.45f, 0f, 20f, dt);
         else if (_pouchT > 0.1f && _pouchT < 1.2f) _left.Grip(0.42f, 0.40f, 0.42f, 0.35f, 0.2f, 20f, dt);
         else if (_askVis > 0.5f) _left.Grip(0.30f, 0.32f, 0.36f, 0.3f, 0f, 14f, dt);   // nawet palce siedzą cicho
         else if (_duck > 0.4f) _left.Grip(0.55f, 0.55f, 0.55f, 0.30f, 0.2f, 18f, dt);
+        else if (G.B.On) PitchGrip(_left, dt);
         else
         {
             // Bębnienie palcami, tym szybsze, im goręcej.
@@ -1163,7 +1199,7 @@ public partial class PlayerRig : Node3D, IModule
             bool vis = slide > 0.001f;
             if (_device.Visible != vis) _device.Visible = vis;
             if (vis) _device.Transform = _right.Root.Transform * Mix(DeviceInSleeve, DeviceInHand, slide);
-            if (_phase == GamePhase.Caught && _phaseT > 0.18f && _duck < 0.1f) StartDrop();
+            if (_phase == GamePhase.Caught && _catchVape && _phaseT > 0.18f && _duck < 0.1f) StartDrop();
         }
         else UpdateDrop(dt);
         UpdateLed();
@@ -1180,16 +1216,16 @@ public partial class PlayerRig : Node3D, IModule
         _dropTo = DeviceFrame(Vector3.Zero, new Vector3(-0.62f, 0f, -0.78f), Vector3.Up).Basis.GetRotationQuaternion().Normalized();
 
         const float g = 9.8f, up = 0.6f;
-        float h = Mathf.Max(0.02f, _dropPos.Y - (DeskY + 0.0105f));
+        float h = Mathf.Max(0.02f, _dropPos.Y - DropFloor);
         _dropHit = (up + Mathf.Sqrt(up * up + 2f * g * h)) / g;
-        var target = new Vector3(-2.28f, 0f, 3.44f);
+        var target = G.B.On ? PitchDrop() : new Vector3(-2.28f, 0f, 3.44f);
         _dropVel = new Vector3((target.X - _dropPos.X) / _dropHit, up, (target.Z - _dropPos.Z) / _dropHit);
     }
 
     void UpdateDrop(float dt)
     {
         _dropT += dt;
-        const float floor = DeskY + 0.0105f;
+        float floor = DropFloor;
         if (_drop == 1)
         {
             _dropVel.Y -= 9.8f * dt;

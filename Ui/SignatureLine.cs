@@ -6,13 +6,14 @@ namespace OstatniaLawka;
 public partial class SignatureLine : Control
 {
     public const float W = 330f, H = 96f;
-    string _who = "";
+    string _who = "", _role = "";
 
     public SignatureLine() => MouseFilter = MouseFilterEnum.Ignore;
 
-    public void Fill(string who)
+    public void Fill(string who, string role = "prowadzącego")
     {
         _who = who;
+        _role = role;
         QueueRedraw();
     }
 
@@ -31,6 +32,6 @@ public partial class SignatureLine : Control
         DrawPolyline(curl, UiKit.RedPen, 2.4f, true);
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         DrawLine(new Vector2(20f, 64f), new Vector2(W - 20f, 64f), UiKit.InkSoft, 1.5f);
-        UiKit.WriteIn(this, UiKit.Plain, "podpis prowadzącego", 20f, 88f, W - 40f, 20, UiKit.InkSoft, HorizontalAlignment.Center);
+        UiKit.WriteIn(this, UiKit.Plain, $"podpis {_role}", 20f, 88f, W - 40f, 20, UiKit.InkSoft, HorizontalAlignment.Center);
     }
 }
