@@ -233,7 +233,7 @@ public partial class Game : Node3D
 
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusOut && _dev == null && G.S.Phase == GamePhase.Playing) Pause();
+        if (what == NotificationApplicationFocusOut && _dev == null && _online == null && G.S.Phase == GamePhase.Playing) Pause();
     }
 
     void ReadInput()

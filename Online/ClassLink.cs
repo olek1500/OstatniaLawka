@@ -6,28 +6,37 @@ using System.Security.Cryptography;
 
 namespace OstatniaLawka;
 
-// Gospodarz symuluje mecz niezależnie od wybranej roli. Klient wysyła tylko gesty i wybór miejsca.
+/// To, co gracz wysyła gospodarzowi: gesty, wzrok w stopniach, a prowadzący także pozycję (x, z).
+internal struct ClassPad
+{
+    public byte Flags, Lung;
+    public float Yaw, Pitch;
+    public Vector2 Pos;
+}
+
+// Gospodarz symuluje rundę niezależnie od wybranej roli. Klient wysyła tylko gesty, wzrok i wybór miejsca.
 internal sealed class ClassLink : IDisposable
 {
-    const byte Version = 2;
-    const int Size = 16 + 5 * LessonMatch.Seats + 2;
+    const byte Version = 3;
+    const int InSize = 16, Head = 29, Per = 10, Size = Head + Per * LessonMatch.Seats;
     public const int Lecturer = LessonMatch.Seats;
     readonly TcpServer _server = new();
     readonly ClassTunnel _tunnel = new();
     readonly List<Connection> _connections = new();
     readonly int[] _roles = new int[Lecturer + 1];
-    readonly byte[] _input = new byte[Lecturer + 1];
+    readonly ClassPad[] _pads = new ClassPad[Lecturer + 1];
     public readonly LessonMatch Match = new();
     public bool Host { get; private set; }
     public int Seat { get; private set; } = -1;
     public bool Teacher => Seat == Lecturer;
+    public byte Round => _round;
     public string Invite => _tunnel.Invite;
     public string ErrorText = "";
     public bool Occupied(int role) => _roles[role] != 0;
     public bool CanStart => Host && Occupied(Lecturer) && Match.Count > 0;
     float _send, _opening;
-    int _next = 2, _choice = -1, _call = -1;
-    byte _round;
+    int _next = 2, _choice = -1;
+    byte _round, _callSeq, _callSeat;
     string _secret = "";
 
     sealed class Connection : IDisposable
@@ -36,6 +45,7 @@ internal sealed class ClassLink : IDisposable
         public int Id;
         public float Silence;
         public bool SentKey;
+        public byte Call;
         public void Dispose()
         {
             Socket.Close();
@@ -64,7 +74,8 @@ internal sealed class ClassLink : IDisposable
     {
         if (!CanStart || Match.Stage == LessonMatch.Phase.Playing) return;
         _round++;
-        Array.Clear(_input);
+        Array.Clear(_pads);
+        _pads[Lecturer] = new ClassPad { Pos = LessonMatch.Spawn, Yaw = 180f };
         Match.Start();
         _send = 0;
     }
@@ -94,12 +105,32 @@ internal sealed class ClassLink : IDisposable
         _send = 0;
     }
 
+    /// Prowadzący wskazuje ławkę. Rozstrzyga gospodarz; klient tylko zgłasza.
     public void Accuse(int index)
     {
         if (!Teacher || (uint)index >= Lecturer || Match.Stage != LessonMatch.Phase.Playing) return;
         if (Host) Match.Accuse(index);
-        else { _call = index; _send = 0; }
+        else { _callSeq++; _callSeat = (byte)(index + 1); _send = 0; }
     }
+
+    static short Short(byte[] b, int at) => (short)(b[at] | b[at + 1] << 8);
+    static int Word(byte[] b, int at) => b[at] | b[at + 1] << 8;
+
+    static void Put(byte[] b, int at, float value)
+    {
+        short v = (short)Math.Clamp(MathF.Round(value), -32767f, 32767f);
+        b[at] = (byte)v;
+        b[at + 1] = (byte)(v >> 8);
+    }
+
+    static void PutWord(byte[] b, int at, float value)
+    {
+        int v = (int)Math.Clamp(MathF.Round(value), 0f, 65535f);
+        b[at] = (byte)v;
+        b[at + 1] = (byte)(v >> 8);
+    }
+
+    static byte Unit(float value, float scale) => (byte)Math.Clamp(MathF.Round(value * scale), 0f, 255f);
 
     bool Receive(Connection c, byte[] data)
     {
@@ -114,18 +145,53 @@ internal sealed class ClassLink : IDisposable
             Refresh();
             return true;
         }
-        if (data.Length != 5 || data[0] != Version || data[2] > 4 || data[3] > Lecturer + 1 || data[4] > Lecturer) return false;
+        if (data.Length != InSize || data[0] != Version || data[2] > Lecturer + 1 || data[13] > Lecturer) return false;
         if (data[1] != _round) return true;
         if (Match.Stage != LessonMatch.Phase.Playing)
         {
-            if (data[3] != 0) Move(c.Id, data[3] - 1);
+            if (data[2] != 0) Move(c.Id, data[2] - 1);
             return true;
         }
         int role = Array.IndexOf(_roles, c.Id);
         if (role < 0) return false;
-        _input[role] = data[2];
-        if (role == Lecturer && data[4] != 0) Match.Accuse(data[4] - 1);
+        _pads[role] = new ClassPad
+        {
+            Flags = data[3], Lung = data[14],
+            Yaw = Mathf.Clamp(Short(data, 4) / 100f, -180f, 180f), Pitch = Mathf.Clamp(Short(data, 6) / 100f, -89f, 89f),
+            Pos = new Vector2(Short(data, 8) / 1000f, Short(data, 10) / 1000f),
+        };
+        if (data[12] != c.Call)
+        {
+            c.Call = data[12];
+            if (role == Lecturer && data[13] != 0)
+            {
+                Feed();                 // wskazanie liczy się dla wzroku z tego samego pakietu
+                Match.Accuse(data[13] - 1);
+            }
+        }
         return true;
+    }
+
+    /// Ostatnie wejście graczy trafia do symulacji.
+    void Feed()
+    {
+        for (int i = 0; i < Lecturer; i++)
+        {
+            var p = Match.Class[i];
+            var pad = _pads[i];
+            p.Flags = pad.Flags;
+            p.Report = pad.Lung / 255f;
+            p.Yaw = pad.Yaw;
+            p.Pitch = pad.Pitch;
+        }
+        var t = _pads[Lecturer];
+        Match.InPos = t.Pos;
+        Match.InYaw = Mathf.DegToRad(t.Yaw);
+        Match.InPitch = Mathf.DegToRad(t.Pitch);
+        Match.InWrite = (t.Flags & LessonMatch.Write) != 0;
+        // Wzrok jest potrzebny od razu, pozycję dogania Step z ograniczeniem prędkości.
+        Match.Yaw = Match.InYaw;
+        Match.Pitch = Mathf.Clamp(Match.InPitch, -1.3f, 1.3f);
     }
 
     bool Poll(Connection c, float dt)
@@ -147,11 +213,16 @@ internal sealed class ClassLink : IDisposable
             if (!Receive(c, ws.GetPacket())) return false;
             c.Silence = 0;
         }
-        if (Host && c.Id != 0 && c.Silence > 0.6f) _input[Array.IndexOf(_roles, c.Id)] = 0;
+        if (Host && c.Id != 0 && c.Silence > 0.6f)
+        {
+            // cisza na łączu: gracz niczego nie trzyma, prowadzący nie pisze
+            int role = Array.IndexOf(_roles, c.Id);
+            if (role >= 0) _pads[role].Flags = 0;
+        }
         return true;
     }
 
-    public void Tick(float dt, int action, bool write)
+    public void Tick(float dt, ClassPad pad)
     {
         if (Host)
         {
@@ -178,12 +249,14 @@ internal sealed class ClassLink : IDisposable
                 Refresh();
             }
         }
-        byte held = (byte)(Teacher ? (write ? 4 : 0) : action);
         if (Host)
         {
-            _input[Seat] = held;
-            for (int i = 0; i < Lecturer; i++) Match.Class[i].Held = _input[i];
-            Match.Step(dt, _input[Lecturer] == 4);
+            if (Match.Stage == LessonMatch.Phase.Playing)
+            {
+                if (Seat >= 0) _pads[Seat] = pad;
+                Feed();
+            }
+            Match.Step(dt);
         }
         _send -= dt;
         if (_send > 0) return;
@@ -197,62 +270,98 @@ internal sealed class ClassLink : IDisposable
             }
             else if (Seat >= 0)
             {
-                c.Socket.Send(new byte[] { Version, _round, held, (byte)(_choice + 1), (byte)(_call + 1) });
-                _choice = _call = -1;
+                var b = new byte[InSize];
+                b[0] = Version; b[1] = _round; b[2] = (byte)(_choice + 1); b[3] = pad.Flags;
+                Put(b, 4, pad.Yaw * 100f); Put(b, 6, pad.Pitch * 100f);
+                Put(b, 8, pad.Pos.X * 1000f); Put(b, 10, pad.Pos.Y * 1000f);
+                b[12] = _callSeq; b[13] = _callSeat; b[14] = pad.Lung;
+                c.Socket.Send(b);
+                _choice = -1;
             }
         }
     }
 
-    // Pełna migawka co 50 ms. Klient dostaje tylko własny cel i widoczne gesty innych.
+    // Pełna migawka co 50 ms. Cel i własną chmurę zna tylko właściciel ławki, reszta widzi wyłącznie gesty.
     byte[] StateFor(int seat)
     {
         var m = Match;
         var b = new byte[Size];
+        bool open = m.Stage != LessonMatch.Phase.Playing;
         b[0] = Version; b[1] = _round; b[2] = (byte)seat; b[3] = (byte)m.Stage;
-        b[4] = (byte)Math.Ceiling(m.Left); b[5] = (byte)(m.Board * 5);
-        b[6] = (byte)(m.Watching + 1); b[7] = (byte)(m.Report + 1);
-        b[8] = (byte)(m.ReportTime * 50); b[9] = (byte)(m.LastCall + 1);
-        b[10] = (byte)(m.CallTime * 50); b[11] = (byte)(m.Correct ? 1 : 0);
-        b[12] = (byte)(m.Writing ? 1 : 0); b[13] = (byte)(m.Turn * 100);
-        if (seat < Lecturer)
-        {
-            b[14] = (byte)m.Class[seat].First;
-            b[15] = (byte)(m.Class[seat].Attention * 100);
-        }
-        b[^2] = (byte)(Occupied(Lecturer) ? 1 : 0);
-        b[^1] = (byte)(m.Cooldown * 50);
+        PutWord(b, 4, m.Left * 100f);
+        PutWord(b, 6, m.Board / LessonMatch.BoardSeconds * 65535f);
+        b[8] = (byte)(Occupied(Lecturer) ? 1 : 0);
+        b[9] = (byte)(m.TeacherWon ? 1 : 0);
+        b[10] = (byte)m.End;
+        Put(b, 11, m.Pos.X * 1000f); Put(b, 13, m.Pos.Y * 1000f);
+        Put(b, 15, Mathf.RadToDeg(Mathf.Wrap(m.Yaw, -Mathf.Pi, Mathf.Pi)) * 100f);
+        Put(b, 17, Mathf.RadToDeg(m.Pitch) * 100f);
+        b[19] = (byte)m.State;
+        b[20] = Unit(m.Cooldown, 50f);
+        b[21] = m.Calls;
+        b[22] = (byte)(m.LastCall + 1);
+        b[23] = (byte)(m.Correct ? 1 : 0);
+        b[24] = (byte)m.Snitch;
+        b[25] = (byte)(m.Target + 1);
+        b[26] = Unit(m.StepT, 50f);
+        b[27] = Unit(m.Seen, 100f);
+        b[28] = m.Said;
         for (int i = 0; i < m.Class.Length; i++)
         {
-            int k = 16 + 5 * i;
+            int k = Head + Per * i;
             var p = m.Class[i];
+            bool mine = open || i == seat;
             b[k] = (byte)(p.Peer != 0 ? 1 : 0);
-            b[k + 1] = (byte)(p.Caught ? 1 : 0);
-            b[k + 2] = (byte)(p.Active && p.Held == p.Task ? p.Held : 0);
-            b[k + 3] = (byte)(p.Work * 10);
-            b[k + 4] = (byte)(p.Evidence * 100);
+            b[k + 1] = (byte)((p.Caught ? 1 : 0) | (p.Done ? 2 : 0));
+            b[k + 2] = p.Flags;
+            Put(b, k + 3, p.Yaw * 100f);
+            b[k + 5] = (byte)(sbyte)Math.Clamp(MathF.Round(p.Pitch), -90f, 90f);
+            b[k + 6] = Unit(p.Lung, 255f);
+            b[k + 7] = mine ? Unit(p.Goal, 255f) : (byte)0;
+            b[k + 8] = mine ? Unit(p.Cloud, 255f) : (byte)0;
+            b[k + 9] = p.Mark;
         }
         return b;
     }
 
     bool ReadState(byte[] b)
     {
-        if (b.Length != Size || b[0] != Version || b[2] > Lecturer || b[3] > 2 ||
-            b[6] > LessonMatch.Seats || b[7] > LessonMatch.Seats || b[9] > LessonMatch.Seats || b[14] > 2) return false;
+        if (b.Length != Size || b[0] != Version || b[2] > Lecturer || b[3] > 2 || b[10] > 3 || b[19] > 4 ||
+            b[22] > LessonMatch.Seats || b[24] > 3 || b[25] > LessonMatch.Seats) return false;
         var m = Match;
         _round = b[1]; Seat = b[2]; m.Stage = (LessonMatch.Phase)b[3];
-        m.Left = b[4]; m.Board = b[5] / 5f;
-        m.Watching = b[6] - 1; m.Report = b[7] - 1; m.ReportTime = b[8] / 50f;
-        m.LastCall = b[9] - 1; m.CallTime = b[10] / 50f;
-        m.Correct = b[11] != 0; m.Writing = b[12] != 0; m.Turn = b[13] / 100f;
-        if (!Teacher) { m.Class[Seat].First = b[14]; m.Class[Seat].Attention = b[15] / 100f; }
-        _roles[Lecturer] = b[^2];
-        m.Cooldown = b[^1] / 50f;
+        m.Left = Word(b, 4) / 100f;
+        m.Board = Word(b, 6) / 65535f * LessonMatch.BoardSeconds;
+        _roles[Lecturer] = b[8];
+        m.TeacherWon = b[9] != 0;
+        m.End = (LessonMatch.Ending)b[10];
+        m.Pos = new Vector2(Short(b, 11) / 1000f, Short(b, 13) / 1000f);
+        m.Yaw = Mathf.DegToRad(Short(b, 15) / 100f);
+        m.Pitch = Mathf.DegToRad(Short(b, 17) / 100f);
+        m.State = (LessonMatch.Pose)b[19];
+        m.Cooldown = b[20] / 50f;
+        m.Calls = b[21];
+        m.LastCall = b[22] - 1;
+        m.Correct = b[23] != 0;
+        m.Snitch = b[24];
+        m.Target = b[25] - 1;
+        m.StepT = b[26] / 50f;
+        m.Seen = b[27] / 100f;
+        m.Said = b[28];
         for (int i = 0; i < m.Class.Length; i++)
         {
-            int k = 16 + 5 * i;
+            int k = Head + Per * i;
             var p = m.Class[i];
-            p.Peer = _roles[i] = b[k]; p.Caught = b[k + 1] != 0;
-            p.Held = b[k + 2]; p.Work = b[k + 3] / 10f; p.Evidence = b[k + 4] / 100f;
+            p.Peer = _roles[i] = b[k];
+            p.Caught = (b[k + 1] & 1) != 0;
+            p.Done = (b[k + 1] & 2) != 0;
+            p.Flags = b[k + 2];
+            p.Yaw = Short(b, k + 3) / 100f;
+            p.Pitch = (sbyte)b[k + 5];
+            p.Lung = b[k + 6] / 255f;
+            p.Goal = b[k + 7] / 255f;
+            p.Cloud = b[k + 8] / 255f;
+            p.Mark = b[k + 9];
         }
         return true;
     }

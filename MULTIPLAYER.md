@@ -7,11 +7,48 @@
 
 ## Zasady
 
-Runda trwa maksymalnie 90 sekund.
-- Prowadzący trzyma spację, żeby zapisywać tablicę. Po 36 sekundach pisania tablica jest pełna. Puść spację, poczekaj na obrót i wciśnij numer ławki 1–4 w górnym rzędzie klawiatury, żeby złapać studenta. Za pomyłkę czekasz 3 sekundy.
-- Studenci przytrzymują klawisz wskazany na dole ekranu. F – telefon, S – drzemka, E – ściąga. Każde zadanie wymaga łącznie 7 sekund. Możesz puścić i wrócić do niego później. Przez 0,85 s po przerwaniu nadal możesz wpaść.
-- Kapuś AI zmienia obserwowaną ławkę. Przy pełnym podejrzeniu zgłasza studenta i daje prowadzącemu 2,4 s na reakcję.
-- Studenci wygrywają, jeśli choć jeden ukończy trzy zadania albo dzwonek zastanie niepełną tablicę. Prowadzący wygrywa, jeśli zapisze tablicę i nikt nie ukończy kompletu.
+Runda to pierwsza lekcja z gry solo (analiza matematyczna) w tej samej sali, tylko prowadzącym jest gracz. Trwa 2 minuty. Wszyscy grają tym samym sprzętem: ulepszenia i przedmioty ze sklepiku nie działają, a postęp i zapis gry solo nie są ruszane.
+
+### Student
+
+Siedzisz w jednej z czterech ławek z tyłu sali i grasz tak jak w grze solo, z tymi samymi rękami, urządzeniem i dymem.
+
+| Sterowanie | Co robi |
+| --- | --- |
+| Mysz | rozglądanie się |
+| LPM albo spacja (trzymaj) | urządzenie do ust i wdech |
+| PPM albo E (trzymaj) | wydech |
+| Ctrl albo S (trzymaj) | schowanie się pod ławkę |
+| F (trzymaj) | wachlowanie zeszytem |
+
+- Cel to pięć pełnych buchów. Za długi wdech albo za długie trzymanie dymu kończy się kaszlem i buch przepada.
+- Zaliczasz, gdy cel jest pełny, płuca puste, a chmura wokół Ciebie zniknęła. Od tej chwili nic Ci nie grozi.
+- Okna w multiplayerze się nie otwiera. Zostaje wachlowanie i wydech pod ławką.
+- Oczy na górze ekranu pokazują, czy prowadzący patrzy w Twoją stronę. Słychać też jego kroki i to, że przestał pisać.
+- Kapuś AI siedzi w środku sali. Gdy się odwraca, patrzy na jedną ławkę. Jeśli przez 0,7 s zobaczy urządzenie albo dym, donosi.
+
+### Prowadzący
+
+Chodzisz po sali i patrzysz własnymi oczami. Nie ma podpisów nad głowami ani wskaźników winy: widzisz tylko to, co widać w sali.
+
+| Sterowanie | Co robi |
+| --- | --- |
+| Mysz | rozglądanie się |
+| WASD albo strzałki | chodzenie: przód sali, dwa przejścia między ławkami, pas przy drzwiach i tył za ostatnim rzędem |
+| LPM albo spacja (trzymaj, z przodu sali) | podejście do tablicy i pisanie |
+| PPM albo E | wskazanie studenta, w którego celujesz |
+
+- Tablicę zapełnia 50 sekund pisania. Gdy piszesz, stoisz tyłem i nie widzisz sali. Po puszczeniu przycisku odwrót trwa 0,7 s.
+- Wskazanie jest trafne, jeśli w tej chwili widać u studenta dowód: urządzenie w ręce, wydech, chmurę dymu albo wachlowanie dymu. To, co dzieje się pod ławką, widać dopiero z około 2 metrów.
+- Po donosie kapusia masz około 3 sekund, żeby wskazać tego, kogo kapuś pokazuje ręką. Donos działa, dopóki student ma dym w płucach albo wokół siebie.
+- Fałszywy alarm blokuje wskazywanie na 4 sekundy.
+
+### Kto wygrywa
+
+- Studenci wygrywają od razu, gdy zaliczy połowa z nich (zaokrąglając w górę), albo przy dzwonku, jeśli tablica nie jest zapisana do końca.
+- Prowadzący wygrywa od razu, gdy złapie tylu studentów, że połowa nie może już zaliczyć, albo przy dzwonku, jeśli tablica jest pełna.
+- Złapany student odpada do końca rundy i może tylko patrzeć.
+- O wpadkach, celu, dymie i kapusiu rozstrzyga komputer gospodarza. Klienci wysyłają tylko swoje gesty, wzrok i pozycję prowadzącego; prędkość i teren chodzenia są sprawdzane.
 - Esc oznacza wyjście z pokoju. Gdy gospodarz wychodzi, zamyka pokój. Po rozpoczęciu rundy dołączanie jest zablokowane.
 
 ## Sieć
@@ -27,6 +64,9 @@ Wymagane są Godot 4.8 .NET, szablony eksportu .NET dla Windows i SDK .NET 10. U
 ## Test z dwoma komputerami
 
 - Załóż pokój i sprawdź, czy kod z błędną końcówką jest odrzucany. Następnie dołącz prawidłowym kodem, wybierz trzecią ławkę i zacznij grę.
-- Przytrzymaj wskazany klawisz do zgłoszenia przez AI, wskaż 3 jako prowadzący i dokończ tablicę. Obie strony powinny zobaczyć wygraną prowadzącego.
-- Zamień się rolą z drugą osobą, zagraj rewanż i tym razem wykonaj trzy zadania bez złapania. Obie strony powinny zobaczyć wygraną studentów.
+- Jako student weź bucha i wypuść dym nad ławką. Prowadzący powinien zobaczyć urządzenie przy ustach i kłęby dymu w tym samym miejscu, a student sylwetkę prowadzącego chodzącą po sali i piszącą na tablicy.
+- Jako prowadzący wyceluj w studenta z chmurą i kliknij PPM. Obie strony powinny zobaczyć wpadkę: student podnosi ręce, runda kończy się wygraną prowadzącego.
+- Wskaż studenta, który nic nie robi. Powinien pojawić się fałszywy alarm i 4 sekundy blokady.
+- Zamień się rolą z drugą osobą, zagraj rewanż i tym razem zrób cel, gdy prowadzący pisze, a dym rozwiej zeszytem. Obie strony powinny zobaczyć wygraną studentów.
+- Poczekaj jako student z urządzeniem przy ustach, aż kapuś się odwróci. Prowadzący powinien usłyszeć donos i zobaczyć, kogo kapuś pokazuje.
 - Opuść pokój jako host. Sprawdź powrót drugiego gracza do ekranu dołączania i możliwość uruchomienia gry solo.

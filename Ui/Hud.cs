@@ -23,6 +23,10 @@ public partial class Hud : CanvasLayer, IModule
     /// Podpina Game: lekcja po wyjściu ze sklepiku (-1 = menu) oraz kwestia sprzedawczyni i ile sekund jeszcze ma wisieć.
     public Func<int>? PendingLevel;
     public Func<(string Line, float Time)>? ShopLine;
+    /// Multiplayer: rundą i wynikiem rządzi OnlineRoom, więc kartka z wynikiem się nie otwiera.
+    public bool Online;
+    /// Multiplayer: okna nie da się uchylić, więc karta okna znika. Wołać po ResetForLevel.
+    public void HideWindow() => _play.HideWindow();
 
     public void Build()
     {
@@ -94,7 +98,7 @@ public partial class Hud : CanvasLayer, IModule
         _play.Tick(dt, _phase == GamePhase.Playing);
         _finale.Tick(dt);
 
-        if (_resultIn < 0f) return;
+        if (Online || _resultIn < 0f) return;
         _resultIn -= dt;
         if (_resultIn >= 0f) return;
         _play.Leave();

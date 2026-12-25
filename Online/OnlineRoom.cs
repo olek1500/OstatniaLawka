@@ -4,34 +4,38 @@ using System.Linq;
 
 namespace OstatniaLawka;
 
+/// Multiplayer: lobby na kartce i runda w prawdziwej sali z gry solo. Widok sali i sterowanie są w ClassView.cs.
 public partial class OnlineRoom : Node3D
 {
     readonly Game _game;
     ClassLink? _link;
     readonly CanvasLayer _layer = new() { Layer = 15 };
-    readonly Camera3D _cam = new() { Fov = 68, Near = 0.06f };
-    readonly StudentModel[] _students = new StudentModel[5];
-    readonly Label3D[] _names = new Label3D[5];
-    readonly TeacherModel _teacher = new();
     readonly LineEdit _ip = new() { PlaceholderText = "Wklej kod od znajomego", MaxLength = 100 };
     PanelContainer _paper = null!;
-    Label _title = null!, _help = null!, _status = null!, _top = null!, _bottom = null!, _notice = null!;
+    Label _title = null!, _help = null!, _status = null!;
     InkButton _host = null!, _join = null!, _start = null!, _back = null!;
-    bool _playing;
-    float _time;
     readonly InkButton[] _places = new InkButton[5];
     HBoxContainer _row = null!;
     InkButton _copy = null!;
     float _copied;
-    static readonly string[] Tasks = { "", "telefon", "drzemka", "ściąga" };
-    static readonly string[] Keys = { "", "F", "S", "E" };
+
+    // Runda: celownik, czas i krótkie podpowiedzi. Student ma do tego zwykły HUD z gry solo.
+    Control _hud = null!;
+    Label _aim = null!, _tag = null!, _note = null!, _hint = null!;
+    float _noteT;
+    bool _playing;
+    byte _round;
+
+    // Plecak z gry solo czeka poza salą: w multiplayerze każdy gra tym samym sprzętem. Nic z tego nie trafia do zapisu.
+    readonly int[] _bag = new int[6];
+    bool _stashed;
 
     public OnlineRoom(Game game) { _game = game; }
 
     public void Open()
     {
         AddChild(_layer);
-        var root = UiKit.Full(new Control { Theme = UiKit.SharedTheme });
+        var root = UiKit.Full(new Control { Theme = UiKit.SharedTheme, MouseFilter = Control.MouseFilterEnum.Ignore });
         _layer.AddChild(root);
         var shade = UiKit.Full(new ColorRect { Color = new Color(0.06f, 0.09f, 0.17f, 0.6f) });
         root.AddChild(shade);
@@ -50,7 +54,7 @@ public partial class OnlineRoom : Node3D
             return label;
         }
         _title = Text(38, UiKit.Ink, UiKit.HandBold);
-        _help = Text(23, UiKit.InkSoft, UiKit.Plain);
+        _help = Text(21, UiKit.InkSoft, UiKit.Plain);
         _host = UiKit.Btn("Utwórz lobby", true, () => ConnectTo(null));
         box.AddChild(_host);
         _ip.CustomMinimumSize = new Vector2(0, 52);
@@ -81,48 +85,126 @@ public partial class OnlineRoom : Node3D
         _back = UiKit.Btn("Wróć do menu", false, Back);
         box.AddChild(_back);
 
-        Label Strip(float anchor, float y, float width, int size, Color bg)
+        _hud = UiKit.Full(new Control { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false });
+        root.AddChild(_hud);
+        Label Tag(float y, float width, int size, Color bg)
         {
-            var panel = UiKit.Place(new PanelContainer(), 0.5f, anchor, -width / 2, y, width, 62);
-            panel.AddThemeStyleboxOverride("panel", UiKit.PaperBox(bg, 16, 8));
-            root.AddChild(panel);
+            var panel = UiKit.Place(new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 0.5f, 0f, -width / 2, y, width, 44);
+            panel.AddThemeStyleboxOverride("panel", UiKit.PaperBox(bg, 16, 6));
+            _hud.AddChild(panel);
             var label = UiKit.Lbl("", size, UiKit.Ink, UiKit.PlainBold);
             label.HorizontalAlignment = HorizontalAlignment.Center;
             panel.AddChild(label);
             return label;
         }
-        _top = Strip(0, 14, 1020, 23, UiKit.Paper);
-        _bottom = Strip(1, -84, 1240, 22, UiKit.Paper);
-        _notice = Strip(0, 92, 690, 22, UiKit.Note);
-        AddChild(_cam);
+        Label Loose(string text, int size, float ay, float y)
+        {
+            var label = UiKit.Place(UiKit.Lbl(text, size, Colors.White, UiKit.PlainBold), 0.5f, ay, -500, y, 1000, 40);
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.AddThemeConstantOverride("outline_size", 7);
+            label.AddThemeColorOverride("font_outline_color", new Color(0.05f, 0.07f, 0.12f, 0.85f));
+            _hud.AddChild(label);
+            return label;
+        }
+        _tag = Tag(16, 330, 21, UiKit.Paper);
+        _note = Tag(70, 620, 21, UiKit.Note);
+        _aim = Loose("+", 30, 0.5f, -21);
+        _hint = Loose("", 20, 1f, -62);
+
+        foreach (ItemId id in Enum.GetValues<ItemId>())
+        {
+            _bag[(int)id] = Inventory.Has(id);
+            Inventory.Set(id, 0);
+        }
+        _stashed = true;
         BuildClass();
         ResetLobby("");
     }
 
-    void ShowGame(bool play)
+    void Restore()
     {
-        _playing = play;
-        _paper.GetParent<Control>().Visible = !play;
-        foreach (var label in new[] { _top, _bottom, _notice }) label.GetParent<Control>().Visible = play;
-        _game.Students.Visible = _game.Player.Visible = _game.Teacher.Visible = !play;
-        foreach (var s in _students) s.Visible = play;
-        _teacher.Visible = play;
-        if (play)
-        {
-            _cam.Current = true;
-            _game.Room.SetBoard(Levels.All[0]);
-            GetViewport().GuiReleaseFocus();
-        }
-        else _game.Player.Cam.Current = true;
+        ClearClass();
+        _game.Hud.Online = false;
+        if (!_stashed) return;
+        _stashed = false;
+        foreach (ItemId id in Enum.GetValues<ItemId>()) Inventory.Set(id, _bag[(int)id]);
     }
+
+    void Note(string text, float seconds)
+    {
+        _note.Text = text;
+        _noteT = seconds;
+    }
+
+    // ---------- runda ----------
+
+    void BeginRound()
+    {
+        var link = _link!;
+        bool student = !link.Teacher;
+        _playing = true;
+        _round = link.Round;
+        // Pierwsza lekcja z gry solo, tylko dłuższa, z kapusiem i bez prowadzącego AI.
+        var cfg = Levels.All[0] with { Duration = LessonMatch.Duration, GainPerPuff = LessonMatch.Gain, Snitch = true };
+        _game.ResetFor(cfg);
+        _game.Teacher.Visible = false;
+        SeatClass(link);
+        _game.Player.Visible = student;
+        _game.Hud.Online = true;
+        _game.Hud.Visible = student;
+        _game.Hud.HideWindow();
+        _game.SetPhase(GamePhase.Playing);
+        _cam.Environment = _game.Player.Cam.Environment;
+        _cam.Attributes = _game.Player.Cam.Attributes;
+        if (!student) _cam.Current = true;
+
+        _paper.GetParent<Control>().Visible = false;
+        _hud.Visible = true;
+        GetViewport().GuiReleaseFocus();
+        var box = _note.GetParent<Control>();
+        if (student)
+        {
+            UiKit.Place(box, 1f, 1f, -646, -70, 620, 44);
+            Note("LPM wdech   ·   PPM wydech   ·   Ctrl pod ławkę   ·   F zeszyt", 10f);
+        }
+        else
+        {
+            UiKit.Place(box, 0.5f, 0f, -310, 70, 620, 44);
+            Note("Zapisz tablicę przed dzwonkiem i nie daj sali zaliczyć.", 7f);
+        }
+    }
+
+    void EndRound()
+    {
+        _playing = false;
+        ClearClass();
+        _game.Hud.Online = false;
+        _game.Hud.Visible = false;
+        _game.Player.Visible = true;
+        _game.ResetFor(Levels.All[0]);
+        _game.SetPhase(GamePhase.Menu);
+        _hud.Visible = false;
+        _paper.GetParent<Control>().Visible = true;
+    }
+
+    /// Zmiana fazy w trakcie rundy: gra solo oddaje wtedy kursor, a tu mysz dalej rozgląda się po sali.
+    void Phase(GamePhase phase)
+    {
+        _game.SetPhase(phase);
+        Input.MouseMode = Input.MouseModeEnum.Captured;
+        if (_link is { Teacher: true }) _cam.Current = true;
+    }
+
+    // ---------- lobby ----------
 
     void ResetLobby(string message)
     {
         _link?.Dispose();
         _link = null;
-        ShowGame(false);
+        if (_playing) EndRound();
         _title.Text = "Ostatnia ławka  /  Multiplayer";
-        _help.Text = "2–5 osób   •   90 sekund   •   Kapuś AI\nZałóż pokój i wyślij znajomym kod albo wklej ich zaproszenie.\nGra testowa przez tymczasowy tunel Cloudflare.";
+        _help.Text = "2–5 osób   •   lekcja analizy, 2 minuty   •   Kapuś AI\nZałóż pokój i wyślij znajomym kod albo wklej ich zaproszenie.\nGra testowa przez tymczasowy tunel Cloudflare.";
         _copy.Visible = _row.Visible = false;
         _copied = 0;
         _host.Visible = _ip.Visible = _join.Visible = true;
@@ -159,11 +241,18 @@ public partial class OnlineRoom : Node3D
 
     void Back()
     {
-        if (_link != null) ResetLobby("");
-        else _game.CloseOnline();
+        if (_link != null) { ResetLobby(""); return; }
+        Restore();
+        _game.CloseOnline();
     }
 
-    public override void _ExitTree() => _link?.Dispose();
+    public override void _ExitTree()
+    {
+        _link?.Dispose();
+        if (!_stashed) return;
+        _stashed = false;
+        foreach (ItemId id in Enum.GetValues<ItemId>()) Inventory.Set(id, _bag[(int)id]);
+    }
 
     void Lobby()
     {
@@ -188,74 +277,97 @@ public partial class OnlineRoom : Node3D
             : link.Seat < 0 ? "Łączenie…" : $"Lobby   •   {m.Count + (link.Occupied(4) ? 1 : 0)}/5 graczy";
         if (results)
         {
-            _help.Text = $"Tablica  {m.Board / LessonMatch.BoardSeconds:P0}\n" + string.Join("\n", m.Class.Select((p, i) =>
-                p.Peer == 0 ? "" : $"Ławka {i + 1}   ·   {(p.Done ? "cel wykonany" : p.Caught ? "złapany" : "koniec czasu")}   ·   {(int)(p.Work / LessonMatch.TaskSeconds)}/3").Where(s => s != ""));
+            string why = m.End switch
+            {
+                LessonMatch.Ending.Bell => m.TeacherWon ? "Dzwonek. Tablica zapisana, a zaliczeń za mało." : "Dzwonek. Prowadzący nie zdążył zapisać tablicy.",
+                LessonMatch.Ending.Passed => "Połowa sali zrobiła swoje pod nosem prowadzącego.",
+                LessonMatch.Ending.Caught => "Za dużo wpadek, żeby sala mogła jeszcze zaliczyć.",
+                _ => "",
+            };
+            _help.Text = $"{why}\nTablica  {m.Board / LessonMatch.BoardSeconds:P0}\n" + string.Join("\n", m.Class.Select((p, i) =>
+                p.Peer == 0 ? "" : $"Ławka {i + 1}   ·   {(p.Done ? "zaliczone" : p.Caught ? "wpadka" : "bez zaliczenia")}   ·   cel {p.Goal:P0}").Where(s => s != ""));
         }
         else
         {
-            _help.Text = link.Seat < 0 ? "Sprawdzam zaproszenie…" :
-                (link.Teacher ? "Zapisz tablicę i powstrzymaj studentów. Trzymaj SPACJĘ, żeby pisać. Puść i wskaż klawiszem 1–4 osobę przyłapaną na gorącym uczynku. Za pomyłkę tracisz 3 s."
-                : "Wykonaj trzy tajne zadania. Trzymaj wskazany klawisz i puść, zanim prowadzący Cię zauważy. Uważaj na kapusia! Wygrywacie też, gdy tablica pozostanie niepełna.");
+            _help.Text = link.Seat < 0 ? "Sprawdzam zaproszenie…" : link.Teacher
+                ? "Prowadzisz analizę. WASD chodzisz po sali, myszą się rozglądasz. Przy tablicy trzymaj LPM, żeby pisać. Widzisz urządzenie albo dym? Wyceluj w winnego i kliknij PPM. Fałszywy alarm kosztuje 4 s. Wygrywasz, gdy wyłapiesz tylu, że połowa sali już nie zaliczy, albo gdy do dzwonka zapiszesz całą tablicę."
+                : "Siedzisz w ławce jak na zwykłej lekcji: LPM wdech, PPM wydech, Ctrl pod ławkę, F wachlowanie zeszytem. Zrób cel i pozbądź się dymu, zanim prowadzący Cię przyłapie. Uważaj na kapusia. Sala wygrywa, gdy zaliczy połowa studentów albo gdy tablica nie będzie pełna do dzwonka.";
         }
         _status.Text = link.Host ? (link.CanStart ? "Kliknij zajęte miejsce, by zamienić się rolami. Kropka oznacza gracza."
             : "Potrzeba prowadzącego i studenta. Zaproszenie wyślij tylko znajomym.")
             : link.Seat < 0 ? "" : "Wybierz wolne miejsce. Gospodarz rozpoczyna rundę.";
+
+        // Po rundzie fokus mógł trafić do niewidocznego menu gry; klawiatura ma zostać na kartce.
+        var focus = GetViewport().GuiGetFocusOwner();
+        if (focus != null && !_paper.IsAncestorOf(focus)) (_start.Visible && !_start.Disabled ? _start : _back).GrabFocus();
     }
 
     public void Handle(InputEvent e)
     {
+        if (_playing && e is InputEventMouseMotion motion)
+        {
+            if (Input.MouseMode == Input.MouseModeEnum.Captured) _look += motion.Relative;
+            return;
+        }
+        bool leading = _playing && _link is { Teacher: true };
+        if (leading && e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right }) { TryAccuse(); return; }
         if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (key.PhysicalKeycode == Key.Escape)
         {
             GetViewport().SetInputAsHandled();
             Back();
         }
-        else if (_playing && _link is { Teacher: true })
-        {
-            int seat = (int)key.PhysicalKeycode - (int)Key.Key1;
-            _link.Accuse(seat);
-        }
+        else if (leading && key.PhysicalKeycode == Key.E) TryAccuse();
     }
 
     public void Tick(float dt)
     {
-        if (_link == null) return;
+        dt = Mathf.Min(dt, 0.1f);
+        float step = Mathf.Min(dt, 0.05f);      // moduły gry liczą na krok najwyżej 0,05 s
         _copied -= dt;
-        bool Down(Key k) => GetWindow().HasFocus() && Input.IsPhysicalKeyPressed(k);
-        int action = Down(Key.F) ? 1 : Down(Key.S) ? 2 : Down(Key.E) ? 3 : 0;
-        dt = Mathf.Min(dt, 0.25f);
-        _link.Tick(dt, action, Down(Key.Space));
-        if (_link.ErrorText != "") { ResetLobby(_link.ErrorText); return; }
-        bool running = _link.Match.Stage == LessonMatch.Phase.Playing;
-        if (_playing != running) ShowGame(running);
-        if (!running) { Lobby(); return; }
-        _time += dt;
-        DrawClass(_link, dt);
-        UpdateText(_link);
+        if (_link != null)
+        {
+            _link.Tick(dt, _playing ? Pad() : default);
+            if (_link.ErrorText != "") ResetLobby(_link.ErrorText);
+        }
+        var link = _link;
+        bool running = link != null && link.Match.Stage == LessonMatch.Phase.Playing;
+        if (running && (!_playing || _round != link!.Round)) BeginRound();
+        else if (!running && _playing) EndRound();
+        if (running) { Play(link!, step); return; }
+        if (link != null) Lobby();
+        Backdrop(step);
     }
 
-    void UpdateText(ClassLink link)
+    /// Za kartką lobby sala żyje tak jak w menu gry.
+    void Backdrop(float dt)
+    {
+        _game.Player.Tick(dt);
+        _game.Smoke.Tick(dt);
+        _game.Room.Tick(dt);
+        _game.Students.Tick(dt);
+        _game.Teacher.Tick(dt);
+        _game.Sound.Tick(dt);
+    }
+
+    void DrawHud(ClassLink link, float dt)
     {
         var m = link.Match;
-        string role = link.Teacher ? "Prowadzący" : $"Ławka {link.Seat + 1}";
-        string mode = m.Writing ? "Pisanie" : m.Turn > 0 ? "Obrót" : "Obserwacja";
-        _top.Text = $"{role}      •      {Math.Ceiling(m.Left):0} s      •      Tablica {m.Board / LessonMatch.BoardSeconds:P0}      •      {mode}      •      Esc  Wyjdź";
-        string info = m.Watching >= 0 && m.Class[m.Watching].Active ? $"Kapuś obserwuje ławkę {m.Watching + 1}" : "Dokończ tablicę";
-        if (link.Teacher)
-        {
-            _bottom.Text = m.Cooldown > 0 ? $"Kolejne wskazanie za {m.Cooldown:0.0} s"
-                : "SPACJA   Pisz na tablicy     •     Puść i wskaż numer ławki 1–4, gdy ktoś łamie zasady";
-        }
-        else
-        {
-            var p = m.Class[link.Seat];
-            int n = (int)(p.Work / LessonMatch.TaskSeconds);
-            _bottom.Text = p.Caught ? "Przyłapano Cię! Obserwujesz pozostałych graczy." : p.Done ? "Trzy zadania gotowe! Czekaj na dzwonek."
-                : $"Zadanie {n + 1}/3    •    Przytrzymaj {Keys[p.Task]} — {Tasks[p.Task]}     •     {p.Work - n * LessonMatch.TaskSeconds:0.0} / 7 s     •     Podejrzenie kapusia {p.Attention / 2:P0}";
-            if (p.Active && p.Evidence > 0 && p.Held == 0) info = "Jeszcze przez moment można Cię przyłapać!";
-        }
-        if (m.ReportTime > 0) info = $"Kapuś wskazuje ławkę {m.Report + 1}!   {m.ReportTime:0.0} s";
-        if (m.CallTime > 0) info = $"Ławka {m.LastCall + 1}   •   {(m.Correct ? "Przyłapano!" : "Fałszywy alarm!")}";
-        _notice.Text = info;
+        bool teacher = link.Teacher;
+        _noteT -= dt;
+        _note.GetParent<Control>().Visible = _noteT > 0f;
+        _tag.GetParent<Control>().Visible = teacher;
+        _hint.Visible = teacher && !m.Over;
+        _aim.Visible = teacher && !m.Over && !_held && _turn <= 0f;
+        if (!teacher) return;
+
+        int left = Mathf.CeilToInt(m.Left);
+        _tag.Text = $"{left / 60}:{left % 60:00}   ·   Tablica {m.Board / LessonMatch.BoardSeconds:P0}";
+        _hint.Text = _held ? "Puść, żeby odwrócić się do sali"
+            : m.Cooldown > 0f ? $"Fałszywy alarm. Wskażesz znowu za {m.Cooldown:0.0} s"
+            : m.Board >= LessonMatch.BoardSeconds ? "Tablica zapisana. Pilnuj sali do dzwonka      PPM  wskaż winnego"
+            : _tPos.Y < LessonMatch.WriteZone ? "LPM  pisz na tablicy      PPM  wskaż winnego"
+            : "WASD  chodź      PPM  wskaż winnego      przy tablicy LPM  pisz";
+        _aim.Modulate = Aimed(link) >= 0 ? UiKit.Note : Colors.White;
     }
 }

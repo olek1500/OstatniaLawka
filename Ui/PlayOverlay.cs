@@ -169,6 +169,8 @@ public partial class PlayOverlay : Control
         foreach (var t in _toasts) t.Drop();
     }
 
+    public void HideWindow() => _window.Visible = false;
+
     /// Lekcja trwa: pełny zestaw.
     public void Enter()
     {

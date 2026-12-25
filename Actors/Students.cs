@@ -530,6 +530,7 @@ public partial class Students : Node3D, IModule
 
     void TickSnitch(float dt)
     {
+        if (_net) return;                         // multiplayer: kapusiem steruje gospodarz (Students.Online.cs)
         var s = G.S;
         if (_snitchOn && _step == SnitchStep.Stunned)
         {

@@ -302,9 +302,21 @@ public partial class SmokeSystem : Node3D, IModule
         0.6f * (MathF.Sin(2.1f * p.Z + 0.5f * t + 1.7f) + 0.5f * MathF.Sin(3.7f * p.X + 0.9f * t + ph)),
         MathF.Sin(1.7f * p.X - 0.6f * t + 4f + ph) + 0.5f * MathF.Sin(4.9f * p.Y + 1.3f * t));
 
-    static bool OverDesk(Vector3 p) =>
-        MathF.Abs(p.X - Layout.PlayerDesk.X) < Layout.DeskSize.X * 0.5f + 0.03f &&
-        MathF.Abs(p.Z - Layout.PlayerDesk.Z) < Layout.DeskSize.Z * 0.5f + 0.03f;
+    /// Multiplayer: usta graczy machających zeszytem i blaty ich ławek. W grze solo obie listy są puste.
+    public readonly System.Collections.Generic.List<Vector3> Fans = new(), Desks = new();
+
+    static bool Over(Vector3 p, Vector3 desk) =>
+        MathF.Abs(p.X - desk.X) < Layout.DeskSize.X * 0.5f + 0.03f &&
+        MathF.Abs(p.Z - desk.Z) < Layout.DeskSize.Z * 0.5f + 0.03f;
+
+    bool OverDesk(Vector3 p, out float deskX)
+    {
+        deskX = Layout.PlayerDesk.X;
+        if (Over(p, Layout.PlayerDesk)) return true;
+        foreach (var d in Desks)
+            if (Over(p, d)) { deskX = d.X; return true; }
+        return false;
+    }
 
     void Simulate(float dt)
     {
@@ -330,12 +342,21 @@ public partial class SmokeSystem : Node3D, IModule
             p.Age += dt;
             p.Rot += p.Spin * dt;
             bool held = p.Low && p.Age < p.Hold && !caught && !won;
-            bool under = !_open && p.Pos.Y <= deskY && OverDesk(p.Pos);
+            float deskX = Layout.PlayerDesk.X;
+            bool under = !_open && p.Pos.Y <= deskY && OverDesk(p.Pos, out deskX);
 
             var fromMouth = p.Pos - mouth;
             float dist = fromMouth.Length();
             float inFan = _fan * (1f - Smooth(1.35f, 1.65f, dist));
             float push = _fan * (1f - Smooth(0.7f, 1.4f, dist)); // zanika przed 1.5 m, żeby nie wypchnąć dymu poza zasięg
+            var others = Vector3.Zero;                           // zeszyty pozostałych graczy
+            foreach (var f in Fans)
+            {
+                var away = p.Pos - f;
+                float d = away.Length(), k = 1f - Smooth(0.7f, 1.4f, d);
+                inFan = MathF.Max(inFan, 1f - Smooth(1.35f, 1.65f, d));
+                if (k > 0.001f) others += away * (0.5f * k / MathF.Max(d, 0.05f)) + new Vector3(0.45f * MathF.Sin(_time * 20f), 0f, 0f) * k;
+            }
 
             // Prędkość powietrza w miejscu kłębu.
             var flow = Turbulence(p.Pos, _time, p.Phase) * (0.035f + 0.075f * MathF.Min(1f, p.Age));
@@ -351,7 +372,7 @@ public partial class SmokeSystem : Node3D, IModule
             else if (p.Low && under)
             {
                 // Wypływa spod blatu bliższym bokiem i w stronę gracza.
-                flow += new Vector3(p.Pos.X >= Layout.PlayerDesk.X ? 0.26f : -0.26f, 0.02f, 0.14f);
+                flow += new Vector3(p.Pos.X >= deskX ? 0.26f : -0.26f, 0.02f, 0.14f);
             }
             else flow.Y += p.Low ? 0.12f : 0.06f + 0.13f * MathF.Exp(-0.45f * p.Age);
 
@@ -370,12 +391,13 @@ public partial class SmokeSystem : Node3D, IModule
                 flow += new Vector3(-4.4f, 0.25f, 0.7f) * blow;
             }
             if (push > 0.001f) flow += fromMouth * (0.5f * push / MathF.Max(dist, 0.05f)) + fanSwing * push;
+            flow += others;
 
             p.Vel += (flow - p.Vel) * (blow > 0.01f ? 1f - MathF.Exp(-(2.3f + 5f * blow) * dt) : drag);
             var pos = p.Pos + p.Vel * dt;
 
             // Blat gracza: kto był pod spodem, zostaje pod spodem.
-            if (!_open && OverDesk(pos))
+            if (!_open && OverDesk(pos, out _))
                 pos.Y = held || p.Pos.Y <= deskY ? MathF.Min(pos.Y, deskY - 0.06f) : MathF.Max(pos.Y, deskY + 0.04f);
 
             // Ściany, sufit, podłoga. Przez uchylone okno dym może wylecieć.
