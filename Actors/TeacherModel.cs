@@ -657,7 +657,7 @@ public partial class TeacherModel : Node3D
         _eyeZ = FaceZ(_eyeX, _eyeY) + _eyeR * 0.32f;
         _blood = MeshKit.NewMat(new Color("d10b18ee"));
         _blood.RenderPriority = 1; // po przezroczystym błysku szkieł
-        BuildForeheadVein();
+        BuildForeheadVein(skinMat);
         _pupR = BuildEye(1f, out _lidUR, out _lidLR);
         _pupL = BuildEye(-1f, out _lidUL, out _lidLL);
 
@@ -824,11 +824,10 @@ public partial class TeacherModel : Node3D
         Vessel(0.045f, Point(-0.32f, 0.87f), Point(-0.22f, 0.7f), Point(-0.28f, 0.58f), Point(-0.18f, 0.44f));
     }
 
-    void BuildForeheadVein()
+    void BuildForeheadVein(StandardMaterial3D tissue)
     {
         _foreheadVein = MeshKit.Pivot(_head, Vector3.Zero, "ForeheadVein");
         _foreheadVein.Visible = false;
-        var tissue = MeshKit.Mat(_skin.Lerp(new Color("3679c1"), 0.54f), 0.68f);
         float radius = _f.HeadH * 0.013f;
 
         Vector3 Point(float u, float v)
