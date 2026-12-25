@@ -10,7 +10,7 @@ public static class SynthEvents
     // ---------- klocki ----------
 
     /// Szum przez jedno pasmo z obwiednią atak/zanik, dodany do bufora.
-    static void Puff(float[] o, float from, float attack, float tau, float fc, float q, float amp, Rnd r)
+    internal static void Puff(float[] o, float from, float attack, float tau, float fc, float q, float amp, Rnd r)
     {
         var bp = new Svf(fc, q);
         int at = (int)(from * SR), n = Math.Min(o.Length - at, (int)((attack + tau * 7f) * SR));
@@ -23,7 +23,7 @@ public static class SynthEvents
     }
 
     /// Skrzypienie cierne wpisane w bufor: zrywy o zmiennym tempie pobudzają trzy rezonanse.
-    static void Friction(float[] o, float from, float dur, float r0, float r1, float baseF, float q, float bend, float amp, Rnd r)
+    internal static void Friction(float[] o, float from, float dur, float r0, float r1, float baseF, float q, float bend, float amp, Rnd r)
     {
         var f1 = new Svf(baseF, q); var f2 = new Svf(baseF * 1.93f, q); var f3 = new Svf(baseF * 3.1f, q);
         int at = (int)(from * SR), n = (int)(dur * SR);
@@ -46,7 +46,7 @@ public static class SynthEvents
     }
 
     /// Kawałek głosu: krtań i trzy formanty, wysokość p0->p1 i barwa fa->fb prowadzone przez całą głoskę.
-    static void Voice(float[] o, float from, float dur, float p0, float p1, float[] fa, float[] fb, float breath, float amp, Rnd r)
+    internal static void Voice(float[] o, float from, float dur, float p0, float p1, float[] fa, float[] fb, float breath, float amp, Rnd r)
     {
         var f1 = new Svf(fa[0], 5f); var f2 = new Svf(fa[1], 8f); var f3 = new Svf(fa[2], 10f); var lp = new Svf(3400f, 0.7f);
         int at = (int)(from * SR), n = (int)(dur * SR);
@@ -64,7 +64,7 @@ public static class SynthEvents
         }
     }
 
-    static void Click(float[] o, float from, float f, float amp, Rnd r)
+    internal static void Click(float[] o, float from, float f, float amp, Rnd r)
     {
         int at = (int)(from * SR);
         Mode(o, at, f, 0.5f * amp, 0.010f, 0f); Mode(o, at, f * 2.3f, 0.55f * amp, 0.006f, 0f); Mode(o, at, f * 3.9f, 0.3f * amp, 0.004f, 0f);
@@ -797,6 +797,96 @@ public static class SynthEvents
         Click(o, 0.22f, 880f, 1f, r);
         Mode(o, (int)(0.22f * SR), 350f, 0.6f, 0.018f, 0f); Mode(o, (int)(0.22f * SR), 1480f, 0.2f, 0.025f, 0f);
         return Shot(o, 0.8f, 0.0004f, 0.05f);
+    }
+
+    // ---------- egzamin ----------
+
+    /// Telefon na kolanach. v 0-1: wyjęty z kieszeni (szelest, na końcu stuk o kolano), 2-3: schowany (stuk, potem szelest).
+    public static float[] PhoneCloth(int v)
+    {
+        var r = new Rnd(3200 + v);
+        bool away = v >= 2;
+        float[] o = Buf(away ? 0.30f : 0.34f);
+        float lead = away ? 0.03f : 0f, knee = away ? 0.004f : r.R(0.185f, 0.21f);
+        for (int k = 0; k < 4; k++)
+            Puff(o, lead + k * (away ? 0.03f : 0.04f) + r.R(0f, 0.015f), r.R(0.018f, 0.036f), r.R(0.011f, 0.02f), r.R(750f, 1600f), 0.8f, r.R(0.4f, 0.85f), r);
+        int at = (int)(knee * SR);
+        float a = away ? 0.3f : 0.42f;
+        Mode(o, at, r.R(122f, 145f), a, 0.020f, 0f); Mode(o, at, r.R(285f, 330f), 0.5f * a, 0.011f, 0f);
+        Puff(o, knee, 0.002f, 0.008f, 480f, 0.8f, a, r);
+        var lp = new Svf(1900f, 0.7f);                                    // dżins, nie celofan
+        for (int i = 0; i < o.Length; i++) { lp.Step(o[i]); o[i] = lp.Lo; }
+        return Shot(o, 0.7f, 0.004f, 0.04f);
+    }
+
+    /// Odpowiedź doszła: dwa krótkie "bzz" na udzie. Bez melodyjki i bez klekotu o blat, żeby nie pomylić z czyimś dzwonkiem.
+    public static float[] Buzz()
+    {
+        var r = new Rnd(3210);
+        float[] o = Buf(0.42f);
+        var b1 = new Svf(350f, 1.6f); var b2 = new Svf(690f, 2f); var lp = new Svf(1300f, 0.7f);
+        float ph = 0f, hit = 0f;
+        for (int i = 0; i < o.Length; i++)
+        {
+            float t = (float)i / SR, u = t < 0.215f ? t : t - 0.215f;
+            float g = Smooth(u / 0.02f) * Smooth((0.14f - u) / 0.03f);
+            ph += (150f + 20f * g) / SR;                                  // silniczek rozpędza się i staje
+            if (ph >= 1f) { ph -= 1f; hit = r.R(0.2f, 0.7f); }
+            hit *= 0.975f;
+            float x = (MathF.Tanh(4f * (MathF.Sin(Tau * ph) + 0.35f)) + hit * r.N()) * g;   // harmoniczne, żeby było słychać z głośników laptopa
+            b1.Step(x); b2.Step(x);
+            lp.Step(x * 0.3f + b1.Bd * 1.1f + b2.Bd * 1.3f);
+            o[i] = lp.Lo;
+        }
+        return Shot(o, 0.8f, 0.002f, 0.02f);
+    }
+
+    /// Ktoś po drugiej stronie czatu pisze odpowiedź: opuszka na szkle, stłumiona, bez syku.
+    public static float[] TypeTick(int v)
+    {
+        var r = new Rnd(3220 + v);
+        float[] o = Buf(0.07f);
+        float f = r.R(540f, 690f);
+        Mode(o, 0, f, 0.7f, 0.009f, 0f); Mode(o, 0, f * 2.1f, 0.2f, 0.005f, 0f); Mode(o, 0, 195f, 0.35f, 0.011f, 0f);
+        Puff(o, 0f, 0.0015f, 0.003f, 950f, 1f, 0.3f, r);
+        return Shot(o, 0.7f, 0.0008f, 0.02f);
+    }
+
+    /// Krzyżyk na arkuszu: dwa suche "szur" długopisu. Celowo nisko, nic powyżej 1.5 kHz: ma nie przypominać kredy.
+    public static float[] PenCross()
+    {
+        var r = new Rnd(3230);
+        float[] o = Buf(0.30f);
+        var a = new Svf(430f, 0.9f); var b = new Svf(880f, 1f); var l1 = new Svf(1200f, 0.7f); var l2 = new Svf(1200f, 0.7f);
+        float grain = 0.8f, goal = 0.8f;
+        for (int i = 0; i < o.Length; i++)
+        {
+            float t = (float)i / SR, e = 0.85f * Bump(t, 0.065f, 0.027f) + Bump(t, 0.2f, 0.034f);
+            if (i % 260 == 0) goal = r.R(0.5f, 1.1f);                     // włókna papieru
+            grain += (goal - grain) * 0.02f;
+            float w = r.N() * grain;
+            a.Step(w); b.Step(w);
+            l1.Step(a.Bd + b.Bd * 0.7f); l2.Step(l1.Lo);
+            o[i] = l2.Lo * e;
+        }
+        return Shot(o, 0.7f, 0.006f, 0.03f);
+    }
+
+    /// Arkusz oddany: długopis ląduje na blacie i dobija dwa razy, kartka jedzie po ławce.
+    public static float[] PaperIn()
+    {
+        var r = new Rnd(3240);
+        float[] o = Buf(0.9f);
+        float[] at = new float[] { 0f, 0.075f, 0.118f }, amp = new float[] { 1f, 0.42f, 0.22f };
+        for (int k = 0; k < at.Length; k++)
+        {
+            int s = (int)(at[k] * SR);
+            Mode(o, s, 415f + 20f * k, 0.6f * amp[k], 0.016f, 0f); Mode(o, s, 930f + 35f * k, 0.32f * amp[k], 0.009f, 0f); Mode(o, s, 148f, 0.45f * amp[k], 0.022f, 0f);
+            Puff(o, at[k], 0.001f, 0.004f, 1000f, 1f, 0.4f * amp[k], r);
+        }
+        Puff(o, 0.21f, 0.15f, 0.055f, 780f, 0.7f, 0.75f, r);
+        Puff(o, 0.23f, 0.14f, 0.045f, 1550f, 0.9f, 0.3f, r);
+        return Shot(o, 0.75f, 0.0008f, 0.08f);
     }
 
     // ---------- sklepik ----------

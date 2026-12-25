@@ -17,6 +17,7 @@ uniform float sun_power = 0.55;
 // Stan sali (ustawia SmokeSystem.SyncRoom).
 uniform vec3 room_tint = vec3(1.0);     // światło otoczenia: 1 = dzień, ciemne = awaria albo slajdy
 uniform float sun_level = 1.0;
+uniform float outdoors = 0.0;           // 1 = boisko: słońce świeci zewsząd, nie tylko przez okna
 uniform float dark = 0.0;
 uniform float beam_power = 0.0;         // snop rzutnika
 uniform vec3 beam_from = vec3(0.0, 2.9, -0.7);
@@ -85,8 +86,8 @@ void fragment() {
 		vec3 s = normalize(sun_dir);
 		float wrap = clamp(dot(n, s) * 0.5 + 0.5, 0.0, 1.0);
 		float through = v_data.w;
-		float beam = window_beam(wp, s) * (0.15 + 0.85 * wrap) * (0.25 + 0.75 * through) * sun_power;
-		float warm = 0.16 * exp(-max(wp.x - window_x, 0.0) * 0.45) * wrap;
+		float beam = (outdoors > 0.5 ? 1.0 : window_beam(wp, s)) * (0.15 + 0.85 * wrap) * (0.25 + 0.75 * through) * sun_power;
+		float warm = (1.0 - outdoors) * 0.16 * exp(-max(wp.x - window_x, 0.0) * 0.45) * wrap;
 		vec3 base = mix(col_shade, col_lit, clamp(wrap * (0.35 + 0.65 * through) + 0.12, 0.0, 1.0));
 		vec3 col = base * room_tint + col_sun * (beam + warm) * sun_level;
 

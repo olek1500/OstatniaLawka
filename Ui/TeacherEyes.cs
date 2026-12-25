@@ -6,17 +6,23 @@ namespace OstatniaLawka;
 /// Podejrzenie prowadzącego: para oczu na skrawku kartki. Otwierają się i czerwienieją, a gdy patrzy na gracza, źrenice idą na wprost.
 /// Gdy coś odwróci jego uwagę, oczy uciekają w bok, a gdy gapi się cała sala, obok wyskakują małe pary oczu.
 /// Obok kreda, która skrobie tylko wtedy, gdy prowadzący naprawdę pisze.
+/// Na egzaminie i na WF (Loud) gracz patrzy gdzie indziej, więc stan widać też kątem oka: żółta kartka = przestał pisać, czerwona = patrzy.
+/// Na WF zamiast kredy skacze piłka: trener ogląda grę, a nie bramkę.
 public partial class TeacherEyes : Control
 {
     public const float W = 356f, H = 140f;
     const float Rx = 45f;
     const int CrowdPairs = 6;
     static readonly Vector2 Away = new(13f, -6f), Aside = new(-25f, 0f);
+    public static readonly Color Stare = new("f08f7c");
 
     readonly Vector2[] _paper = UiKit.TornShape(new Rect2(0f, 0f, W, H), 5, 6f, false, true);
     float _open, _susp, _chalk, _frameT, _blink, _crowd;
     Vector2 _look = Away;
     int _frame, _key;
+    float _idle, _stare;    // tylko przy Loud: 0..1 nie pisze, 0..1 patrzy na gracza
+
+    public bool Loud;
 
     public TeacherEyes() => MouseFilter = MouseFilterEnum.Ignore;
 
@@ -27,6 +33,7 @@ public partial class TeacherEyes : Control
         _chalk = 1f;
         _blink = 0f;
         _crowd = 0f;
+        _idle = _stare = 0f;
         _look = Away;
         QueueRedraw();
     }
@@ -53,10 +60,13 @@ public partial class TeacherEyes : Control
         var target = looking ? new Vector2(0f, 1.5f) : aside ? Aside : Away;
         _crowd = MeshKit.Damp(_crowd, s.Mod.Crowd > 0.2f ? 1f : 0f, 7f, dt);
         _look = _look.Lerp(target, 1f - Mathf.Exp(-16f * dt));
-        _chalk = MeshKit.Damp(_chalk, (s.Phase == GamePhase.Epilogue ? G.In.Inhale && !G.In.Exhale : s.Teacher == TeacherState.Writing) ? 1f : 0f, 22f, dt);
+        _chalk = MeshKit.Damp(_chalk, s.Teacher == TeacherState.Writing ? 1f : 0f, 22f, dt);
+
+        _idle = MeshKit.Damp(_idle, Loud && (looking || s.Teacher is not (TeacherState.Writing or TeacherState.Distracted)) ? 1f : 0f, 18f, dt);
+        _stare = MeshKit.Damp(_stare, Loud && looking ? 1f : 0f, 24f, dt);
 
         bool lively = _chalk > 0.05f || _susp > 0.65f || _crowd > 0.02f;
-        int key = HashCode.Combine((int)(_open * 60f), (int)(_look.X * 4f), (int)(_look.Y * 4f), (int)(_susp * 120f), (int)(_chalk * 12f), (int)(_crowd * 40f), lively ? _frame : 0);
+        int key = HashCode.Combine((int)(_open * 60f), (int)(_look.X * 4f), (int)(_look.Y * 4f), (int)(_susp * 120f), (int)(_chalk * 12f), (int)(_crowd * 40f), (lively ? _frame : 0) + 64 * (int)(_idle * 20f) + 2048 * (int)(_stare * 20f));
         if (key == _key) return;
         _key = key;
         QueueRedraw();
@@ -65,13 +75,16 @@ public partial class TeacherEyes : Control
     public override void _Draw()
     {
         if (_crowd > 0.02f) DrawCrowd();
-        UiKit.TornPaper(this, _paper, UiKit.Paper);
+        UiKit.TornPaper(this, _paper, _idle > 0.01f ? UiKit.Paper.Lerp(UiKit.Note, _idle).Lerp(Stare, _stare) : UiKit.Paper);
         UiKit.GridLines(this, new Rect2(0f, 0f, W, H - 7f), 24f);
+        if (_stare > 0.05f) UiKit.Outline(this, _paper, new Color(UiKit.RedPen, _stare), 6f);
 
         var shake = _susp > 0.65f ? new Vector2(UiKit.Hash(_frame), UiKit.Hash(_frame + 50)) * (_susp - 0.65f) * 7f : Vector2.Zero;
         DrawEye(new Vector2(112f, 55f) + shake, -1f);
         DrawEye(new Vector2(220f, 55f) + shake, 1f);
-        if (_chalk > 0.05f) DrawChalk(new Vector2(311f, 52f));
+        if (_chalk > 0.05f && G.B.On) DrawBall(new Vector2(311f, 52f));
+        else if (_chalk > 0.05f) DrawChalk(new Vector2(311f, 52f));
+        else if (_idle > 0.05f) DrawSign(new Vector2(311f, 52f));
 
         var bar = new Rect2(48f, 105f, 260f, 15f);
         var fill = UiKit.Ink.Lerp(UiKit.RedPen, Mathf.Clamp(_susp * 2f - 0.3f, 0f, 1f));
@@ -162,6 +175,22 @@ public partial class TeacherEyes : Control
             p[i] = c + new Vector2(x, Mathf.Clamp(y, -up * k + 0.4f, low * k - 0.4f));
         }
         DrawColoredPolygon(p, color);
+    }
+
+    /// Znak w miejscu kredy, żeby ostrzeżenie nie wisiało na samym kolorze.
+    void DrawSign(Vector2 c)
+    {
+        bool stare = _stare > 0.4f;
+        UiKit.WriteIn(this, UiKit.HandBold, stare ? "!" : "?", c.X - 30f, c.Y + 22f, 60f, stare ? 66 : 50, new Color(stare ? UiKit.RedPen : UiKit.Ink, _idle), HorizontalAlignment.Center);
+    }
+
+    /// Piłka odbija się od ziemi i kręci.
+    void DrawBall(Vector2 c)
+    {
+        var ink = new Color(UiKit.Ink, _chalk);
+        float t = _frame % 6 / 6f, hop = 4f * t * (1f - t);
+        DrawLine(c + new Vector2(-9f - 9f * hop, 27f), c + new Vector2(9f + 9f * hop, 27f), new Color(UiKit.InkSoft, 0.6f * _chalk), 3f, true);
+        UiKit.Football(this, c + new Vector2(0f, 8f - 24f * hop), 17f, _frame * 0.35f, ink);
     }
 
     void DrawChalk(Vector2 c)

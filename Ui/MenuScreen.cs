@@ -13,6 +13,7 @@ public partial class MenuScreen : UiScreen
     InkButton _start = null!, _options = null!;
     WalletTag _wallet = null!;
     int _chosen = -1;
+    const float ListY = 74f;
     bool _freshPick;    // ten klik dopiero wybrał lekcję, więc jej nie zaczyna
 
     public override void Build()
@@ -43,7 +44,7 @@ public partial class MenuScreen : UiScreen
         book.AddChild(_plan);
         _plan.AddChild(UiKit.Place(UiKit.Lbl("Plan zajęć", 34, UiKit.Ink, UiKit.HandBold), 0f, 0f, 0f, 4f, pw, 60f));
 
-        var list = UiKit.Place(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 0f, 0f, 0f, 84f, pw, LessonRow.RowH * 5f);
+        var list = UiKit.Place(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 0f, 0f, 0f, ListY, pw, LessonRow.RowH * _rows.Length);
         list.AddThemeConstantOverride("separation", 0);
         _plan.AddChild(list);
         for (int i = 0; i < _rows.Length; i++)
@@ -61,12 +62,14 @@ public partial class MenuScreen : UiScreen
             _rows[i] = row;
         }
 
-        _tagline = UiKit.Place(UiKit.Lbl("", 25, UiKit.RedPen, UiKit.Hand), 0f, 0f, 4f, 514f, pw - 8f, 130f);
+        // pod listą: opis lekcji (do 3 wierszy), zakończenia (do 3 wierszy) i klawisze na samym dole strony
+        float under = ListY + LessonRow.RowH * _rows.Length;
+        _tagline = UiKit.Place(UiKit.Lbl("", 24, UiKit.RedPen, UiKit.Hand), 0f, 0f, 4f, under + 10f, pw - 8f, 108f);
         _tagline.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _plan.AddChild(_tagline);
-        var hint = UiKit.Place(UiKit.Lbl("Strzałki: wybór lekcji, Enter: start", 20, UiKit.InkSoft), 0f, 0f, 4f, 712f, pw - 8f, 34f);
+        var hint = UiKit.Place(UiKit.Lbl("Strzałki: wybór lekcji, Enter: start", 20, UiKit.InkSoft), 0f, 0f, 4f, 722f, pw - 8f, 34f);
         _plan.AddChild(hint);
-        _endings = UiKit.Place(UiKit.Lbl("", 21, UiKit.InkSoft, UiKit.Hand), 0f, 0f, 4f, 636f, pw - 8f, 70f);
+        _endings = UiKit.Place(UiKit.Lbl("", 20, UiKit.InkSoft, UiKit.Hand), 0f, 0f, 4f, under + 126f, pw - 8f, 90f);
         _endings.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _plan.AddChild(_endings);
 
@@ -160,13 +163,14 @@ public partial class MenuScreen : UiScreen
 
     Label _endings = null!;
 
-    /// Ile zakończeń gracz już widział i jedna podpowiedź do następnego.
+    /// Ile zakończeń gracz już widział i jedna podpowiedź do pierwszego brakującego.
+    /// "Rzuciłem" da się zrobić dopiero po którymś z dwóch zwykłych zakończeń, więc jego podpowiedź jest ostatnia.
     void FillEndings()
     {
-        int n = 0;
-        foreach (var e in new[] { EndingKind.Zastepstwo, EndingKind.Rzucilem, EndingKind.Wrzesien }) if (SaveData.Seen(e)) n++;
-        string tip = n == 0 || n == 3 ? "" : !SaveData.Seen(EndingKind.Zastepstwo) ? " Egzamin da się też po prostu zdać."
-            : !SaveData.Seen(EndingKind.Rzucilem) ? " A gdyby na egzaminie nie zrobić ani jednego bucha?" : " Do trzech razy sztuka.";
-        _endings.Text = n == 0 ? "" : $"Zakończenia: {n} z 3.{tip}";
+        int n = SaveData.EndingsSeen;
+        string tip = !SaveData.Seen(EndingKind.Zastepstwo) ? " Po egzaminie można zostać."
+            : !SaveData.Seen(EndingKind.Piwo) ? " Po egzaminie można też iść na piwo."
+            : !SaveData.Seen(EndingKind.Rzucilem) ? " A gdyby na egzaminie mieć komplet bez ani jednego bucha?" : "";
+        _endings.Text = n == 0 ? "" : $"Zakończenia: {n} z {SaveData.EndingsAll}.{tip}";
     }
 }

@@ -142,11 +142,10 @@ public partial class Hud : CanvasLayer, IModule
         if (p != GamePhase.Paused) _pause.Close();
         if (p != GamePhase.Shop) _shop.Close();
         _result.Close();
-        if (p is not (GamePhase.Epilogue or GamePhase.Ending or GamePhase.Paused)) _finale.Leave();
+        if (p is not (GamePhase.Ending or GamePhase.Paused)) _finale.Leave();
 
         switch (p)
         {
-            case GamePhase.Epilogue:
             case GamePhase.Ending:
                 _play.Leave();
                 _finale.Enter();

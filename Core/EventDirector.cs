@@ -12,7 +12,7 @@ public sealed class EventDirector : IModule
     float _wait;
     int _count;
     string _last = "";
-    bool _running;
+    bool _running, _inspected;
 
     public EventDirector(Game g) => _g = g;
 
@@ -21,7 +21,7 @@ public sealed class EventDirector : IModule
         foreach (var e in new GameEvent[]
         {
             new PhoneEvent(), new StudentQuestionEvent(), new LatecomerEvent(), new RadioEvent(), new DraughtEvent(), new PowerCutEvent(),
-            new PigeonEvent(), new QuizEvent(), new SlidesEvent(), new KettleEvent(), new SensorEvent(), new AnswerEvent(),
+            new PigeonEvent(), new QuizEvent(), new SlidesEvent(), new KettleEvent(), new SensorEvent(), new AnswerEvent(), new InspectionEvent(),
         })
         {
             e.G_ = _g;
@@ -36,6 +36,7 @@ public sealed class EventDirector : IModule
         Stop();
         _count = 0;
         _last = "";
+        _inspected = false;
         _wait = G.Rand(8f, 13f);
         G.S.Mod.Reset();
     }
@@ -110,6 +111,14 @@ public sealed class EventDirector : IModule
             G.EventLeft = Mathf.Max(0f, e.Length - e.Time);
             e.Tick(dt);
             if (e.Time >= e.Length || e.Done) { Stop(); _wait = G.Rand(8f, 14f); }
+            return;
+        }
+
+        // Hospitacja nie jest losowa: przychodzi w połowie lekcji, gdy tylko nic innego nie trwa.
+        if (G.Level.Inspector && !_inspected && s.TimeLeft < 0.5f * G.Level.Duration)
+        {
+            _inspected = true;
+            Announce(_all["hospitacja"]);
             return;
         }
 

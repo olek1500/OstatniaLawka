@@ -12,6 +12,7 @@ public partial class AudioDirector : Node3D, IModule
     /// Jedno machnięcie zeszytem w sekundach: pół okresu animacji z PlayerRig (3.3 Hz).
     const float FanPeriod = 0.5f / 3.3f;
     const float StrideLen = 0.62f;
+    const float HandIn = 0.5f;                      // tyle trwa odkładanie długopisu, zanim zabrzmi wynik egzaminu
     const int BurstLimit = 4;                       // więcej kroków gry na klatkę = symulacja bota, nie gramy
 
     static readonly StringName SfxBus = "Sfx", MusicBus = "Music", AmbientBus = "Ambient", RadioBus = "Radio", MuffBus = "Muffled";
@@ -33,6 +34,12 @@ public partial class AudioDirector : Node3D, IModule
         new(Layout.DeskX[0], Layout.DeskZ[0] + Layout.SeatBehindDesk),
     };
     const float SneakLen = 0.62f;                   // rozstaw śladów z animacji skradania
+    const float CoachVoice = 1.06f;                 // trener ma własny głos: na WF Set wskazuje na kogoś innego
+    const float GuestStride = 0.74f;                // hospitant stawia dłuższe kroki niż prowadzący
+    /// Każdy zawodnik krzyczy swoim głosem.
+    static readonly float[] ManPitch = { 1.04f, 0.90f, 1.14f, 0.97f, 1.09f, 0.87f, 1.01f, 1.18f };
+    static readonly Vector3 ManMouth = new(0f, 1.6f, 0f);
+    static readonly Vector3 SchoolPos = new(-26f, 5f, 24f);                                    // szkoła stoi za bramką, dzwonek słychać z daleka
     /// Ciąg dalszy długiego pytania. Nikt tego nie czyta, liczą się sylaby.
     static readonly string[] Mumble =
     {
@@ -57,6 +64,12 @@ public partial class AudioDirector : Node3D, IModule
     AudioStreamWav _hintGood = null!, _hintBad = null!, _hic = null!, _doorSlam = null!, _gong = null!, _powerDown = null!, _powerUp = null!, _wings = null!, _tear = null!;
     AudioStreamWav _slide = null!, _kettleOff = null!, _beep = null!, _siren = null!, _ding = null!, _bone = null!, _snort = null!, _tubeUp = null!, _pfft = null!, _pac = null!;
     AudioStreamWav _stars = null!, _thud = null!, _busted = null!, _tin = null!, _shopBell = null!, _cash = null!, _knock = null!;
+    AudioStreamWav[] _cloth = null!, _type = null!;                                   // egzamin
+    AudioStreamWav _buzz = null!, _cross = null!, _paperIn = null!, _focus = null!;
+    AudioStreamWav[] _kick = null!, _shout = null!, _whistle = null!, _turf = null!;  // boisko
+    AudioStreamWav _gloves = null!, _applause = null!, _net = null!, _groan = null!, _fence = null!;
+    AudioStreamWav[] _heel = null!, _scrib = null!;                                   // hospitant
+    AudioStreamWav _sit = null!, _penDown = null!, _mugs = null!;
     readonly ConcurrentQueue<(byte[] pcm, bool loop, Action<AudioStreamWav> set)> _fresh = new();
     bool _quit;
 
@@ -65,6 +78,7 @@ public partial class AudioDirector : Node3D, IModule
     AudioStreamPlayer _ui = null!;
     Loop _rookIn = null!, _rookOut = null!, _inhale = null!, _exhale = null!, _windIn = null!, _windOut = null!, _room = null!, _hum = null!, _drone = null!, _bass = null!, _brush = null!;
     Loop _phone = null!, _crackle = null!, _gale = null!, _murmur = null!, _fan = null!, _hiss = null!, _boil = null!, _snore = null!, _purr = null!, _cafe = null!;
+    Loop _city = null!, _run = null!, _whiz = null!, _pub = null!, _pubTune = null!;
     Loop[] _evLoops = null!;                        // pętle zdarzeń: gasną razem z nimi
     Speaker _teacherVoice = null!, _studentVoice = null!, _radioVoice = null!;
     Game? _game;
@@ -98,6 +112,12 @@ public partial class AudioDirector : Node3D, IModule
     bool _tubeOn;
     float _asleep, _shopT, _hoverT;
     ItemId? _hover;
+    float _lap, _lapGap, _loadWas, _typeT;          // egzamin: telefon na kolanach
+    bool _lapOut;
+    float _rush, _shoutT;                           // boisko: 0..1 jak bardzo biegną na nas; kiedy ktoś znów krzyknie
+    float _guestPath, _guestT;                      // hospitant: droga od ostatniego kroku, chwila do notatki
+    Vector3 _guestAt;
+    bool _guestFoot, _pubOn;
 
     // ---------- budowa ----------
 
@@ -132,6 +152,12 @@ public partial class AudioDirector : Node3D, IModule
         Bus.PouchTaken += OnPouch;
         Bus.BuyResult += OnBuyResult;
         Bus.UiShopHover += OnShopHover;
+        Bus.ExamAnswer += OnExamAnswer;
+        Bus.ExamWriting += OnExamWriting;
+        Bus.ExamMarked += OnExamMarked;
+        Bus.BallKicked += OnBallKicked;
+        Bus.Pitch += OnPitch;
+        Bus.Inspector += OnInspector;
     }
 
     public override void _ExitTree()
@@ -161,6 +187,12 @@ public partial class AudioDirector : Node3D, IModule
         Bus.PouchTaken -= OnPouch;
         Bus.BuyResult -= OnBuyResult;
         Bus.UiShopHover -= OnShopHover;
+        Bus.ExamAnswer -= OnExamAnswer;
+        Bus.ExamWriting -= OnExamWriting;
+        Bus.ExamMarked -= OnExamMarked;
+        Bus.BallKicked -= OnBallKicked;
+        Bus.Pitch -= OnPitch;
+        Bus.Inspector -= OnInspector;
     }
 
     static void BuildBuses()
@@ -295,6 +327,11 @@ public partial class AudioDirector : Node3D, IModule
         _snore = NewLoop(null, NewSpace(SfxBus, 2f), 4f, 6f);
         _purr = NewLoop(null, NewFlat(AmbientBus), 1.5f, 4f);
         _cafe = NewLoop(null, NewFlat(MusicBus), 3f, 5f);
+        _city = NewLoop(null, NewFlat(AmbientBus), 1.5f, 2f);
+        _run = NewLoop(null, NewSpace(AmbientBus, 9f), 5f, 2.5f);
+        _whiz = NewLoop(null, NewSpace(AmbientBus, 2.5f), 16f, 20f);
+        _pub = NewLoop(null, NewFlat(AmbientBus), 1.3f, 1.8f);
+        _pubTune = NewLoop(null, NewFlat(MusicBus), 1f, 1.8f);
         _evLoops = new[] { _phone, _crackle, _gale, _murmur, _fan, _hiss, _boil };
         _phone.Position = PhonePos;
         _crackle.Position = Layout.SpeakerPos;
@@ -304,7 +341,7 @@ public partial class AudioDirector : Node3D, IModule
         _snore.Position = SnitchDesk;
     }
 
-    /// Zdarzenia, przedmioty i sklepik: liczone po cichu w tle (ok. 0.6 s CPU), menu na to nie czeka.
+    /// Zdarzenia, przedmioty, sklepik, boisko, hospitant i knajpa: liczone po cichu w tle (ok. 1 s CPU), menu na to nie czeka.
     /// Gotowe próbki odbiera Tick na głównym wątku.
     void RenderLater()
     {
@@ -367,6 +404,32 @@ public partial class AudioDirector : Node3D, IModule
         _deal = Bank(2, SynthEvents.PaperDeal);
         _tock2 = Bank(2, SynthEvents.Tock);
         _plask = Bank(3, SynthEvents.PelletWall);
+        One(SynthEvents.Buzz, w => _buzz = w);
+        One(SynthEvents.PenCross, w => _cross = w);
+        One(SynthEvents.PaperIn, w => _paperIn = w);
+        _cloth = Bank(4, SynthEvents.PhoneCloth);
+        _type = Bank(3, SynthEvents.TypeTick);
+        One(SynthPitch.Focus, w => _focus = w);
+
+        Long(SynthPitch.CityLoop, _city);
+        Long(SynthPitch.RunLoop, _run);
+        Long(SynthPitch.Whiz, _whiz);
+        _whistle = Bank(3, SynthPitch.Whistle);
+        _shout = Bank(SynthPitch.Shouts, SynthPitch.Shout);
+        _kick = Bank(3, SynthPitch.Kick);
+        _turf = Bank(2, SynthPitch.TurfStep);
+        One(SynthPitch.Gloves, w => _gloves = w);
+        One(SynthPitch.Applause, w => _applause = w);
+        One(SynthPitch.Net, w => _net = w);
+        One(SynthPitch.Groan, w => _groan = w);
+        One(SynthPitch.Fence, w => _fence = w);
+        _heel = Bank(2, SynthPitch.Heel);
+        _scrib = Bank(2, SynthPitch.Scribble);
+        One(SynthPitch.ChairSit, w => _sit = w);
+        One(SynthPitch.PenDown, w => _penDown = w);
+        Long(SynthPitch.PubLoop, _pub);
+        Long(SynthPitch.PubTune, _pubTune);
+        One(SynthPitch.Mugs, w => _mugs = w);
 
         int next = -1;
         void Work()
@@ -496,6 +559,9 @@ public partial class AudioDirector : Node3D, IModule
         if (to == GamePhase.Paused) { Hold(true); return; }
         if (from == GamePhase.Paused) Hold(false);
         if (to is GamePhase.Caught or GamePhase.TimeUp or GamePhase.Won) CloseEvent();
+        _pubOn = false;
+        Outdoors(Field);
+        bool handed = G.X.On && G.X.Done;                      // arkusz oddany: najpierw słychać długopis i kartkę
         switch (to)
         {
             case GamePhase.Shop:
@@ -507,13 +573,18 @@ public partial class AudioDirector : Node3D, IModule
                 CutPlayerSounds();
                 _bass.Cut(); _brush.Cut();
                 Flat(_caught, -1f);
+                if (Field) Later(0.12f, _whistle[1], G.S.TeacherHead, -1f, 1f, 9f, false);
                 break;
             case GamePhase.TimeUp:
-                At(_bell, BellPos, -5f, 1f, 9f);
+                if (Field) { At(_bell, SchoolPos, 2f, 1f, 9f, MuffBus); FinalWhistle(0.5f); }
+                else if (handed) Later(HandIn, _bell, BellPos, -5f, 1f, 9f, false);
+                else At(_bell, BellPos, -5f, 1f, 9f);
                 break;
             case GamePhase.Won:
-                Flat(_won, -5f);
-                _bellT = 1.3f;                                 // najpierw nagroda, potem dzwonek
+                if (handed) Later(HandIn, _won, null, -5f, 1f, 5f, false);
+                else Flat(_won, -5f);
+                if (Field) { FinalWhistle(1.3f); break; }
+                _bellT = handed ? 1.3f + HandIn : 1.3f;        // najpierw nagroda, potem dzwonek
                 break;
         }
     }
@@ -521,21 +592,36 @@ public partial class AudioDirector : Node3D, IModule
     void OnTeacher(TeacherState from, TeacherState to)
     {
         if (G.S.Phase == GamePhase.Shop) return;
+        if (Field)
+        {
+            // Trener gwiżdże krótko, gdy zaraz spojrzy: zanim się rozejrzy i na początku akcji. Gdy odwraca wzrok, milczy.
+            if (to == TeacherState.Pausing && G.B.Phase is PitchPhase.Far or PitchPhase.Attack)
+                At(_whistle[0], G.S.TeacherHead, G.B.Phase == PitchPhase.Far ? -7f : -11f, R(0.98f, 1.02f), 9f);
+            return;
+        }
         // Distracted i Asking odwracają go od tablicy bez Turning, więc też szeleszczą.
         bool called = to is TeacherState.Distracted or TeacherState.Asking && from is TeacherState.Writing or TeacherState.Pausing or TeacherState.TurningBack;
         if (!called && to is not (TeacherState.Turning or TeacherState.TurningBack)) return;
         var chest = G.S.TeacherPos + new Vector3(0f, 1.2f, 0f);
         float quick = Mathf.Clamp(0.6f / G.Level.TurnTime, 0.85f, 1.35f);
         bool front = to is TeacherState.Turning or TeacherState.Asking;
-        At(Pick(_rustle), chest, front ? -1f : -6f, quick * R(0.95f, 1.05f), 7f);
+        At(Pick(_rustle), chest, (front ? -1f : -6f) + Ear, quick * R(0.95f, 1.05f), 7f);
         if (front) At(Pick(_creak), G.S.TeacherPos, -8f, R(0.95f, 1.15f), 5f);
     }
 
     void OnTeacherSaid(string text)
     {
         if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
-        int i = Mathf.Clamp(G.Level.Index, 0, VoicePitch.Length - 1);
-        _teacherVoice.Say(text, VoicePitch[i], -3f, G.S.Phase == GamePhase.Caught ? 0.55f : 0f);
+        _teacherVoice.Say(text, BossPitch, Field ? 1f : -3f, G.S.Phase == GamePhase.Caught ? 0.55f : 0f);   // trener woła przez pół boiska
+    }
+
+    static float BossPitch => Field ? CoachVoice : VoicePitch[Mathf.Clamp(G.Level.Set, 0, VoicePitch.Length - 1)];
+
+    /// Skąd mówi młodzież w scenach końcowych: następca ze swojej ławki, a znajomi (przy drzwiach, w knajpie) stamtąd, gdzie patrzy kamera.
+    static Vector3 StageVoice()
+    {
+        float d = G.F.RookAt.DistanceTo(G.S.CameraPos);
+        return d is > 0.8f and < 12f ? G.F.RookAt : G.S.CameraPos + G.S.CameraForward * 2.2f;
     }
 
     void OnStudentSaid(string text)
@@ -543,13 +629,13 @@ public partial class AudioDirector : Node3D, IModule
         if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
         if (_hurtAt == _now) return;                           // "Ała!" zagrało już przy trafieniu
         // Pytanie pada w Begin(), czyli przed EventStarted; wszystko inne mówi kapuś.
-        _studentAt = _ev == "pytanie" && !_evOn ? AskerPos : Phases.Away(G.S.Phase) ? G.F.RookAt : SnitchPos;
+        _studentAt = _ev == "pytanie" && !_evOn ? AskerPos : Phases.Away(G.S.Phase) ? StageVoice() : SnitchPos;
         _studentVoice.Say(text, 1.62f, -5f, 0f);
     }
 
     void OnInhaleStarted() => Flat(_led[0], -12f, R(0.98f, 1.03f));
     void OnInhaleEnded(float lung) => Flat(_led[1], -15f, R(0.97f, 1.02f));
-    void OnPuffed(float mass, float cloud) { if (mass > 0.15f) _puffed = true; }
+    void OnPuffed(float mass, float cloud) { if (mass > 0.15f || G.X.On && mass >= 0.06f) _puffed = true; }   // na egzaminie skupia już mały buch
 
     /// Radiowęzeł zagłusza gracza: słychać to po stłumionym kaszlu i oknie.
     static bool Masked => G.S.Mod.NoiseMask > 0.5f;
@@ -559,12 +645,12 @@ public partial class AudioDirector : Node3D, IModule
         if (G.S.Phase == GamePhase.Shop) return;
         bool masked = Masked;
         if (player) { _exhale.Cut(); FlatOn(masked ? MuffBus : SfxBus, Pick(_cough), masked ? -4f : -5f, R(0.95f, 1.05f)); }
-        else At(Pick(_cough), RandomSeat(), masked ? -9f : -8f, R(1.08f, 1.3f), 4f, masked ? MuffBus : SfxBus);
+        else if (!Field) At(Pick(_cough), RandomSeat(), masked ? -9f : -8f, R(1.08f, 1.3f), 4f, masked ? MuffBus : SfxBus);
     }
 
     void OnWindow(bool open)
     {
-        if (G.S.Phase is not (GamePhase.Playing or GamePhase.Menu or GamePhase.Intro)) return;
+        if (Field || G.S.Phase is not (GamePhase.Playing or GamePhase.Menu or GamePhase.Intro)) return;
         if (open) At(_squeak, Layout.PlayerWindow, -8f, R(0.95f, 1.06f), 3f);
         else At(_slam, Layout.PlayerWindow, Masked ? -4f : 0f, R(0.96f, 1.03f), 4f, Masked ? MuffBus : SfxBus);
     }
@@ -688,6 +774,9 @@ public partial class AudioDirector : Node3D, IModule
         _lateT = _asleep = _shopT = _hoverT = 0f;
         _tubeOn = false;
         _hover = null;
+        _rookIn.Target = _rookOut.Target = 0f;
+        _rookIn.Cut(); _rookOut.Cut();
+        ResetExam();
     }
 
     void TickEvent(GameState s, float dt)
@@ -715,7 +804,7 @@ public partial class AudioDirector : Node3D, IModule
                 if (_evNext > 0f) break;
                 if (_evN++ % 2 == 0)
                 {
-                    At(Pick(_mhm), s.TeacherHead, -6f, VoicePitch[Mathf.Clamp(G.Level.Index, 0, VoicePitch.Length - 1)] * R(0.97f, 1.04f), 7f);
+                    At(Pick(_mhm), s.TeacherHead, -6f, BossPitch * R(0.97f, 1.04f), 7f);
                     _evNext = 0.62f;
                 }
                 else
@@ -884,6 +973,232 @@ public partial class AudioDirector : Node3D, IModule
         _snore.Target = _asleep > 1.5f && s.SnitchStunned > 0.35f ? 0.6f : 0f;
     }
 
+    // ---------- boisko ----------
+
+    /// Lekcja na boisku. Sklepik po WF jest już pod dachem, choć G.B.On jeszcze trzyma.
+    static bool Field => G.B.On && G.S.Phase != GamePhase.Shop;
+
+    /// Zmiana dachu nad głową: tło poprzedniego miejsca milknie od razu, nowe wchodzi łagodnie. Pogłos ma tylko sala.
+    void Outdoors(bool open)
+    {
+        if (open) { _room.Cut(); _hum.Cut(); _windIn.Cut(); }
+        else { _city.Cut(); _run.Cut(); _whiz.Cut(); }
+        int bus = AudioServer.GetBusIndex("Sfx");
+        if (AudioServer.IsBusEffectEnabled(bus, 0) == open) AudioServer.SetBusEffectEnabled(bus, 0, !open);
+    }
+
+    /// Środek drużyny: 0 rywale, 1 nasi.
+    static Vector3 Middle(int team)
+    {
+        var sum = Vector3.Zero;
+        for (int i = 0; i < 4; i++) sum += G.B.Men[team * 4 + i].Pos;
+        return sum / 4f;
+    }
+
+    /// Okrzyk zawodnika. word: numer z SynthPitch.Shout, 0-3 wołają atakujący, 4-5 obrona.
+    void Shout(int man, int word, float db, float delay = 0f)
+    {
+        var at = G.B.Men[man].Pos + ManMouth;
+        float pitch = ManPitch[man] * R(0.97f, 1.04f);
+        if (delay > 0f) Later(delay, _shout[word], at, db, pitch, 9f, false);
+        else At(_shout[word], at, db, pitch, 9f);
+    }
+
+    /// Koniec zajęć na boisku: dwa krótkie i długi zamiast dzwonka.
+    void FinalWhistle(float t)
+    {
+        var at = G.S.TeacherHead;
+        Later(t, _whistle[0], at, -8f, 1f, 9f, false);
+        Later(t + 0.3f, _whistle[0], at, -8f, 1f, 9f, false);
+        Later(t + 0.6f, _whistle[1], at, -8f, 1f, 9f, false);
+    }
+
+    /// Tło boiska. Gracz z vape'em przy ustach ma usłyszeć akcję, zanim ją zobaczy: rośnie tupot, a okrzyki gęstnieją i zbliżają się.
+    void TickField(GameState s, float dt)
+    {
+        if (!Field) { _city.Target = _run.Target = _whiz.Target = 0f; return; }
+        var b = G.B;
+        bool play = s.Phase == GamePhase.Playing, live = s.Phase != GamePhase.Caught;                      // po złapaniu wszyscy stoją i patrzą
+        bool attack = play && b.Phase == PitchPhase.Attack, shot = play && b.Phase == PitchPhase.Shot;
+        float k = Mathf.Clamp(b.Time / Mathf.Max(0.1f, b.Length), 0f, 1f);
+        float rush = shot ? 1f : attack ? Mathf.Lerp(0.55f, 1f, k) : 0f;
+        _rush = MeshKit.Damp(_rush, rush, rush > _rush ? 4f : 1.5f, dt);
+
+        _city.Target = 0.15f;
+        _run.Position = Middle(0);
+        _run.Target = live ? Mathf.Lerp(0.28f, 0.95f, _rush) : 0f;
+        _run.Pitch = 0.92f + 0.22f * _rush;
+        _whiz.Position = b.Ball;                               // świst idzie za piłką, więc słychać, w który róg
+        _whiz.Target = shot ? 0.15f + 0.75f * k * k : 0f;
+        _whiz.Pitch = 0.85f + 0.5f * k;
+
+        if (!live || shot) return;
+        _shoutT -= dt;
+        if (_shoutT > 0f) return;
+        if (attack)
+        {
+            bool ours = _rng.Next(4) == 0;
+            Shout((ours ? 4 : 0) + _rng.Next(4), ours ? 4 + _rng.Next(2) : _rng.Next(4), Mathf.Lerp(-5f, 0f, _rush));
+            _shoutT = Mathf.Lerp(0.62f, 0.34f, _rush) * R(0.8f, 1.2f);
+        }
+        else
+        {
+            Shout(_rng.Next(PitchState.Count), _rng.Next(4), R(-13f, -9f));
+            _shoutT = R(1.8f, 4.8f);
+        }
+    }
+
+    void OnBallKicked(Vector3 at, float power)
+    {
+        if (!Field) return;
+        if (power > 0.7f) At(_kick[2], at, Mathf.Lerp(-4f, 1f, (power - 0.7f) / 0.3f), R(0.96f, 1.04f), 12f);
+        else At(_kick[_rng.Next(2)], at, Mathf.Lerp(-6f, 2f, power / 0.7f), R(0.9f, 1.1f), at.Z > 0f ? 1.2f : 6f);   // wybicie spod naszej bramki jest tuż przy uchu
+    }
+
+    void OnPitch(PitchPhase p)
+    {
+        if (_burst > BurstLimit || !Field || G.S.Phase != GamePhase.Playing) return;
+        var b = G.B;
+        switch (p)
+        {
+            case PitchPhase.Attack:
+                // Dwa głosy naraz: w spokojnej grze tego nie ma, więc wiadomo, że biegną na nas.
+                int first = _rng.Next(4);
+                Shout(first, 2, -3f);
+                Shout((first + 2) % 4, _rng.Next(2), -4f, 0.17f);
+                _shoutT = 0.55f;
+                break;
+            case PitchPhase.Saved:
+                Flat(_gloves, 1f, R(0.95f, 1.05f));
+                Later(0.28f, _applause, Middle(1) + ManMouth, 2f, R(0.97f, 1.04f), 10f, false);
+                Shout(4 + _rng.Next(4), 7, -3f, 0.42f);
+                _shoutT = 2.6f;
+                break;
+            case PitchPhase.Goal:
+                At(_net, new Vector3(b.Target.X, b.Target.Y, PitchState.LineZ + 0.9f), 0f, R(0.95f, 1.05f), 2f);
+                Later(0.22f, _groan, Middle(1) + ManMouth, 0f, R(0.96f, 1.04f), 10f, false);
+                Shout(Mathf.Max(0, b.Shooter), 6, -5f, 0.3f);
+                Later(0.62f, _whistle[2], G.S.TeacherHead, -7f, 1f, 9f, false);
+                _shoutT = 3.2f;
+                break;
+            case PitchPhase.Miss:
+                Later(0.22f, _fence, new Vector3(1.1f * b.Target.X, Mathf.Max(0.3f, b.Target.Y), PitchState.LineZ + 3f), 0f, R(0.94f, 1.06f), 4f, false);
+                _shoutT = 2.2f;
+                break;
+        }
+    }
+
+    // ---------- hospitacja ----------
+
+    /// Gdzie hospitant trzyma notes.
+    static Vector3 GuestDesk => G.H.Pos + new Vector3(0f, 0.78f, -Layout.SeatBehindDesk);
+
+    void OnInspector(InspectStep from, InspectStep to)
+    {
+        if (_burst > BurstLimit) return;
+        var h = G.H;
+        switch (to)
+        {
+            case InspectStep.Enter:
+                // Room.SetDoor rusza drzwiami bez dźwięku, więc skrzypią i zatrzaskują się tylko tutaj.
+                At(_door[0], Layout.DoorPos, -4f, R(0.86f, 0.92f), 6f);
+                Later(1.32f, _door[1], Layout.DoorPos, -3f, R(0.92f, 0.98f), 6f, false);
+                _guestAt = h.Pos;
+                _guestPath = 0.4f;
+                break;
+            case InspectStep.Sit:
+                At(_sit, h.Pos + new Vector3(0f, 0.45f, 0f), -2f, R(0.96f, 1.04f), 5f);
+                break;
+            case InspectStep.Notes:
+                if (from == InspectStep.Sit) At(_pen, GuestDesk, -13f, 0.85f, 3.5f);
+                _guestT = from == InspectStep.Sit ? 0.7f : 0.45f;    // długopis wraca do pracy: już nie patrzy
+                break;
+            case InspectStep.Tell:
+                // Zawsze tak samo, żeby dało się nauczyć: długopis na blat i "yhm". Za sekundę spojrzy.
+                At(_penDown, GuestDesk, 0f, R(0.97f, 1.03f), 6f);
+                Later(0.15f, _mhm[0], h.Head, -1f, R(0.82f, 0.86f), 6f, false);
+                break;
+        }
+    }
+
+    void TickGuest(GameState s, float dt)
+    {
+        var h = G.H;
+        if (!h.Here || Phases.Away(s.Phase)) return;
+        if (h.Step == InspectStep.Enter)
+        {
+            float d = new Vector2(h.Pos.X - _guestAt.X, h.Pos.Z - _guestAt.Z).Length();
+            _guestAt = h.Pos;
+            if (d > 0.8f) return;                              // przestawiony
+            _guestPath += d;
+            if (_guestPath < GuestStride) return;
+            _guestPath -= GuestStride;
+            _guestFoot = !_guestFoot;
+            At(_heel[_guestFoot ? 0 : 1], new Vector3(h.Pos.X, 0.05f, h.Pos.Z), R(0f, 1.5f), R(0.97f, 1.03f), 4.5f);
+            return;
+        }
+        if (h.Step != InspectStep.Notes) return;
+        _guestT -= dt;
+        if (_guestT > 0f) return;
+        _guestT = R(2.2f, 4.2f);
+        At(Pick(_scrib), GuestDesk, R(-12f, -9f), R(0.94f, 1.06f), 3.5f);
+    }
+
+    // ---------- egzamin ----------
+
+    /// Gracz patrzy w telefon, więc prowadzącego tylko słyszy. Poza egzaminem zawsze fałsz.
+    static bool Blind => G.X.On && G.S.Phase == GamePhase.Playing && G.S.PhoneRaise > 0.5f;
+    /// O tyle dB głośniej słychać wtedy kroki i marynarkę prowadzącego.
+    static float Ear => Blind ? 4f : 0f;
+    /// 0..1 telefon na widoku prowadzącego. Poza egzaminem zero.
+    static float Risk => G.X.On && G.S.Phase == GamePhase.Playing ? Mathf.Clamp(G.S.PhoneRaise * G.S.Watch, 0f, 1f) : 0f;
+
+    void ResetExam()
+    {
+        _lap = _lapGap = _loadWas = _typeT = 0f;
+        _lapOut = false;
+    }
+
+    void TickExam(GameState s, float dt)
+    {
+        var x = G.X;
+        if (!x.On || s.Phase != GamePhase.Playing) { ResetExam(); return; }
+
+        // telefon z kieszeni na kolano i z powrotem
+        float lap = s.PhoneRaise;
+        bool flip = _lapOut ? lap < _lap && lap < 0.6f : lap > _lap && lap > 0.1f;
+        _lap = lap;
+        _lapGap = Mathf.Max(0f, _lapGap - dt);
+        if (flip)
+        {
+            _lapOut = !_lapOut;
+            if (_lapGap <= 0f)                                 // nerwowe klikanie nie szeleści bez końca
+            {
+                _lapGap = 0.25f;
+                Flat(_cloth[(_lapOut ? 0 : 2) + _rng.Next(2)], _lapOut ? -15f : -18f, R(0.93f, 1.07f));
+            }
+        }
+
+        // ktoś po drugiej stronie pisze, pod koniec coraz szybciej
+        bool coming = x.Load > _loadWas && x.Load < 1f;
+        _loadWas = x.Load;
+        if (coming)
+        {
+            float k = x.Load * x.Load;
+            _typeT -= dt * Mathf.Lerp(2.2f, 8f, k);            // stuknięć na sekundę
+            if (_typeT <= 0f)
+            {
+                Flat(Pick(_type), Mathf.Lerp(-22f, -17f, k), R(0.94f, 1.08f));
+                _typeT += R(0.75f, 1.25f);
+            }
+        }
+        else _typeT = 0.3f;
+    }
+
+    void OnExamAnswer(int at) => Flat(_buzz, -9f, R(0.98f, 1.02f));
+    void OnExamWriting(int at, int mark) => Flat(_cross, -15f, R(0.92f, 1.1f));
+    void OnExamMarked(int at, int mark) { if (at == ExamState.Count - 1) Flat(_paperIn, -7f); }
+
     // ---------- sklepik ----------
 
     void TickShop(GameState s, float dt)
@@ -929,6 +1244,10 @@ public partial class AudioDirector : Node3D, IModule
         _clockT = 0.5f; _clockN = -1; _clockDiv = 1;
         _armed5 = _armed8 = true;
         _puffed = _goalDone = false;
+        _rush = _guestPath = 0f;
+        _shoutT = R(1f, 2.5f);
+        _guestT = 1f;
+        _guestAt = G.H.Pos;
     }
 
     public void Tick(float dt)
@@ -937,16 +1256,19 @@ public partial class AudioDirector : Node3D, IModule
         ulong now = Engine.GetProcessFrames();
         _burst = now == _frame ? _burst + 1 : 0;
         _frame = now;
-        if (_burst > BurstLimit) { _lastTeacher = G.S.TeacherPos; return; }
+        if (_burst > BurstLimit) { _lastTeacher = G.S.TeacherPos; _guestAt = G.H.Pos; return; }
 
         var s = G.S;
         TickSteps(s, dt);
         TickPlayer(s, dt);
         TickRoom(s, dt);
+        TickField(s, dt);
+        TickGuest(s, dt);
         TickTension(s, dt);
         TickEvent(s, dt);
         TickItems(s, dt);
         TickShop(s, dt);
+        TickExam(s, dt);
         TickFinale(s);
         TickCues(dt);
         _teacherVoice.Tick(dt, s.TeacherHead);
@@ -960,10 +1282,12 @@ public partial class AudioDirector : Node3D, IModule
     void Foot(float db)
     {
         var s = G.S;
-        int lv = Mathf.Clamp(G.Level.Index, 0, StepPitch.Length - 1);
+        int lv = Mathf.Clamp(G.Level.Set, 0, StepPitch.Length - 1);
         _leftFoot = !_leftFoot;
         var pos = new Vector3(s.TeacherPos.X, 0.05f, s.TeacherPos.Z);
+        db += Ear;
         float haste = s.Teacher == TeacherState.Catching ? 3f : s.Teacher == TeacherState.Investigating ? 1f : 0f;
+        if (Field) { At(Pick(_turf), pos, db + haste + R(-1.5f, 0.5f), R(0.92f, 1.06f), 5f); return; }   // trener biegnie po trawie
         At(_step[(_leftFoot ? 0 : 2) + _rng.Next(2)], pos, db + haste + R(-1.5f, 0.5f), StepPitch[lv] * R(0.96f, 1.04f) * (_leftFoot ? 1f : 0.95f), 3.6f);
         if (R(0f, 1f) < 0.38f) At(Pick(_creak), pos, db - R(8f, 14f), R(0.85f, 1.2f), 3.6f);
     }
@@ -1003,13 +1327,15 @@ public partial class AudioDirector : Node3D, IModule
         _exhale.Target = s.Exhaling ? 0.20f + 0.30f * Mathf.Sqrt(Mathf.Clamp(s.Lung, 0f, 1f)) : 0f;
         if (s.Exhaling) _exhale.Pitch = (0.82f + 0.38f * s.Lung) * (1f - 0.22f * s.Duck);
 
-        if (play && s.BreathHeld > 3f && !s.Exhaling && !s.Coughing)
+        // Serce ma jedno: na egzaminie bije mocniej z dwóch powodów, wstrzymany oddech albo telefon na oczach prowadzącego.
+        float fear = play && s.BreathHeld > 3f && !s.Exhaling && !s.Coughing ? Mathf.Clamp((s.BreathHeld - 3f) / 1.5f, 0f, 1f) : -1f;
+        if (Risk > 0.12f) fear = Mathf.Max(fear, Risk);
+        _heartT = Mathf.Max(0f, _heartT - dt);
+        if (fear >= 0f && _heartT <= 0f)
         {
-            float k = Mathf.Clamp((s.BreathHeld - 3f) / 1.5f, 0f, 1f);
-            _heartT -= dt;
-            if (_heartT <= 0f) { Flat(_heart, Mathf.Lerp(-7f, 1f, k), Mathf.Lerp(1f, 1.18f, k)); _heartT = Mathf.Lerp(0.56f, 0.33f, k); }
+            Flat(_heart, Mathf.Lerp(-7f, 1f, fear), Mathf.Lerp(1f, 1.18f, fear));
+            _heartT = Mathf.Lerp(0.56f, 0.33f, fear);
         }
-        else _heartT = 0f;
 
         if (s.Fanning)
         {
@@ -1027,9 +1353,13 @@ public partial class AudioDirector : Node3D, IModule
         {
             // Rules podbiły już Combo i Goal, więc wysokość nuty rośnie z serią
             _puffed = false;
-            int[] scale = { 0, 0, 2, 4, 7, 9, 12 };
-            Flat(_check, -13f, R(0.95f, 1.06f));
-            Flat(_plink, -13f, Mathf.Pow(2f, scale[Mathf.Clamp(s.Combo, 0, 6)] / 12f));
+            if (!G.X.On)
+            {
+                int[] scale = { 0, 0, 2, 4, 7, 9, 12 };
+                Flat(_check, -13f, R(0.95f, 1.06f));
+                Flat(_plink, -13f, Mathf.Pow(2f, scale[Mathf.Clamp(s.Combo, 0, 6)] / 12f));
+            }
+            else if (G.X.Focus > 0f) Flat(_focus, -10f);       // tu buch nie robi celu, tylko rozjaśnia w głowie
         }
         if (s.GoalReached && !_goalDone && play) { _goalDone = true; Flat(_plink, -9f, 1.4983f); }
     }
@@ -1041,9 +1371,17 @@ public partial class AudioDirector : Node3D, IModule
         _gustT -= dt;
         if (_gustT <= 0f) { _gustGoal = R(0.3f, 1f); _gustT = R(2.5f, 6f); }
         _gust = MeshKit.Damp(_gust, _gustGoal, 0.6f, dt);
-        if (s.Phase == GamePhase.Shop)
+        if (s.Phase == GamePhase.Shop || _pubOn)
         {
             _windIn.Target = _windOut.Target = _room.Target = _hum.Target = 0f;
+            return;
+        }
+        if (Field)
+        {
+            // Na boisku z całej sali zostaje tylko wiatr, za to bez szyby. Resztę dokłada TickField.
+            _windIn.Target = _room.Target = _hum.Target = 0f;
+            _windOut.Target = 0.10f + 0.13f * _gust;
+            _windOut.Pitch = 0.60f + 0.10f * _gust;
             return;
         }
         bool dead = _ev == "prad" && _evOn, flicker = _ev == "prad" && !_evOn;
@@ -1095,8 +1433,10 @@ public partial class AudioDirector : Node3D, IModule
     {
         bool play = s.Phase == GamePhase.Playing;
         float sus = play ? s.Suspicion : 0f;
-        _tense = MeshKit.Damp(_tense, sus, 4f, dt);
+        float risk = Risk;                                     // na egzaminie liczy się większe: podejrzenia albo telefon na widoku
+        _tense = MeshKit.Damp(_tense, Mathf.Max(sus, risk), 4f, dt);
         _drone.Target = 0.75f * Mathf.SmoothStep(0.06f, 0.95f, _tense);
+        if (Blind) _drone.Target *= Mathf.Lerp(0.55f, 1f, risk);   // nikt nie patrzy: miejsce dla kroków
         _drone.Pitch = 1f + 0.08f * _tense;
         if (play && _tense > 0.12f)
         {
@@ -1117,8 +1457,9 @@ public partial class AudioDirector : Node3D, IModule
         float bass = 0f, brush = 0f;
         if (s.Phase == GamePhase.Menu) { bass = 0.75f; brush = 0.20f; }
         else if (s.Phase == GamePhase.Intro) bass = 0.40f;
-        else if (play && s.Gaze <= 0.001f) bass = 0.24f * (1f - 0.8f * Mathf.Clamp(_tense, 0f, 1f));
+        else if (play && s.Gaze + G.H.Gaze + G.B.Eyes <= 0.001f) bass = 0.24f * (1f - 0.8f * Mathf.Clamp(_tense, 0f, 1f));
         if (_evOn && _ev is "telefon" or "radiowezel" || _ask > 0f) bass *= 0.35f;   // dwie melodie naraz to hałas
+        if (Blind) bass *= 0.3f;
         if (Phases.Away(s.Phase) && s.Phase != GamePhase.Shop) { bass = 0.75f * G.F.Music; brush = 0.20f * G.F.Music; }
         _bass.Target = bass;
         _brush.Target = brush;
@@ -1128,12 +1469,14 @@ public partial class AudioDirector : Node3D, IModule
 
     void TickFinale(GameState s)
     {
-        bool on = s.Phase == GamePhase.Epilogue;
+        bool on = s.Phase == GamePhase.Ending;
         _rookIn.Position = _rookOut.Position = G.F.RookAt;
         _rookIn.Target = on ? 0.85f * G.F.RookIn : 0f;
         _rookIn.Pitch = 0.95f + 0.3f * G.F.RookIn;
         _rookOut.Target = on ? 0.9f * G.F.RookOut : 0f;
         _rookOut.Pitch = 1.05f;
+        _pub.Target = _pubOn ? 0.5f : 0f;
+        _pubTune.Target = _pubOn ? 0.32f * (1f - G.F.Music) : 0f;   // ustępuje muzyce napisów
     }
 
     void OnFinaleCue(string id)
@@ -1145,6 +1488,10 @@ public partial class AudioDirector : Node3D, IModule
             case "akord": Flat(_won, -6f); break;
             case "wpadka": Flat(_alarm[1], -7f); break;
             case "krok": Flat(_plink, -14f, 0.75f); break;
+            case "drzwi": At(_door[0], Layout.DoorPos, -5f, 1f, 6f); break;
+            case "kufle": Flat(_mugs, -5f, R(0.97f, 1.03f)); break;
+            case "knajpa_start": _pubOn = G.S.Phase == GamePhase.Ending; break;
+            case "knajpa_stop": _pubOn = false; break;
         }
     }
 

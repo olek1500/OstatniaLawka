@@ -16,7 +16,7 @@ public partial class OnlineRoom
     void BuildClass()
     {
         AddChild(_teacher);
-        _teacher.Construct(Levels.All[4].Look);
+        _teacher.Construct(Levels.All[^1].Look);
         _teacher.Settle();
         for (int i = 0; i < _students.Length; i++)
         {

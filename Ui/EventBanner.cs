@@ -10,11 +10,23 @@ public partial class EventBanner : Control
     const float Travel = H + 10f;
     GameEvent? _event;
     bool _want, _timer;
-    float _k;
+    float _k, _shift;
     int _key;
 
     /// O ile w dół muszą zejść karteczki z komunikatami. Dolny brzeg kartki jest zawsze 18 px nad nimi.
     public float Push => _k * Travel;
+
+    /// O ile niżej wisi kartka, gdy oczy prowadzącego są powiększone (egzamin).
+    public float Shift
+    {
+        get => _shift;
+        set
+        {
+            if (value == _shift) return;
+            _shift = value;
+            Slide();
+        }
+    }
 
     public EventBanner()
     {
@@ -63,7 +75,7 @@ public partial class EventBanner : Control
 
     void Slide()
     {
-        OffsetTop = Top + (_k - 1f) * Travel;
+        OffsetTop = Top + _shift + (_k - 1f) * Travel;
         OffsetBottom = OffsetTop + H;
         Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(_k * 1.7f, 0f, 1f));
     }
