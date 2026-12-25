@@ -356,8 +356,8 @@ public partial class TeacherModel : Node3D
         if (!angry) { _pulse = 0f; return; }
         _pulse += dt * 3f * Mathf.Tau;
         float beat = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(_pulse), 4f);
-        // Puls zmienia wypuk³oœæ ¿y³y, a jej koñce zostaj¹ zakotwiczone w skórze.
-        _foreheadVein.Position = Vector3.Back * (_f.HeadH * (0.016f * (1f - g) - 0.0025f * beat * g));
+        // Puls delikatnie unosi grzbiet Å¼yÅ‚y. Brzegi pozostajÄ… pod skÃ³rÄ….
+        _foreheadVein.Position = Vector3.Back * (_f.HeadH * (0.012f * (1f - g) - 0.0012f * beat * g));
         _blood.AlbedoColor = new Color(0.82f + 0.13f * beat, 0.045f, 0.095f, g);
     }
 
@@ -828,10 +828,9 @@ public partial class TeacherModel : Node3D
     {
         _foreheadVein = MeshKit.Pivot(_head, Vector3.Zero, "ForeheadVein");
         _foreheadVein.Visible = false;
-        var tissue = MeshKit.Mat(_skin.Lerp(new Color("7c3040"), 0.62f), 0.55f);
-        float radius = _f.HeadH * 0.012f;
+        var tissue = MeshKit.Mat(_skin.Lerp(new Color("3679c1"), 0.54f), 0.68f);
+        float radius = _f.HeadH * 0.013f;
 
-        // Wspó³rzêdne na powierzchni czo³a, od linii w³osów do nasady nosa.
         Vector3 Point(float u, float v)
         {
             float x = u * _f.HeadW, y = Yv(v);
@@ -848,8 +847,36 @@ public partial class TeacherModel : Node3D
             fork, Point(-0.012f, 0.792f), Point(-0.061f, 0.793f),
             Point(-0.106f, 0.788f), Point(-0.163f, 0.789f), Point(-0.204f, 0.8f)
         };
-        Put(_foreheadVein, Tube(trunk, t => radius * Round(t, 0.48f), 10), tissue, false);
-        Put(_foreheadVein, Tube(branch, t => radius * 0.74f * (1f - 0.95f * t), 8), tissue, false);
+        // PÅ‚aski, Å‚agodnie zaokrÄ…glony profil wtapia siÄ™ w czoÅ‚o po obu stronach.
+        void Ridge(Vector3[] path, bool side)
+        {
+            int steps = (path.Length - 1) * 4;
+            var surface = new Vector3[steps + 1, 9];
+            var axis = new Vector3[steps + 1];
+            for (int i = 0; i <= steps; i++)
+            {
+                int j = Math.Min(i / 4, path.Length - 2);
+                var a = path[j];
+                var b = path[j + 1];
+                var pos = a.CubicInterpolate(b, path[Math.Max(0, j - 1)], path[Math.Min(path.Length - 1, j + 2)], i * 0.25f - j);
+                float t = (float)i / steps;
+                float taper = side ? 0.68f * (1f - t) : Mathf.Sin(t * Mathf.Pi);
+                float width = radius * (0.4f + 0.85f * taper);
+                axis[i] = pos + Vector3.Back * radius;
+                for (int k = 0; k <= 8; k++)
+                {
+                    float u = (k - 4) * 0.25f;
+                    float x = pos.X + (side ? 0f : u * width);
+                    float y = pos.Y + (side ? u * width : 0f);
+                    float profile = (1f - u * u) * (1f - u * u);
+                    float lift = radius * (0.84f * taper * profile - 0.26f);
+                    surface[i, k] = new Vector3(x, y, FaceZ(x, y) - lift);
+                }
+            }
+            Put(_foreheadVein, Grid(surface, axis, null), tissue, false);
+        }
+        Ridge(trunk, false);
+        Ridge(branch, true);
     }
 
     void BuildGlasses()
