@@ -356,7 +356,8 @@ public partial class TeacherModel : Node3D
         if (!angry) { _pulse = 0f; return; }
         _pulse += dt * 3f * Mathf.Tau;
         float beat = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(_pulse), 4f);
-        _foreheadVein.Scale = Vector3.One * (0.8f + 0.2f * g + 0.14f * beat);
+        // Puls zmienia wypuk≥oúÊ øy≥y, a jej koÒce zostajπ zakotwiczone w skÛrze.
+        _foreheadVein.Position = Vector3.Back * (_f.HeadH * (0.016f * (1f - g) - 0.0025f * beat * g));
         _blood.AlbedoColor = new Color(0.82f + 0.13f * beat, 0.045f, 0.095f, g);
     }
 
@@ -825,24 +826,30 @@ public partial class TeacherModel : Node3D
 
     void BuildForeheadVein()
     {
-        // Przy rozczochranej grzywce jest miejsce po drugiej stronie czo≈Ça.
-        float cx = _f.HeadW * (_k.Style == HairStyle.Wild ? -0.34f : 0.22f);
-        float cy = Yv(0.772f), size = _f.HeadH * 0.067f;
-        var center = new Vector3(cx, cy, FaceZ(cx, cy));
-        _foreheadVein = MeshKit.Pivot(_head, center, "ForeheadVein");
+        _foreheadVein = MeshKit.Pivot(_head, Vector3.Zero, "ForeheadVein");
         _foreheadVein.Visible = false;
-        // Cztery ≈Çuki komiksowego znaku z≈Ço≈õci, dopasowane do krzywizny czo≈Ça.
-        for (int i = 0; i < 4; i++)
+        var tissue = MeshKit.Mat(_skin.Lerp(new Color("7c3040"), 0.62f), 0.55f);
+        float radius = _f.HeadH * 0.012f;
+
+        // WspÛ≥rzÍdne na powierzchni czo≥a, od linii w≥osÛw do nasady nosa.
+        Vector3 Point(float u, float v)
         {
-            Vector3 Point(float u, float v)
-            {
-                var offset = new Vector2(u, v).Rotated(i * Mathf.Pi * 0.5f - 0.24f) * size;
-                float x = cx + offset.X, y = cy + offset.Y;
-                return new Vector3(x, y, FaceZ(x, y) - 0.002f) - center;
-            }
-            var arc = new[] { Point(1f, 0.12f), Point(0.53f, 0.16f), Point(0.3f, 0.3f), Point(0.16f, 0.53f), Point(0.12f, 1f) };
-            Put(_foreheadVein, Tube(arc, t => size * 0.135f * Round(t, 0.4f), 8), _blood, false);
+            float x = u * _f.HeadW, y = Yv(v);
+            return new Vector3(x, y, FaceZ(x, y));
         }
+        var fork = Point(0.036f, 0.782f);
+        var trunk = new[] {
+            Point(0.055f, 0.902f), Point(0.032f, 0.876f), Point(0.028f, 0.846f),
+            Point(0.042f, 0.808f), fork, Point(0.014f, 0.761f),
+            Point(-0.034f, 0.742f), Point(-0.073f, 0.718f), Point(-0.083f, 0.687f),
+            Point(-0.074f, 0.655f)
+        };
+        var branch = new[] {
+            fork, Point(-0.012f, 0.792f), Point(-0.061f, 0.793f),
+            Point(-0.106f, 0.788f), Point(-0.163f, 0.789f), Point(-0.204f, 0.8f)
+        };
+        Put(_foreheadVein, Tube(trunk, t => radius * Round(t, 0.48f), 10), tissue, false);
+        Put(_foreheadVein, Tube(branch, t => radius * 0.74f * (1f - 0.95f * t), 8), tissue, false);
     }
 
     void BuildGlasses()
