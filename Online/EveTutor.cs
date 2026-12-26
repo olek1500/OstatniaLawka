@@ -10,7 +10,7 @@ internal sealed partial class LessonMatch
     public const float ETalkTime = 4.5f, EShareTime = 3f, EConduct = 5f, EGuestRest = 14f, EShareRest = 30f, ETurnBack = 0.5f;
     public const float ECarolTime = 9f, ECarolWarn = 2.5f, EFalsePenalty = 5f, ECatchRest = 3f, EInviteTime = 12f;
     const float EReach = 1.25f, ECone = 1.10f, EConeMany = 0.85f;
-    static readonly int[] EQuotaFor = { 15, 16, 17, 18 };
+    static readonly int[] EQuotaFor = { 22, 23, 24, 25 };
     public const int EStudentAt = 20, ECarolAt = 30;     // ETalkTo: 0-8 gość, 20-23 uczeń, 30 dyryguje
 
     public int EWafers, EQuota, EFalse, ETalkTo = -1;
@@ -290,7 +290,7 @@ internal sealed partial class LessonMatch
         for (int i = 0; i < Seats; i++)
         {
             if (Class[i].Peer == 0 || EOut[i] > 0f || i == not) continue;
-            float v = ESus[i] + 0.6f * Class[i].Cloud + 0.8f * (float)_rng.NextDouble();
+            float v = ESus[i] + 0.6f * Class[i].Cloud + (AloudNow(i) ? 0.6f : 0f) + 0.8f * (float)_rng.NextDouble();
             if (v > top) { top = v; best = i; }
         }
         return best >= 0 ? best : Math.Max(0, not);
@@ -302,7 +302,7 @@ internal sealed partial class LessonMatch
     {
         var cfg = ECfg;
         float hot = 0f, look = 0f, cone = _eCount == 1 ? ECone : EConeMany;
-        for (int i = 0; i < Seats; i++) if (Class[i].Peer != 0) hot = MathF.Max(hot, ESus[i] + 0.3f * Class[i].Cloud);
+        for (int i = 0; i < Seats; i++) if (Class[i].Peer != 0) hot = MathF.Max(hot, ESus[i] + 0.3f * Class[i].Cloud + (AloudNow(i) ? 0.4f : 0f));      // głośna rozmowa skraca pogawędkę z gościem, ale podejrzeń nie budzi
         for (int i = 0; i < _eAlone.Length; i++) _eAlone[i] = ETask == PartyTask.Chat && i == ESpot ? 0f : _eAlone[i] + dt;
         _eT += dt;
         _eVisitIn -= dt;
