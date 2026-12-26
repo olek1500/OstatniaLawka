@@ -502,7 +502,7 @@ public partial class OnlineRoom : Node3D
     }
 
     static string EveBrief(bool teacher) => teacher
-        ? "Do dzwonka rozdaj komplet opłatków gościom i uczniom albo wyczerp zapas upomnień klasy. W trakcie rozmowy nie widzisz stołu, a pomyłka kosztuje opłatek.\nWASD ruch · przytrzymaj LPM: rozmowa, opłatek albo dyrygowanie kolędą · PPM wskaż ucznia, gdy widzisz termos, urządzenie lub dym"
+        ? "Do dzwonka rozdaj komplet opłatków gościom i uczniom albo wyczerp zapas upomnień klasy. Pomyłka kosztuje opłatek.\nWASD ruch · trzymaj LPM: rozmowa, opłatek, dyrygowanie kolędą · PPM wskaż ucznia z termosem, urządzeniem lub dymem"
         : "Przed dzwonkiem napełnijcie kubeczki i zróbcie wspólny cel z buchów, a potem pozbądźcie się dymu. Termos jest jeden na cały stół.\n1 przytrzymaj i puść przy kresce · T podaj termos · R poproś o termos · H zagadaj opiekuna\nLPM wdech · PPM wydech · Ctrl pod stół · F wachluj";
 
     static string Outcome(LessonMatch m)

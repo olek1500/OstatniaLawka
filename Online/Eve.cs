@@ -14,7 +14,7 @@ internal sealed partial class LessonMatch
     public const float ETime = 200f, EFlow = 0.50f, EOutTime = 10f, EAskTime = 4f, ECallWait = 25f, ECupPatience = 22f;
     const float ECupIn = 0.75f, ECupOut = 0.8f, ETail = 0.4f;
     // liczby dobrane botami dla 1-4 uczniów
-    static readonly int[] ECupsFor = { 9, 13, 17, 21 }, EPuffsFor = { 6, 10, 14, 18 }, ELivesFor = { 3, 4, 5, 6 }, ELivesAi = { 2, 3, 3, 4 };
+    static readonly int[] ECupsFor = { 9, 14, 17, 21 }, EPuffsFor = { 6, 12, 14, 18 }, ELivesFor = { 3, 5, 5, 6 }, ELivesAi = { 2, 2, 3, 4 };
 
     // Miejsca uczniów: 1 = ławka z gry solo, dalej krzesła gości z PartyPlan.Seats. Do każdego opiekun dojdzie.
     static readonly int[] EGuestSeat = { -1, 8, 3, 4 };

@@ -17,7 +17,7 @@ internal sealed partial class LessonMatch
     public float ETalk, ETurn, ECarol, ECarolIn;         // 0..1 rozmowa, odwrót po rozmowie, kolęda trwa, kolęda zaraz
     public readonly float[] EGuestWait = new float[PartyPlan.Guests], EShareWait = new float[Seats];
     // AI
-    internal static float EHeat = 1.6f;                  // stół patrzy na opiekuna w kilka osób, więc zauważa szybciej niż w grze solo
+    const float EHeat = 2.6f;                  // stół patrzy na opiekuna w kilka osób, więc zauważa szybciej niż w grze solo
     public PartyTask ETask;
     public int ESpot, EFocus;
     public float ESight;
