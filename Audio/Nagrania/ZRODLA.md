@@ -36,4 +36,7 @@ Efekty dźwiękowe pochodzą z freesound.org. Zostały przycięte, wyrównane g�
 | `glos_radio_*` | radiowęzeł | Gacrux |
 | `glos_szelest_*` | mgr Szelest z biblioteki | Vindemiatrix |
 | `glos_kumpel_*` | kumpel z ławki obok | Umbriel |
-| `glos_ty_*` | gracz w zakończeniach | Iapetus |
+| `glos_ty_*` | gracz w scenkach: przyjazd, szatnia, zakończenia | Iapetus |
+| `glos_barszcz_*` | dr Barszcz z Wigilii | Sadaltager |
+| `glos_sawi_*` | Sawi | Sadachbia |
+| `glos_portier_*` | portier przy wejściu na uczelnię | Alnilam |
