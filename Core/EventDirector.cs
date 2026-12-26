@@ -22,7 +22,7 @@ public sealed class EventDirector : IModule
         {
             new PhoneEvent(), new StudentQuestionEvent(), new LatecomerEvent(), new RadioEvent(), new DraughtEvent(), new PowerCutEvent(),
             new PigeonEvent(), new QuizEvent(), new SlidesEvent(), new KettleEvent(), new SensorEvent(), new AnswerEvent(), new InspectionEvent(),
-            new CopierEvent(), new RoundEvent(),
+            new CopierEvent(), new RoundEvent(), new WaferEvent(), new CarolEvent(),
         })
         {
             e.G_ = _g;

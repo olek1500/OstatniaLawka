@@ -26,7 +26,7 @@ public partial class OnlineRoom : Node3D
     Difficulty _difficulty;
     byte _playingLevel;
     bool _wasCoop;
-    static readonly string[] Subjects = {"Analiza","Mechanika","Biblioteka","WF","Termodynamika","Automatyka","Egzamin"};
+    static readonly string[] Subjects = {"Analiza","Mechanika","Biblioteka","WF","Termodynamika","Automatyka","Wigilia","Egzamin"};
 
     // Runda: celownik, czas i krótkie podpowiedzi. Student ma do tego zwykły HUD z gry solo.
     Control _hud = null!;
@@ -210,13 +210,13 @@ public partial class OnlineRoom : Node3D
             _hud.Visible=true;
             _tag.GetParent<Control>().Visible=_note.GetParent<Control>().Visible=_aim.Visible=_hint.Visible=_oral.Visible=false;
             GetViewport().GuiReleaseFocus();
-            if (_playingLevel==2) StacksBegin(link); else FieldBegin(link);
+            if (_playingLevel==2) StacksBegin(link); else if (_playingLevel==LessonMatch.Eve) EveBegin(link); else FieldBegin(link);
             VoiceBegin(link);
             ArrangeHud(link);
             return;
         }
         // Sala z wybranej lekcji, z kapusiem i bez prowadzącego AI.
-        var cfg = Levels.All[_playingLevel] with { Online=true, Inspector=false, Adaptive=false, Board = Array.Empty<string>(), Duration = LessonMatch.Duration, GainPerPuff = LessonMatch.Gain, Snitch = true };
+        var cfg = Levels.All[_playingLevel] with { Online=true, Inspector=false, Adaptive=false, Board = Array.Empty<string>(), Duration = LessonMatch.Duration, GainPerPuff = LessonMatch.Gain, Snitch = link.Match.SnitchOn };
         _game.ResetFor(cfg);
         _game.Teacher.Visible = false;
         SeatClass(link);
@@ -296,6 +296,7 @@ public partial class OnlineRoom : Node3D
         _playing = false;
         VoiceClear();
         if (_playingLevel==2) StacksClear();
+        else if (_playingLevel==LessonMatch.Eve) EveClear();
         else if (_playingLevel==3) FieldClear();
         else
         {
@@ -400,7 +401,7 @@ public partial class OnlineRoom : Node3D
         var m = link.Match;
         int next = m.Level;
         do next = (next + step + Subjects.Length) % Subjects.Length;
-        while (m.Coop && next is 2 or 3);
+        while (m.Coop && next == 2);
         link.SelectLesson(next, m.Coop);
     }
 
@@ -555,10 +556,10 @@ public partial class OnlineRoom : Node3D
     {
         if (_playing && _link is {} live)
         {
-            if (_playingLevel is 2 or 3)
+            if (live.Match.Special)
             {
                 if(e is InputEventKey { Pressed:true, Echo:false, PhysicalKeycode:Key.Escape }) Leave();
-                else if (_playingLevel==2) StacksInput(e); else FieldInput(e);
+                else if (_playingLevel==2) StacksInput(e); else if (_playingLevel==LessonMatch.Eve) EveInput(e); else FieldInput(e);
                 return;
             }
             if (LaptopInput(e)) return;
@@ -598,7 +599,7 @@ public partial class OnlineRoom : Node3D
         _escT -= dt;
         if (_link != null)
         {
-            _link.Tick(dt, !_playing ? default : _playingLevel==2 ? StacksPad() : _playingLevel==3 ? FieldPad() : Pad());
+            _link.Tick(dt, !_playing ? default : _playingLevel==2 ? StacksPad() : _playingLevel==LessonMatch.Eve ? EvePad() : _playingLevel==3 ? FieldPad() : Pad());
             if (_link.ErrorText != "") ResetLobby(_link.ErrorText);
         }
         var link = _link;
@@ -613,6 +614,7 @@ public partial class OnlineRoom : Node3D
         {
             if(_playingLevel==2) StacksView(link!,step);
             else if(_playingLevel==3) FieldView(link!,step);
+            else if(_playingLevel==LessonMatch.Eve) EveView(link!,step);
             else Play(link!,step);
             VoiceView(link!,step);
             return;
@@ -636,6 +638,7 @@ public partial class OnlineRoom : Node3D
     {
         2 => StacksVoice(seat),
         3 => FieldVoice(seat),
+        _ when _playingLevel==LessonMatch.Eve => EveVoice(seat),
         _ => seat==Seats ? link.Match.Head : link.Match.Eye(seat)
     };
 

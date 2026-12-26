@@ -49,7 +49,7 @@ internal sealed partial class ClassLink
     public void SelectLesson(int level, bool coop)
     {
         if (!Host || Match.Stage == LessonMatch.Phase.Playing || (uint)level >= Levels.All.Length) return;
-        if (level is 2 or 3) coop = false;
+        coop = level == LessonMatch.Gym || coop && level != LessonMatch.Reading;
         if (coop && !Match.Coop)
         {
             int free = Array.IndexOf(_roles,0,0,Lecturer);
@@ -73,12 +73,22 @@ internal sealed partial class LessonMatch
     public bool Coop;
     public byte Course;
     public byte Level;
-    public bool Special => Level is 2 or 3;
+    // Mapy: sala (z aulą), biblioteka, boisko, wigilia. Level to numer w Levels.All i wynika z mapy i ustawień sali.
+    public const byte Reading = 2, Gym = 3;
+    public static readonly byte Eve = (byte)Array.FindIndex(Levels.All, l => l.Where == Place.Party), Exam = (byte)Array.FindIndex(Levels.All, l => l.Exam);
+    public const int Maps = 4;
+    public int Map => Level == Reading ? 1 : Level == Gym ? 2 : Level == Eve ? 3 : 0;
+    public bool Special => Map != 0;
+    // Ustawienia sali z lobby. Wydarzenia: bit 0 gość, 1 lista obecności, 2 awaria rzutnika, 3 światło. Częstość: 0 brak, 1 rzadko, 2 zwykle, 3 często.
+    public byte EventMask = 15, EventRate = 2;
+    public bool SnitchOn = true;
+    /// Sala z zadaniem i jednym urządzeniem (0 brak, albo Mechanika, Termodynamika, Automatyka).
+    public static int RoomLevel(bool exam, int device) => exam ? Exam : device;
     public void SetLesson(int level,bool coop)
     {
         Level = (byte)level;
-        ExamMode = Level == 6;
-        Coop = coop && !Special;
+        ExamMode = Level == Exam;
+        Coop = Level == Gym || coop && Level != Reading;     // WF prowadzi zawsze AI, bibliotekę zawsze człowiek
         Course = Level is 1 or 4 or 5 ? Level : (byte)0;
         if (Special || Coop) Rival = false;
         if (Special) Aula = false;

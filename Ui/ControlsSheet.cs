@@ -4,15 +4,15 @@ namespace OstatniaLawka;
 
 /// Ściąga ze sterowaniem: narysowane klawisze i myszka z podpisami. Czwarty wiersz tylko dla tego, co gracz ma i co go spotka.
 /// Egzamin i WF mają własne, zawsze z czwartym wierszem: telefon, litery i próg zdania albo ruch na bramce, skok i jedna rada.
-/// W bibliotece w czwartym wierszu są książki.
+/// W bibliotece w czwartym wierszu są książki, a na Wigilii termos.
 public partial class ControlsSheet : Control
 {
     public const float W = 800f, H = 222f, ExtraH = 70f;
     const float Row = 76f, ColB = 462f;
-    bool _tube, _pouch, _answer, _exam, _pitch, _library;
+    bool _tube, _pouch, _answer, _exam, _pitch, _library, _party;
 
-    /// Czy potrzebny jest czwarty wiersz. Egzamin, WF i biblioteka mają go zawsze.
-    public bool HasExtras => _exam || _pitch || _library || _tube || _pouch || _answer;
+    /// Czy potrzebny jest czwarty wiersz. Egzamin, WF, biblioteka i Wigilia mają go zawsze.
+    public bool HasExtras => _exam || _pitch || _library || _party || _tube || _pouch || _answer;
 
     public ControlsSheet() => MouseFilter = MouseFilterEnum.Ignore;
 
@@ -21,6 +21,7 @@ public partial class ControlsSheet : Control
         _exam = cfg.Exam;
         _pitch = cfg.Where == Place.Pitch;
         _library = cfg.Where == Place.Library;
+        _party = cfg.Where == Place.Party;
         _tube = Inventory.Has(ItemId.Tube) > 0;
         _pouch = Inventory.Has(ItemId.Pouches) > 0;
         _answer = cfg.Index >= 1;
@@ -105,10 +106,11 @@ public partial class ControlsSheet : Control
         const float y = Row * 3f;
         UiKit.Pen(this, new Vector2(0f, y - 1f), new Vector2(W - 20f, y - 1f), UiKit.InkFaint, 2f, 11);
         float x = 0f;
-        if (_library)
+        if (_library || _party)
         {
             UiKit.KeyCap(this, new Rect2(0f, y + 12f, 44f, 46f), "1");
-            Caption(56f, y + 2f, _pouch ? 440f : W - 80f, _pouch ? "trzymaj: książka i celowanie, puść: rzut" : "trzymaj: bierzesz książkę i celujesz, puść: rzut");
+            Caption(56f, y + 2f, _pouch ? 440f : W - 80f, _party ? _pouch ? "trzymaj: lejesz z termosu, puść przy kresce" : "trzymaj: lejesz z termosu do kubeczka, puść przy kresce"
+                : _pouch ? "trzymaj: książka i celowanie, puść: rzut" : "trzymaj: bierzesz książkę i celujesz, puść: rzut");
             if (_pouch) Extra(520f, y, "2", "", "saszetka");
             return;
         }

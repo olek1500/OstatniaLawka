@@ -19,8 +19,8 @@ public static class Phases
 public enum EndingKind { Zastepstwo = 0, Rzucilem = 1, Piwo = 3 }   // bit 2 był kiedyś innym zakończeniem, w zapisach może być zajęty
 /// Jak prowadzący gra w scenach końcowych (Teacher.Stage). None = zwykła AI.
 public enum TeacherStage { None, Off, Linger, Vape }
-/// Gdzie toczy się lekcja: w sali, na boisku (WF) albo w czytelni.
-public enum Place { Room, Pitch, Library }
+/// Gdzie toczy się lekcja: w sali, na boisku (WF), w czytelni albo przy wigilijnym stole.
+public enum Place { Room, Pitch, Library, Party }
 
 /// Co robi student z ostatniej ławki, gdy to gracz prowadzi zajęcia.
 public enum RookieAct { Write, Inhale, Hold, Exhale, Innocent, Caught, Relief }
@@ -36,7 +36,8 @@ public sealed class FinaleState
     public float Music;              // 0..1 kontrabas i miotełki
     public float RookIn, RookOut;    // 0..1 głośność wdechu i wydechu studenta za plecami
     public Vector3 RookAt = Layout.PlayerEye;
-    public void Reset() { Fade = Bars = BigA = Music = RookIn = RookOut = 0f; Big = Small = Hint = ""; }
+    public float Ride;               // 0..1 prędkość hulajnogi w scenie otwarcia (wysokość i głośność silnika)
+    public void Reset() { Fade = Bars = BigA = Music = RookIn = RookOut = Ride = 0f; Big = Small = Hint = ""; }
 }
 
 /// Każdy moduł gry (węzeł) implementuje ten interfejs. Kolejność wywołań pilnuje Game.cs.
@@ -173,6 +174,8 @@ public static class Bus
     public static event Action? BookTaken;                                 // biblioteka: ręka zdjęła książkę z półki
     public static event Action<Vector3, Vector3>? BookThrown;              // biblioteka: (skąd, prędkość)
     public static event Action<Vector3, BookHit>? BookLanded;              // biblioteka: (gdzie uderzyła, w co)
+    public static event Action<bool>? CupPassed;                           // Wigilia: kubeczek ruszył po stole (true = pełny do kogoś, false = pusty do gracza)
+    public static event Action? CupSpilled;                                // Wigilia: przelane
     public static event Action? Stamped;                                   // biblioteka: pieczątka uderzyła w kartę
     public static event Action<string, string>? FinaleSaid;                // (kto, co) napis w scenie końcowej
     public static event Action<Question?, float>? FinaleChoice;            // wybór A/D w scenie końcowej; null = schowaj
@@ -182,7 +185,7 @@ public static class Bus
     public static event Action<ItemId>? UiBuy;
     public static event Action<ItemId?>? UiShopHover;                      // podświetlony towar (null = żaden)
     public static event Action? UiLeaveShop;
-    public static event Action<int>? UiStartLevel;
+    public static event Action? UiContinue, UiNewGame;                    // menu: dalej od miejsca, w którym stoi semestr, albo od przyjazdu
     public static event Action? UiResume;
     public static event Action? UiRestart;
     public static event Action? UiNext;
@@ -216,6 +219,8 @@ public static class Bus
     public static void RaiseBookTaken() => BookTaken?.Invoke();
     public static void RaiseBookThrown(Vector3 from, Vector3 vel) => BookThrown?.Invoke(from, vel);
     public static void RaiseBookLanded(Vector3 at, BookHit what) => BookLanded?.Invoke(at, what);
+    public static void RaiseCupPassed(bool full) => CupPassed?.Invoke(full);
+    public static void RaiseCupSpilled() => CupSpilled?.Invoke();
     public static void RaiseStamped() => Stamped?.Invoke();
     public static void RaiseFinaleSaid(string who, string what) => FinaleSaid?.Invoke(who, what);
     public static void RaiseFinaleChoice(Question? q, float time) => FinaleChoice?.Invoke(q, time);
@@ -238,7 +243,8 @@ public static class Bus
     public static void RaiseUiBuy(ItemId id) => UiBuy?.Invoke(id);
     public static void RaiseUiShopHover(ItemId? id) => UiShopHover?.Invoke(id);
     public static void RaiseUiLeaveShop() => UiLeaveShop?.Invoke();
-    public static void RaiseUiStartLevel(int i) => UiStartLevel?.Invoke(i);
+    public static void RaiseUiContinue() => UiContinue?.Invoke();
+    public static void RaiseUiNewGame() => UiNewGame?.Invoke();
     public static void RaiseUiResume() => UiResume?.Invoke();
     public static void RaiseUiRestart() => UiRestart?.Invoke();
     public static void RaiseUiNext() => UiNext?.Invoke();
@@ -255,7 +261,7 @@ public sealed class PlayerInput
     public bool Duck;          // Ctrl / S, trzymane
     public bool Fan;           // F, trzymane
     public bool WindowPressed; // Q, tylko w klatce wciśnięcia
-    public bool Tube;          // 1 / środkowy przycisk: trzymasz = celujesz spluwką, puszczasz = strzał. W bibliotece to samo z książką
+    public bool Tube;          // 1 / środkowy przycisk: trzymasz = celujesz spluwką, puszczasz = strzał. W bibliotece to samo z książką, na Wigilii lanie z termosu
     public bool PouchPressed;  // 2, tylko w klatce wciśnięcia
     public int Answer;         // odpowiedź na pytanie: 0 brak, 1 lewa (A / strzałka), 2 prawa (D / strzałka), tylko w klatce wciśnięcia
     public int Mark;           // egzamin: 0 brak, 1..4 = klawisze A, B, C, D, tylko w klatce wciśnięcia
@@ -275,6 +281,7 @@ public static class G
     public static readonly ExamState X = new();
     public static readonly PitchState B = new();
     public static readonly LibraryState L = new();
+    public static readonly PartyState P = new();
     public static readonly InspectState H = new();
     public static readonly RegulatorState R = new();
     public static Random Rng = new(1);
@@ -314,5 +321,7 @@ public static class Layout
     public const int LateCol = 2, LateRow = 3;                             // wolne miejsce, na którym siada spóźniony
     public static readonly Vector3 ShopOrigin = new(60f, 0f, 0f);          // sklepik stoi daleko od sali, w tej samej scenie
     public static readonly Vector3 PubOrigin = new(120f, 0f, 0f);          // knajpa z zakończenia; za sklepikiem, bo po drugiej stronie stoją bloki zza okna
+    public static readonly Vector3 CloakOrigin = new(180f, 0f, 0f);        // szatnia ze scenki po Wigilii, jeszcze dalej
+    public static readonly Vector3 YardOrigin = new(400f, 0f, 0f);         // plac przed uczelnią ze sceny otwarcia; daleko, bo ma własne bloki i niebo
     public static readonly Vector3 PlayerWindow = new(-4f, 1.85f, 4.0f);   // to okno otwiera gracz
 }

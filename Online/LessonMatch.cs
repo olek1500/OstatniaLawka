@@ -107,6 +107,7 @@ internal sealed partial class LessonMatch
         Asked = -1;
         AnswerTime = AskWait = Verdict = 0;
         if (Level==2) { StacksStart(); return; }
+        if (Level==Eve) { EveStart(); return; }
         if (Level==3) { FieldStart(); return; }
         JobsStart();
         if (ExamMode) ExamStart(); else ToolsStart();
@@ -181,6 +182,7 @@ internal sealed partial class LessonMatch
         Left = MathF.Max(0f, Left - dt);
         Cooldown = MathF.Max(0f, Cooldown - dt);
         if (Level==2) { StacksStep(dt); return; }
+        if (Level==Eve) { EveStep(dt); return; }
         if (Level==3) { FieldStep(dt); return; }
         if (Coop) CoopStep(dt);
         Lecture(dt);
@@ -207,7 +209,7 @@ internal sealed partial class LessonMatch
         if (n == 0) return;
         if (Course!=0) CoursesStep(dt);
         SocialStep(dt);
-        if (!ExamMode && SnitchDisabled) { Snitch = 0; Target = -1; Seen = 0; StepT = 3f; }
+        if (!SnitchOn || !ExamMode && SnitchDisabled) { Snitch = 0; Target = -1; Seen = 0; StepT = 3f; }
         else Snitching(dt);
 
         int need = Need;

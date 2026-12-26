@@ -141,6 +141,14 @@ public partial class TeacherModel : Node3D
     /// Gruba sylwetka do trafień: promień tułowia i głowy.
     public float BodyR => Mathf.Max(_f.Sx, _f.Wx) * 0.95f;
     public float HeadR => _f.HeadH * 0.53f;
+    /// Czapka opiekuna na Wigilii: węzeł głowy i jej wymiary. Dłonie do noszenia talerzyka i opłatka (świat).
+    public Node3D HeadNode => _head;
+    public float HeadHigh => _f.HeadH;
+    public float HeadWide => _f.HeadW;
+    /// Ma na głowie czapkę Mikołaja: włosy pod nią leżą płasko, bez grzywy. Ustawiane przed Construct.
+    public bool Hat { get; init; }
+    public Vector3 PalmR => _armR.Wr.ToGlobal(new Vector3(0f, -0.075f, 0f));
+    public Vector3 PalmL => _armL.Wr.ToGlobal(new Vector3(0f, -0.075f, 0f));
     /// Świat: gdzie na lewym przedramieniu jest zegarek.
     public Vector3 WatchPos => _armL.Fo.ToGlobal(new Vector3(-_f.ArmR, -_l2 + 0.03f, 0f));
 
@@ -735,6 +743,7 @@ public partial class TeacherModel : Node3D
         if (_k.Glasses) BuildGlasses();
         if (_k.Moustache) BuildMoustache();
         if (Tracksuit) { BuildCap(); return; }
+        if (Hat) { HairFlat(); return; }
         switch (_k.Style)
         {
             case HairStyle.Bald: HairBald(); break;
@@ -1000,6 +1009,10 @@ public partial class TeacherModel : Node3D
     /// Czepek włosów: skorupa czaszki od wysokości v0, z odsłoniętą twarzą (gap to pół kąta okna na twarz).
     void HairCap(float v0, Func<float, float> gap, Func<float, float, float> thick)
         => Put(_head, Shell(_headLoft, _headLoft.TAt(Yv(v0)), _headLoft.Last, 20, 34, y => gap(Vy(y)), y => Mathf.Tau - gap(Vy(y)), (y, a) => thick(Vy(y), a)), Cloth(_hair));
+
+    void HairFlat() // przygniecione czapką: widać tylko boki i tył
+        => HairCap(0.3f, v => Pw(v, (0.3f, 1.85f), (0.44f, 1.72f), (0.47f, 1.36f), (0.62f, 1.3f), (1f, 1.3f)),
+            (v, _) => 0.009f + 0.012f * Smooth(0.3f, 0.5f, v) * (1f - Smooth(0.66f, 0.80f, v)));
 
     void HairThick() // gęste, zaczesane na bok, z grzywą
     {

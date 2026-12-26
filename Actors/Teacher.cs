@@ -32,6 +32,7 @@ public partial class Teacher : Node3D, IModule
 
     /// W czytelni zdarzenia zajmują bibliotekarkę, a nie prowadzącego. Ustawia Game.
     public Library? Desk;
+    public Party? Host;                // na Wigilii uwagą rządzi Party
 
     TeacherModel _m = null!;
     LevelConfig _cfg = Levels.All[0];
@@ -863,7 +864,7 @@ public partial class Teacher : Node3D, IModule
     // ------------------------------------------------------------------ odwrócona uwaga
 
     /// Można mu przerwać: zdarzenia i kulki czekają, aż przestanie zajmować się graczem.
-    public bool Interruptible => G.L.On ? Desk?.Interruptible ?? false : _m != null && G.S.Phase == GamePhase.Playing && !_farewell && _struck <= 0f
+    public bool Interruptible => G.L.On ? Desk?.Interruptible ?? false : G.P.On ? Host?.Interruptible ?? false : _m != null && G.S.Phase == GamePhase.Playing && !_farewell && _struck <= 0f
         && _st is TeacherState.Writing or TeacherState.Pausing or TeacherState.Turning or TeacherState.Scanning or TeacherState.TurningBack or TeacherState.Walking;
 
     bool CanAct => _m != null && G.S.Phase == GamePhase.Playing && !_farewell && !_forced;
@@ -880,6 +881,7 @@ public partial class Teacher : Node3D, IModule
     public void Focus(Vector3 point, float seconds, string? line = null)
     {
         if (G.L.On) Desk?.Focus(point, seconds, line);
+        else if (G.P.On) Host?.Focus(point, seconds, line);
         else TryFocus(point, seconds, line, line != null ? Mood.Point : Mood.Listen);
     }
 
@@ -896,6 +898,7 @@ public partial class Teacher : Node3D, IModule
     public void MoveFocus(Vector3 point)
     {
         if (G.L.On) { Desk?.MoveFocus(point); return; }
+        if (G.P.On) { Host?.MoveFocus(point); return; }
         if (_st == TeacherState.Distracted) _focusAt = point;
     }
 
@@ -903,6 +906,7 @@ public partial class Teacher : Node3D, IModule
     public void EndFocus()
     {
         if (G.L.On) { Desk?.EndFocus(); return; }
+        if (G.P.On) { Host?.EndFocus(); return; }
         if (_m == null || _forced) return;
         _quizLeft = 0f;
         if (_st == TeacherState.Distracted || (_st == TeacherState.Walking && _leg == Leg.Quiz)) BackToBoard();

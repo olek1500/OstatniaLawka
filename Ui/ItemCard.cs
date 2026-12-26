@@ -4,7 +4,7 @@ using Godot;
 namespace OstatniaLawka;
 
 /// Prawy dolny róg: spluwka z liczbą kulek albo saszetki z czasem działania. Widać tylko to, co gracz ma.
-/// W bibliotece w miejscu spluwki są książki z regalika, pod tym samym klawiszem.
+/// W bibliotece w miejscu spluwki są książki z regalika, pod tym samym klawiszem, a na Wigilii termos.
 public partial class ItemCard : Control
 {
     public const float W = 300f, H = 78f;
@@ -34,11 +34,11 @@ public partial class ItemCard : Control
     {
         var s = G.S;
         Shown = IsTube
-            ? G.L.On || Inventory.Has(ItemId.Tube) > 0 && !G.B.On     // na bramce spluwka zostaje w szatni
+            ? G.L.On || G.P.On || Inventory.Has(ItemId.Tube) > 0 && !G.B.On     // na bramce spluwka zostaje w szatni
             : Inventory.Has(ItemId.Pouches) > 0 || s.BoostLeft > 0f || s.Hiccups;
         if (Visible != Shown) Visible = Shown;
         if (!Shown) return;
-        int key = IsTube && G.L.On ? HashCode.Combine(G.L.Books, G.L.Raise > 0.5f, G.L.After, 3) : IsTube
+        int key = IsTube && G.L.On ? HashCode.Combine(G.L.Books, G.L.Raise > 0.5f, G.L.After, 3) : IsTube && G.P.On ? HashCode.Combine(G.P.Raise > 0.5f, G.P.Ready, G.P.Done >= G.P.Want, G.P.After, 4) : IsTube
             ? HashCode.Combine(Inventory.Has(ItemId.Pellets), s.TubeRaise > 0.5f, 1)
             : HashCode.Combine(Inventory.Has(ItemId.Pouches), (int)(s.BoostLeft * 8f), s.Hiccups, 2);
         if (key == _key) return;
@@ -52,6 +52,7 @@ public partial class ItemCard : Control
         UiKit.Sheet(this, new Rect2(0f, 0f, W, H), UiKit.Paper, 24f);
         UiKit.Tape(this, new Vector2(W - 60f, 0f), 76f, 24f, IsTube ? -0.08f : 0.07f);
         if (IsTube && G.L.On) DrawBooks();
+        else if (IsTube && G.P.On) DrawThermos();
         else if (IsTube) DrawTube();
         else DrawPouches();
     }
@@ -84,6 +85,15 @@ public partial class ItemCard : Control
         }
         UiKit.WriteIn(this, UiKit.Hand, aim ? "puść: rzut" : "książka", 122f, 48f, 118f, 22, aim || G.L.After ? UiKit.RedPen : UiKit.Ink);
         Count(n, 48f);
+    }
+
+    void DrawThermos()
+    {
+        var p = G.P;
+        bool pour = p.Raise > 0.5f, over = p.Done >= p.Want;
+        ItemArt.Thermos(this, new Vector2(36f, 40f), 0.86f, over);
+        UiKit.KeyCap(this, new Rect2(72f, 20f, 38f, 38f), "1");
+        UiKit.WriteIn(this, UiKit.Hand, over ? "termos pusty" : p.After ? "schowaj termos" : pour ? "puść przy kresce" : "termos: trzymaj", 122f, 48f, W - 136f, 22, over ? UiKit.InkSoft : pour || p.After ? UiKit.RedPen : UiKit.Ink);
     }
 
     void DrawPouches()

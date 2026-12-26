@@ -17,7 +17,7 @@ internal struct ClassPad
 // Gospodarz symuluje rundę niezależnie od wybranej roli. Klient wysyła tylko gesty, wzrok i wybór miejsca.
 internal sealed partial class ClassLink : IDisposable
 {
-    const byte Version = 8, HelloTag = 0xD5;     // powitanie [znacznik, wersja] ma stały format w każdej wersji
+    const byte Version = 9, HelloTag = 0xD5;     // powitanie [znacznik, wersja] ma stały format w każdej wersji
     const int InSize = 21, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, CoopAt = ToolsAt + 48, CourseAt = CoopAt + 24, SocialAt = CourseAt + 32, SpecialAt = JobsAt, Head = SocialAt + 32, Per = 10, SeqAt = Head + Per * LessonMatch.Seats, Size = SeqAt + 2;
     public const int Lecturer = LessonMatch.Seats;
     readonly TcpServer _server = new();
@@ -293,7 +293,7 @@ internal sealed partial class ClassLink : IDisposable
         {
             for(int i=0;i<=Lecturer;i++) if (Occupied(i))
             {
-                if (Match.Level == 2) Match.StacksFeed(i,_pads[i]); else Match.FieldFeed(i,_pads[i]);
+                if (Match.Level == 2) Match.StacksFeed(i,_pads[i]); else if (Match.Level == LessonMatch.Eve) Match.EveFeed(i,_pads[i]); else Match.FieldFeed(i,_pads[i]);
             }
             if (Match.Level==3) return;
         }
@@ -501,9 +501,11 @@ internal sealed partial class ClassLink : IDisposable
         b[37] = (byte)(m.Rival ? 1 : 0);
         b[35] = m.Level;
         b[36] = (byte)(m.Coop ? 1 : 0);
+        b[38] = (byte)(m.EventMask & 15 | (m.EventRate & 3) << 4 | (m.SnitchOn ? 64 : 0));
         if (m.Stage != LessonMatch.Phase.Lobby)
         {
             if(m.Level == 2) m.StacksPack(b,SpecialAt);
+            else if(m.Level == LessonMatch.Eve) m.EvePack(b,SpecialAt);
             else if(m.Level == 3) m.FieldPack(b,SpecialAt);
             else
             {
@@ -575,6 +577,7 @@ internal sealed partial class ClassLink : IDisposable
         m.Seen = b[27] / 100f;
         m.Said = b[28];
         m.SetLesson(b[35],b[36] != 0);
+        m.EventMask = (byte)(b[38] & 15); m.EventRate = (byte)(b[38] >> 4 & 3); m.SnitchOn = (b[38] & 64) != 0;
         m.Rival = b[37] != 0 && !m.Coop && !m.Special;
         m.Aula = (b[29] & 2) != 0;
         m.Asked = Math.Min(Lecturer, (int)b[30]) - 1;
@@ -607,6 +610,7 @@ internal sealed partial class ClassLink : IDisposable
         if (m.Stage != LessonMatch.Phase.Lobby)
         {
             if(m.Level == 2) m.StacksRead(b,SpecialAt);
+            else if(m.Level == LessonMatch.Eve) m.EveRead(b,SpecialAt);
             else if(m.Level == 3) m.FieldRead(b,SpecialAt);
             else
             {

@@ -4,7 +4,8 @@ using Godot;
 
 namespace OstatniaLawka;
 
-/// Zakończenia. Każda scena to skrypt: iterator zwraca sekundy do odczekania. Gracz tylko wybiera (A/D) i przewija.
+/// Zakończenia i sceny między lekcjami. Każda to skrypt: iterator zwraca sekundy do odczekania. Gracz tylko wybiera (A/D) i przewija.
+/// Profesor proponuje, żeby zostać, dopiero od średniej SaveData.StayFrom. Z gorszą zostaje piwo.
 public partial class Finale : Node3D, IModule
 {
     /// Kto w scenie wciąga i wypuszcza dym: pod niego idzie dźwięk (G.F.RookIn, RookOut).
@@ -67,7 +68,7 @@ public partial class Finale : Node3D, IModule
 
     public void Build()
     {
-        Cam = new Camera3D { Name = "KameraFinalu", Near = 0.03f, Far = 90f, Fov = 56f };
+        Cam = new Camera3D { Name = "KameraFinalu", Near = 0.03f, Far = FarInside, Fov = 56f };
         AddChild(Cam);
         _hand = new HandModel(this, 1f, Palette.Skin[0], new Color("3d4f6b"), Palette.Paper, "DlonZKreda");
         MeshKit.Cyl(_hand.Root, 0.0085f, 0.0085f, 0.085f, Palette.Chalk, ChalkEnd + new Vector3(0f, 0f, 0.0425f), new Vector3(90f, 0f, 0f), 12);
@@ -84,6 +85,7 @@ public partial class Finale : Node3D, IModule
         if (_ownReset) return;
         _script = null;
         Calm();
+        ComeInside();
         _choiceLeft = _wait = 0f;
         _picked = 0;
         _skip = _skipSeen = false;
@@ -129,7 +131,7 @@ public partial class Finale : Node3D, IModule
         {
             EndingKind.Rzucilem => Quit(),
             EndingKind.Piwo => Table(),
-            _ => Substitute(),
+            _ => SaveData.MayStay ? Substitute() : TooLow(),
         };
         _script = scene.GetEnumerator();
         G_.SetPhase(GamePhase.Ending);
@@ -165,10 +167,12 @@ public partial class Finale : Node3D, IModule
         f.Bars = Mathf.MoveToward(f.Bars, _barsGoal, 2.5f * dt);
         f.BigA = Mathf.MoveToward(f.BigA, _bigGoal, 2.4f * dt);
         f.Music = Mathf.MoveToward(f.Music, _musicGoal, 0.6f * dt);
+        TickArrival();
         if (!_teach) PoseCamera(dt);
         G.S.CameraPos = Cam.GlobalPosition;
         G.S.CameraForward = -Cam.GlobalBasis.Z;
         if (_profWatches) G_.Teacher.StageLook = Cam.GlobalPosition;
+        TickCloak();
         if (_lead)
         {
             G.S.TeacherHead = Cam.GlobalPosition;
@@ -235,7 +239,7 @@ public partial class Finale : Node3D, IModule
     void PlaceCamera(Vector3 shift, float yaw, float pitch, float roll)
     {
         Cam.Fov = _fov;
-        Cam.Position = _at + shift;
+        Cam.Position = _at + shift + _carry;
         Cam.RotationDegrees = new Vector3(_pitch + pitch, _yaw + yaw, _roll + roll);
     }
 
@@ -380,7 +384,8 @@ public partial class Finale : Node3D, IModule
 
     // ================= po egzaminie: zostaje albo idzie =================
 
-    IEnumerable<float> Substitute()
+    /// Znajomi wołają od drzwi, a profesor staje nad ławką. Wspólny początek obu scen po egzaminie.
+    IEnumerable<float> Called()
     {
         Reset(Levels.All[^1]);
         G_.Students.StageCast(false, false, false);
@@ -416,7 +421,13 @@ public partial class Finale : Node3D, IModule
         yield return 0.5f;
         Shot(Seat, ProfFace, 44f, 2.8f);
         yield return 0.8f;
-        yield return Prof("Pan zostanie.") + 0.3f;
+    }
+
+    IEnumerable<float> Substitute()
+    {
+        foreach (float t in Called()) yield return t;
+        yield return Prof($"Średnia {SaveData.AverageText}.");
+        yield return Prof("Pan zostanie.") + 0.3f;             // osobno, bo ta kwestia ma nagranie
         G_.Students.StageDoor(Students.DoorAct.Worry);
         Shot(Peek, new Vector3(-0.15f, 1.5f, 1.6f), 48f, 2.4f);
         yield return 0.9f;
@@ -431,6 +442,21 @@ public partial class Finale : Node3D, IModule
         Hush();
         G.F.Hint = Keys;
         foreach (float t in _picked == 2 ? Beer() : Stay()) yield return t;
+    }
+
+    /// Średnia za niska na etat: profesor podchodzi tylko po to, żeby to powiedzieć, i gracz idzie ze znajomymi.
+    IEnumerable<float> TooLow()
+    {
+        _kind = EndingKind.Piwo;
+        foreach (float t in Called()) yield return t;
+        yield return Prof($"Średnia {SaveData.AverageText}. Od czterech proponuję etat.") + 0.2f;
+        yield return Prof("Pan może iść.") + 0.2f;
+        G_.Students.StageDoor(Students.DoorAct.Call);
+        yield return You("Dziękuję. Już idę.");
+        Shot(new Vector3(-1.8f, 1.6f, 4.4f), DoorFace, 40f, 2f);
+        yield return Friends("No to na piwo!");
+        foreach (float t in Dark(0.9f)) yield return t;
+        foreach (float t in Table()) yield return t;
     }
 
     void TickChoice(float dt)
@@ -646,6 +672,7 @@ public partial class Finale : Node3D, IModule
     IEnumerable<float> Credits(string note, string cue = "")
     {
         SaveData.Endings |= 1 << (int)_kind;     // scena obejrzana, liczy się także wtedy, gdy ktoś ucieknie z napisów
+        SaveData.Finished = true;
         SaveData.Save();
         Calm();
         Hush();

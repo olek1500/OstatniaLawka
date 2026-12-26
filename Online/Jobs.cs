@@ -24,7 +24,7 @@ internal sealed partial class LessonMatch
     public bool Busy => JobT > 0 || Mini || Refill > 0;
     public bool AtDesk => Pos.DistanceTo(JobSpot[0]) < JobReach;
     public bool JobNear => Job < JobDone && Pos.DistanceTo(JobSpot[Job]) < JobReach;
-    readonly byte[] _bagJobs = { JobDoor, JobDesk, JobBeam, JobLight };
+    readonly System.Collections.Generic.List<byte> _bagJobs = new();
     int _nextJob, _jobCount;
     float _untilJob, _remaining;
 
@@ -37,10 +37,18 @@ internal sealed partial class LessonMatch
         Job = JobDone;
         Refilled = Mini = false;
         JobT = Trace = Bonus = Refill = 0;
-        _rng.Shuffle(_bagJobs);
+        // Wybrane w lobby wydarzenia na początek listy, w losowej kolejności; przy "często" lista może pójść drugi raz.
+        _bagJobs.Clear();
+        for (int lap = 0; lap < (EventRate == 3 ? 2 : 1); lap++)
+        {
+            var picked = new System.Collections.Generic.List<byte>();
+            for (byte j = JobDoor; j <= JobLight; j++) if ((EventMask >> j - 1 & 1) != 0) picked.Add(j);
+            for (int i = picked.Count - 1; i > 0; i--) { int k = _rng.Next(i + 1); (picked[i], picked[k]) = (picked[k], picked[i]); }
+            _bagJobs.AddRange(picked);
+        }
         _nextJob = 0;
-        _jobCount = _rng.Next(3,5);
-        _untilJob = Rand(45,60);
+        _jobCount = Math.Min(_bagJobs.Count, EventRate switch { 0 => 0, 1 => 2, 2 => _rng.Next(3,5), _ => 8 });
+        _untilJob = EventRate == 3 ? Rand(25,40) : EventRate == 1 ? Rand(70,100) : Rand(45,60);
     }
 
     void FinishJob()
@@ -49,7 +57,7 @@ internal sealed partial class LessonMatch
         Job = JobDone;
         JobT = 0;
         Mini = false;
-        _untilJob = Rand(50,90);
+        _untilJob = EventRate == 3 ? Rand(25,45) : EventRate == 1 ? Rand(90,130) : Rand(50,90);
     }
 
     public void JobsStep(float dt)

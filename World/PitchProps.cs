@@ -11,13 +11,13 @@ public static class PitchProps
     public const float PostR = 0.05f;
 
     public static readonly Color Snow = new("dde5ee"), FenceGreen = new("3d7a58"), Steel = new("aab4ba"), Concrete = new("b9b6ac");
-    static readonly Color Dark = new("2b3138"), SeatBlue = new("3f7fb5"), Bark = new("5a4a40");
+    internal static readonly Color Dark = new("2b3138"), SeatBlue = new("3f7fb5"), Bark = new("5a4a40");
 
     static Vector3 V(float x, float y, float z) => new(x, y, z);
 
     // ================= shadery =================
 
-    const string Noise = @"
+    internal const string Noise = @"
 float hash(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);
@@ -275,9 +275,10 @@ void sky() {
 }
 ";
 
-    static ShaderMaterial Shade(string code) => new() { Shader = new Shader { Code = code } };
+    internal static ShaderMaterial Shade(string code) => new() { Shader = new Shader { Code = code } };
 
     public static ShaderMaterial TurfMaterial() => Shade(TurfShader);
+    internal static ShaderMaterial FacadeMaterial() => Shade(FacadeShader);
     public static ShaderMaterial GroundMaterial() => Shade(GroundShader);
 
     public static ShaderMaterial SkyMaterial(Vector3 toSun)
@@ -359,7 +360,7 @@ void sky() {
         }
     }
 
-    static MeshInstance3D Quiet(MeshInstance3D m)
+    internal static MeshInstance3D Quiet(MeshInstance3D m)
     {
         m.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         return m;
@@ -502,7 +503,7 @@ void sky() {
 
     // ================= wyposażenie =================
 
-    static StandardMaterial3D SnowMat => MeshKit.Mat(Snow, 0.9f);
+    internal static StandardMaterial3D SnowMat => MeshKit.Mat(Snow, 0.9f);
 
     /// Kopczyki śniegu odgarniętego z murawy pod płot.
     public static void SnowBanks(ClassroomProps.Batch b)
@@ -519,7 +520,7 @@ void sky() {
             Heap(b, V(x, 0f, FenceFar + R(0.35f, 0.7f)), R(1.4f, 2.6f), R(0.3f, 0.7f), R(0.9f, 1.5f));
     }
 
-    static void Heap(ClassroomProps.Batch b, Vector3 p, float w, float h, float d) => b.Put(b.BallM, SnowMat, ClassroomProps.Xf(p, V(w, h, d)));
+    internal static void Heap(ClassroomProps.Batch b, Vector3 p, float w, float h, float d) => b.Put(b.BallM, SnowMat, ClassroomProps.Xf(p, V(w, h, d)));
 
     /// Maszt z dwoma naświetlaczami skierowanymi na boisko (side: -1 lewy, 1 prawy).
     public static void Mast(ClassroomProps.Batch b, float side, float z)
@@ -655,7 +656,7 @@ void sky() {
         Block(s, b, V(-57f, 0f, -29f), 62f, V(27f, 32.6f, 12f), new Color("e4ebee"), 3f, true);
         Block(s, b, V(-52f, 0f, 14f), 98f, V(33f, 16.1f, 11f), new Color("f4e6c8"), 1f, true);
         Block(s, b, V(35f, 0f, -11f), -84f, V(36f, 12.2f, 12f), Palette.WallUpper, 20f, false);
-        Quiet(MeshKit.Add(root, s.Bake(), Shade(FacadeShader), Vector3.Zero, null, "Bloki"));
+        Quiet(MeshKit.Add(root, s.Bake(), FacadeMaterial(), Vector3.Zero, null, "Bloki"));
         Campus(b, root);
 
         // Garaże za dalszą bramką: każdy właściciel ma inny gust.
@@ -681,7 +682,7 @@ void sky() {
         Trees(b);
     }
 
-    static void Block(Sheets s, ClassroomProps.Batch b, Vector3 at, float yawDeg, Vector3 size, Color wall, float kind, bool flats)
+    internal static void Block(Sheets s, ClassroomProps.Batch b, Vector3 at, float yawDeg, Vector3 size, Color wall, float kind, bool flats)
     {
         var t = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(yawDeg)), at);
         float x = 0.5f * size.X, z = 0.5f * size.Z, side = flats ? kind + 10f : kind;
@@ -738,7 +739,7 @@ void sky() {
         }
     }
 
-    static void Branch(ClassroomProps.Batch b, Mesh twig, Material m, Vector3 p, Vector3 dir, float len, float rad, int depth, bool shadow, System.Random r)
+    internal static void Branch(ClassroomProps.Batch b, Mesh twig, Material m, Vector3 p, Vector3 dir, float len, float rad, int depth, bool shadow, System.Random r)
     {
         float R(float lo, float hi) => lo + (float)r.NextDouble() * (hi - lo);
         var e = p + dir * len;

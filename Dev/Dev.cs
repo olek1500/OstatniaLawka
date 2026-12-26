@@ -8,7 +8,7 @@ namespace OstatniaLawka;
 /// Tryb testowy, tylko z linii poleceń:
 ///   godot --path . -- --shots=KATALOG            zrzuty kluczowych scen
 ///   godot --headless --path . -- --bot=200       bot rozgrywa po 200 lekcji na poziom i drukuje statystyki
-public sealed class Dev
+public sealed partial class Dev
 {
     readonly Game _g;
     readonly string? _shots;
@@ -17,23 +17,26 @@ public sealed class Dev
     bool _final;   // --final przechodzi wszystkie zakończenia bez okna
     int _just = -1; // --lekcja=3 sprawdza botem tylko trzecią lekcję
     string? _only; // --only=14,15 robi tylko zrzuty o tych początkach nazw
+    int _settle = 45; // --klatki=12 skraca czekanie przed zrzutem (szybki podgląd na słabym komputerze)
 
     Dev(Game g, string? shots, int bot) { _g = g; _shots = shots; _bot = bot; }
 
     public static Dev? FromArgs(Game g)
     {
-        string? shots = null, only = null; int bot = 0, lv = -1; bool final = false;
+        string? shots = null, only = null; int bot = 0, lv = -1, settle = 45; bool final = false;
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--shots=")) shots = a[8..];
             if (a.StartsWith("--only=")) only = a[7..];
             if (a == "--final") final = true;
+            if (a.StartsWith("--dzwieki=")) SoundDump.Write(a[10..]);
+            if (a.StartsWith("--klatki=")) settle = int.Parse(a[9..], CultureInfo.InvariantCulture);
             if (a == "--rytm=0") Bot.Mix = false;
             if (a.StartsWith("--poziom=")) Mode.Now = (Difficulty)Mathf.Clamp(int.Parse(a[9..], CultureInfo.InvariantCulture), 0, 2);
             if (a.StartsWith("--lekcja=")) lv = int.Parse(a[9..], CultureInfo.InvariantCulture) - 1;
             if (a.StartsWith("--bot=")) bot = int.Parse(a[6..], CultureInfo.InvariantCulture);
         }
-        return shots == null && bot == 0 && !final ? null : new Dev(g, shots, bot) { _only = only, _final = final, _just = lv, _lv = Math.Max(0, lv) };
+        return shots == null && bot == 0 && !final ? null : new Dev(g, shots, bot) { _only = only, _final = final, _settle = settle, _just = lv, _lv = Math.Max(0, lv) };
     }
 
     public void Start()
@@ -44,7 +47,7 @@ public sealed class Dev
 
     public void Frame(float dt)
     {
-        if (_final) { RunSave(); RunExam(); RunFinales(); _g.GetTree().Quit(); _final = false; return; }
+        if (_final) { RunSave(); RunExam(); RunParty(); RunTerm(); RunFinales(); RunArrival(); _g.GetTree().Quit(); _final = false; return; }
         if (_shots != null) ShotFrame();
         else if (_bot > 0) BotFrame();
     }
@@ -59,8 +62,8 @@ public sealed class Dev
 
     void Play(int level) { Keys(); Mode.Now = Difficulty.Normal; _g.StartLevel(level); Sim(3f); _g.SetPhase(GamePhase.Playing); Sim(0.5f); }
 
-    /// Numery lekcji w testach: 0 Analiza, 1 Mechanika, 2 Biblioteka, 3 WF, 4 Termodynamika, 5 Automatyka, 6 Egzamin.
-    const int Lib = 2, Wf = 3, Auto = 5, Last = 6;
+    /// Numery lekcji w testach: 0 Analiza, 1 Mechanika, 2 Biblioteka, 3 WF, 4 Termodynamika, 5 Automatyka, 6 Wigilia, 7 Egzamin.
+    const int Lib = 2, Wf = 3, Auto = 5, Xmas = 6, Last = 7;
 
     // ---------- egzamin ----------
     /// Trzyma telefon, aż przyjdzie odpowiedź na bieżące pytanie.
@@ -258,7 +261,7 @@ public sealed class Dev
         _g.Teacher.DebugForce(TeacherState.Pausing); for (int f = 0; f < 15; f++) Calm();
         Keys(); for (int f = 0; f < 5; f++) Calm();
         Check($"regulator: wdech puszczony dopiero po ostrzezeniu tez sie liczy ({G.R.Level:0.00})", G.S.Teacher == TeacherState.Pausing && G.R.Level > 0.05f && G.R.Streak == 1);
-        Play(Auto); Check("regulator: nowa lekcja zaczyna od zera", G.R.Level == 0f && G.R.Count < 10); _g.ToMenu();
+        Play(Auto); Check("regulator: nowa lekcja zaczyna od zera", G.R.Level == 0f && G.R.Streak == 0 && !G.R.Lull); _g.ToMenu();
         Play(Auto - 1); Learn(2); Check("regulator: tylko na Automatyce", !G.R.On && G.R.Level == 0f && G.R.Write == 1f && G.R.Tell == 1f && G.R.Sharp == 1f); _g.ToMenu();
     }
 
@@ -324,6 +327,75 @@ public sealed class Dev
         Play(1); check("po bibliotece wraca zwykla sala", !l.On && _g.Teacher.Visible && G.S.Gaze < 0.01f); _g.ToMenu();
     }
 
+    /// Leje do kubeczka, aż będzie w nim level, i puszcza. Bez podejrzeń.
+    void Pour(float level)
+    {
+        for (int f = 0; f < 60 * 12 && !G.P.Ready; f++) { G.S.Suspicion = 0f; _g.Step(1f / 60f); }
+        int spilled = G.P.Spilled;
+        G.In.Tube = true;
+        for (int f = 0; f < 60 * 4 && G.P.Fill < level && G.P.Spilled == spilled; f++) { G.S.Suspicion = 0f; _g.Step(1f / 60f); }
+        G.In.Tube = false;
+        for (int f = 0; f < 30; f++) { G.S.Suspicion = 0f; _g.Step(1f / 60f); }
+    }
+
+    /// Wigilia: termos, kubeczki, opiekun wokół stołu i szatnia po lekcji.
+    void RunParty()
+    {
+        void Check(string what, bool ok) => GD.Print($"{(ok ? "OK  " : "BLAD")} {what} (faza={G.S.Phase}, {G.S.CaughtReason})");
+        var p = G.P;
+        void Calm(float seconds) { for (float t = 0f; t < seconds; t += 1f / 60f) { G.S.Suspicion = 0f; if (G.S.TimeLeft < 20f) G.S.TimeLeft = 20f; _g.Step(1f / 60f); } }
+        bool Wait(PartyTask t, float limit) { for (float x = 0f; x < limit && p.Task != t; x += 1f / 60f) Calm(1f / 60f); return p.Task == t; }
+
+        Play(Xmas);
+        Check("wigilia: stol zamiast lawek, prowadzacy z lekcji i studenci z sali schowani", p.On && _g.Room.Visible && !_g.Teacher.Visible && !_g.Students.Visible && G.S.Teacher == TeacherState.Writing && Levels.All[Xmas].Where == Place.Party && Xmas == Last - 1);
+        Pour(0.84f);
+        Check($"wigilia: kubeczek do kreski podany ({p.Done} z {p.Want}, rownych {p.Perfect}), cel {G.S.Goal:0.00}", p.Done == 1 && p.Perfect == 1 && G.S.Goal is > 0.05f and < 0.1f);
+        Pour(0.3f); int half = p.Done; float fill = p.Fill; Pour(0.84f);
+        Check($"wigilia: niedolany czeka ({fill:0.00}) i da sie dolac", half == 1 && fill is > 0.28f and < 0.4f && p.Done == 2);
+        Calm(1.5f); Pour(2f);
+        Check($"wigilia: przelany sie rozlewa, podejrzenia {G.S.Suspicion:0.00}", p.Spilled == 1 && p.Done == 2 && p.Fill == 0f);
+        Keys(inhale: true); Sim(0.6f); G.In.Tube = true; Sim(0.6f);
+        Check("wigilia: z vape'em przy ustach lewa reka nie leje", p.Raise == 0f && G.S.VapeRaise > 0.9f);
+        Play(Xmas); G.In.Tube = true; Sim(0.6f); G.In.Inhale = true; Sim(0.5f);
+        Check("wigilia: lejac nie da sie wciagac", p.Raise > 0.9f && G.S.VapeRaise == 0f);
+
+        // obie połowy celu
+        Play(Xmas); _g.Host.DebugCups(99); Sim(0.1f); bool cups = !G.S.GoalReached && G.S.Goal is > 0.45f and < 0.55f;
+        for (int i = 0; i < 12 && !G.S.GoalReached; i++) { Keys(inhale: true); Calm(2f); Keys(exhale: true); Calm(3f); Keys(); }
+        Check($"wigilia: same kubeczki to polowa celu, z buchami caly ({G.S.Goal:0.00})", cups && G.S.GoalReached); Sim(8f);
+        Check("wigilia: zaliczona", G.S.Phase == GamePhase.Won);
+        Play(Xmas); for (int i = 0; i < 12 && p.Vape < 1f; i++) { Keys(inhale: true); Calm(2f); Keys(exhale: true); Calm(3f); Keys(); }
+        Check($"wigilia: same buchy tez nie wystarcza ({G.S.Goal:0.00})", p.Vape >= 1f && !G.S.GoalReached);
+
+        // opiekun: przystanki, wzrok, opłatek
+        float seen = 0f, chat = 0f; int fewest = 99; string rounds = ""; const int nights = 8;
+        for (int n0 = 0; n0 < nights; n0++)
+        {
+            G.Rng = new Random(300 + n0); Play(Xmas); var spots = new HashSet<int>();      // własne ziarno, żeby inne testy nie zmieniały wyniku
+            for (int f = 0; f < 60 * 200; f++) { Calm(1f / 60f); if (p.Task != PartyTask.Chat) continue; chat += 1f / 60f / nights; if (p.Time > 0.8f) seen = Mathf.Max(seen, G.S.Gaze); spots.Add(p.Spot); }
+            fewest = Math.Min(fewest, spots.Count); rounds += $" {spots.Count}";
+        }
+        Check($"wigilia: w 200 s rozmawia srednio {chat:0} s, przy tylu miejscach:{rounds}, wtedy patrzy najwyzej {seen:0.00}", chat > 90f && fewest >= 4 && seen < 0.05f);
+        Play(Xmas); _g.Events.Force(Party.Id); bool goes = Wait(PartyTask.Visit, 6f), there = Wait(PartyTask.Share, 14f); float near = G.S.TeacherPos.DistanceTo(new Vector3(Layout.PlayerEye.X, 0f, Layout.PlayerEye.Z)); Calm(1.2f); int pts = G.S.Score; bool back = Wait(PartyTask.Chat, 14f);
+        Check($"wigilia: z oplatkiem podchodzi na {near:0.0} m, czyste rece +{pts} i wraca", goes && there && near < 1.2f && pts == 30 && back && G.Event == null);
+        Play(Xmas); _g.Events.Force(Party.Id); Wait(PartyTask.Share, 16f); G.S.Suspicion = 0f; G.In.Tube = true; for (int f = 0; f < 60 * 3 && G.S.Phase == GamePhase.Playing; f++) _g.Step(1f / 60f);
+        Check($"wigilia: lanie przy opiekunie konczy sie zle", G.S.Phase == GamePhase.Caught && G.S.CaughtReason.Contains("erbata")); Sim(1.6f);
+        Check($"wigilia: dobiega do lawki ({G.S.TeacherPos})", G.S.TeacherPos.DistanceTo(PartyPlan.Point(PartyPlan.End)) < 0.05f);
+        Play(Xmas); _g.Events.Force("koleda"); while (G.EventWarn > 0f) Calm(1f / 60f); float eyes = 0f, sung = 0f; Calm(0.4f); while (p.Task == PartyTask.Carol && sung < 20f) { Calm(1f / 60f); sung += 1f / 60f; eyes = Mathf.Max(eyes, G.S.Gaze); }
+        Check($"wigilia: koleda trwa {sung:0} s i nikt nie patrzy ({eyes:0.00})", sung is > 7f and < 10f && eyes < 0.02f);
+        foreach (string id in new[] { "prad", "golab", "przeciag", "radiowezel" }) { Play(Xmas); _g.Events.Force(id); Calm(16f); Check($"wigilia: zdarzenie {id} sie konczy", G.Event?.Id != id && G.S.Phase == GamePhase.Playing); }
+
+        // szatnia
+        SaveData.DebugGrades(2, 2, 2, 2, 2, 2);
+        Play(Xmas); _g.Rules.ForceWin(); _g.SetPhase(GamePhase.Won); Sim(0.5f); int endings = SaveData.Endings;
+        Bus.RaiseUiNext(); Sim(0.1f); Check("po Wigilii -> scena w szatni", G.S.Phase == GamePhase.Ending && _g.Finale.Cam.Current);
+        int n = 0; while (G.S.Phase == GamePhase.Ending && n++ < 60 * 120) _g.Step(1f / 60f);
+        Check($"szatnia trwa {n / 60} s, potem sklepik przed egzaminem", G.S.Phase == GamePhase.Shop && _g.Pending == Last && SaveData.Endings == endings);
+        Play(Xmas); _g.SetPhase(GamePhase.Won); Bus.RaiseUiNext(); n = 0; while (G.S.Phase == GamePhase.Ending && n++ < 60 * 60) { if (n % 20 == 0) _g.Finale.Skip(); _g.Step(1f / 60f); }
+        Check($"szatnia przewijana trwa {n / 60} s", G.S.Phase == GamePhase.Shop && _g.Pending == Last); _g.ToMenu();
+        Play(1); Check("po Wigilii wraca zwykla sala", !p.On && _g.Teacher.Visible && _g.Students.Visible && G.S.Gaze < 0.01f); _g.ToMenu();
+    }
+
     /// Przechodzi wszystkie zakończenia do menu i drukuje, czy każde się domyka.
     void RunFinales()
     {
@@ -338,13 +410,14 @@ public sealed class Dev
             GD.Print($"{name}: faza={G.S.Phase} po {f / 60} s, poziom={G.Level.Index}, zakonczenia={SaveData.Endings}, ok={G.S.Phase == GamePhase.Menu && (SaveData.Endings & expect) != 0}");
         }
         SaveData.Endings = 0;
+        SaveData.DebugGrades(2, 2, 2, 2, 2, 2, 2, 2);
         Choose(1); Finish("zostaje", 1 << (int)EndingKind.Zastepstwo);
         Choose(2); Finish("piwo", 1 << (int)EndingKind.Piwo);
         Keys(); _g.PlayFinale(EndingKind.Zastepstwo); Finish("bez wyboru", 1 << (int)EndingKind.Zastepstwo);
         Keys(); _g.PlayFinale(EndingKind.Rzucilem); Finish("rzucilem", 1 << (int)EndingKind.Rzucilem);
         void Check(string what, bool ok) => GD.Print($"{(ok ? "OK  " : "BLAD")} {what} (faza={G.S.Phase}, {G.F.Big})");
         Check($"zakonczenia: {SaveData.EndingsSeen} z {SaveData.EndingsAll}", SaveData.EndingsSeen == SaveData.EndingsAll);
-        Play(1); Bus.RaiseUiNext(); Check("po zwyklej lekcji -> sklepik", G.S.Phase == GamePhase.Shop); _g.ToMenu();
+        SaveData.DebugGrades(3, 3); Play(1); Bus.RaiseUiNext(); Check("po zwyklej lekcji -> sklepik", G.S.Phase == GamePhase.Shop); _g.ToMenu();
         Play(0); Check("zwykla lekcja po wszystkim", G.S.Phase == GamePhase.Playing && _g.Player.Cam.Current && _g.Teacher.Visible); _g.ToMenu();
     }
 
@@ -376,6 +449,17 @@ public sealed class Dev
         GD.Print($"{(ok ? "OK  " : "BLAD")} zapis sprzed biblioteki: odblokowane={SaveData.Unlocked} rekordy={SaveData.Best(0)},{SaveData.Best(1)},{SaveData.Best(2)},{SaveData.Best(3)},{SaveData.Best(4)}");
         DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(path));
 
+        // zapis sprzed Wigilii: 7 lekcji, odblokowany egzamin
+        f = new ConfigFile();
+        f.SetValue("gra", "wersja", 3);
+        f.SetValue("gra", "odblokowane", 7);
+        for (int i = 0; i < 7; i++) { f.SetValue("wyniki", $"rekord{i}", 600 + i); f.SetValue("wyniki", $"gwiazdki{i}", 1 + i % 3); }
+        f.Save(path);
+        SaveData.Load(path);
+        ok = SaveData.Unlocked == 8 && SaveData.Best(Auto) == 605 && SaveData.Best(Xmas) == 0 && SaveData.Stars(Xmas) == 0 && SaveData.Best(Last) == 606 && SaveData.Stars(Last) == 1;
+        GD.Print($"{(ok ? "OK  " : "BLAD")} zapis sprzed Wigilii: odblokowane={SaveData.Unlocked} rekordy={SaveData.Best(Auto)},{SaveData.Best(Xmas)},{SaveData.Best(Last)}");
+        DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(path));
+
         // reset postępu (tryb testowy nie dotyka pliku gracza) i tryby trudności
         Mode.Now = Difficulty.Hard;
         SaveData.Wipe();
@@ -396,6 +480,7 @@ public sealed class Dev
     void Choose(int answer)
     {
         Keys();
+        if (!SaveData.MayStay) SaveData.DebugGrades(2, 2, 2, 2, 2, 2, 2, 2);      // bez średniej nie ma wyboru
         _g.PlayFinale(EndingKind.Zastepstwo);
         for (int f = 0; f < 60 * 60 && !_g.Finale.Choosing; f++) _g.Step(1f / 60f);
         Sim(0.5f);
@@ -408,6 +493,7 @@ public sealed class Dev
     void Reel(int pick, float at)
     {
         Keys();
+        if (!SaveData.MayStay) SaveData.DebugGrades(2, 2, 2, 2, 2, 2, 2, 2);
         _g.PlayFinale(EndingKind.Zastepstwo);
         for (int f = 0; f < at * 60f; f++)
         {
@@ -417,12 +503,22 @@ public sealed class Dev
         Keys();
     }
 
+    /// Semestr z podanymi gwiazdkami za kolejne lekcje i pełnym plecakiem. Bez gwiazdek: zaraz po przyjeździe.
+    static void Semester(params int[] stars)
+    {
+        SaveData.NewRun();
+        SaveData.Arrived = true;
+        for (int i = 0; i < stars.Length; i++) SaveData.Record(i, 600 + 40 * i, stars[i]);
+        Inventory.Set(ItemId.Tube, 1); Inventory.Set(ItemId.Pellets, 5); Inventory.Set(ItemId.Pouches, 3); Inventory.Money = 180;
+    }
+
     void BuildShots()
     {
-        SaveData.Unlocked = 7;
-        Inventory.Set(ItemId.Tube, 1); Inventory.Set(ItemId.Pellets, 5); Inventory.Set(ItemId.Pouches, 3); Inventory.Money = 180;
-        _list.Add(("01_menu", () => { Keys(); _g.ToMenu(); }, 2.5f));
-        _list.Add(("01_tryb_latwy", () => { Keys(); Mode.Now = Difficulty.Easy; _g.ToMenu(); _g.Hud.Menu.DebugMode(); }, 1.2f));
+        Semester();
+        _list.Add(("00_menu_nowa", () => { Keys(); SaveData.NewRun(); _g.ToMenu(); }, 2.5f));
+        _list.Add(("01_menu", () => { Keys(); Semester(3, 2, 1, 3); _g.Hud.Menu.DebugRefresh(); _g.ToMenu(); }, 2.5f));
+        _list.Add(("01_menu_od_zera", () => { Keys(); Semester(3, 2, 1, 3); _g.Hud.Menu.DebugRefresh(); _g.ToMenu(); Sim(0.5f); _g.Hud.Menu.DebugStartOver(); }, 1.2f));
+        _list.Add(("01_tryb_latwy", () => { Keys(); Semester(3, 2, 1, 3); Mode.Now = Difficulty.Easy; _g.Hud.Menu.DebugRefresh(); _g.ToMenu(); _g.Hud.Menu.DebugMode(); }, 1.2f));
         _list.Add(("01_tryb_trudny", () => { Keys(); Mode.Now = Difficulty.Hard; _g.ToMenu(); _g.Hud.Menu.DebugMode(); }, 1.2f));
         _list.Add(("01_ustawienia", () => { Keys(); Mode.Now = Difficulty.Normal; _g.ToMenu(); _g.Hud.Menu.DebugSettings(false); }, 1.2f));
         _list.Add(("01_ustawienia_reset", () => { Keys(); _g.ToMenu(); _g.Hud.Menu.DebugSettings(true); }, 1.2f));
@@ -440,8 +536,8 @@ public sealed class Dev
         _list.Add(("13_uwaga", () => { }, 2.5f));
         // Stały czas od wykrycia, bez pomijania biegu przez DebugForce(Catching).
         void Chase(int level) { Play(level); _g.SetPhase(GamePhase.Caught); }
-        _list.Add(("13a_sprint", () => Chase(6), 1.15f));
-        _list.Add(("13b_blysk", () => Chase(6), 1.5f));
+        _list.Add(("13a_sprint", () => Chase(Last), 1.15f));
+        _list.Add(("13b_blysk", () => Chase(Last), 1.5f));
         _list.Add(("13c_bez_okularow", () => Chase(4), 1.5f));
         _list.Add(("14_wygrana", () => { Play(0); G.S.Goal = 1f; G.S.GoalReached = true; G.S.Score = 640; }, 4f));
         _list.Add(("15_dzwonek", () => { Play(4); G.S.TimeLeft = 0.1f; }, 4f));
@@ -449,7 +545,7 @@ public sealed class Dev
         for (int l = 1; l < Levels.All.Length; l++)
         {
             int lv = l;
-            _list.Add(($"2{lv}_poziom", () => { Play(lv); if (G.L.On) _g.Desk.DebugForce(LibTask.Look); else _g.Teacher.DebugForce(TeacherState.Scanning); Sim(0.5f); Bus.RaiseTeacherSaid(G.Level.ScanLines[1]); }, 0.4f));
+            _list.Add(($"2{lv}_poziom", () => { Play(lv); if (G.L.On) _g.Desk.DebugForce(LibTask.Look); else if (G.P.On) _g.Host.DebugForce(PartyTask.Look); else _g.Teacher.DebugForce(TeacherState.Scanning); Sim(0.5f); Bus.RaiseTeacherSaid(G.Level.ScanLines[1]); }, 0.4f));
         }
         (string id, int level, float after, float look)[] ev =
         {
@@ -537,10 +633,33 @@ public sealed class Dev
         _list.Add(("b_zlapany", () => { Play(Lib); Keys(inhale: true); Sim(0.6f); G.S.Suspicion = 1f; _g.SetPhase(GamePhase.Caught); }, 1.5f));
         _list.Add(("b_zlapany_wynik", () => { }, 3f));
         _list.Add(("b_wygrana", () => { Play(Lib); G.L.Tricks = 2; G.L.Books = 2; G.S.Goal = 1f; G.S.GoalReached = true; G.S.Score = 690; }, 4f));
+        // Wigilia
+        _list.Add(("w_intro", () => { Keys(); _g.StartLevel(Xmas); }, 1.8f));
+        _list.Add(("w_lawka", () => Play(Xmas), 1.5f));
+        _list.Add(("w_lewo", () => { Play(Xmas); Aim(-50f); }, 0.6f));
+        _list.Add(("w_prawo", () => { Play(Xmas); Aim(45f); }, 0.6f));
+        _list.Add(("w_siega", () => { Play(Xmas); G.In.Tube = true; }, 0.18f));
+        _list.Add(("w_leje", () => { Play(Xmas); G.In.Tube = true; }, 1.3f));
+        _list.Add(("w_rozlane", () => { Play(Xmas); G.In.Tube = true; Sim(3f); Keys(); }, 0.5f));
+        _list.Add(("w_podaje", () => { Play(Xmas); Pour(0.84f); }, 0.05f));
+        _list.Add(("w_pija", () => { Play(Xmas); Pour(0.84f); Pour(0.84f); }, 1.1f));
+        _list.Add(("w_pozno", () => { Play(Xmas); _g.Host.DebugCups(6); for (int f = 0; f < 60 * 9; f++) { G.S.Suspicion = 0f; _g.Step(1f / 60f); } G.S.TimeLeft = 40f; }, 0.3f));
+        _list.Add(("w_patrzy", () => { Play(Xmas); Keys(inhale: true); Sim(1f); G.S.Suspicion = 0.2f; _g.Host.DebugForce(PartyTask.Look, 2); }, 0.7f));
+        for (int k = 0; k < PartyPlan.Spots.Length; k++) { int spot = k; _list.Add(($"w_przy_{k}", () => { Play(Xmas); _g.Host.DebugForce(PartyTask.Chat, spot); }, 1.6f)); }
+        _list.Add(("w_pauza", () => { Play(Xmas); _g.SetPhase(GamePhase.Paused); }, 0f));
+        _list.Add(("w_idzie", () => { Play(Xmas); _g.Events.Force(Party.Id); }, 4.6f));
+        _list.Add(("w_oplatek", () => { Play(Xmas); _g.Host.DebugForce(PartyTask.Share); Aim(60f); }, 1.1f));
+        _list.Add(("w_koleda", () => { Play(Xmas); _g.Events.Force("koleda"); }, 4f));
+        _list.Add(("w_prad", () => { Play(Xmas); _g.Events.Force("prad"); }, 4f));
+        _list.Add(("w_zlapany_a", () => { Play(Xmas); G.In.Tube = true; Sim(0.8f); G.S.Suspicion = 1f; _g.SetPhase(GamePhase.Caught); Keys(); }, 0.9f));
+        _list.Add(("w_zlapany", () => { Play(Xmas); G.In.Tube = true; Sim(0.8f); G.S.Suspicion = 1f; _g.SetPhase(GamePhase.Caught); Keys(); }, 1.6f));
+        _list.Add(("w_zlapany_wynik", () => { }, 3f));
+        _list.Add(("w_wygrana", () => { Play(Xmas); _g.Host.DebugCups(99); G.P.Vape = 1f; G.P.Perfect = 4; _g.Rules.PartyGoal(); G.S.Score = 710; }, 4f));
+        foreach (float at in new[] { 6f, 10f, 14f, 18f, 21f, 26f, 30f, 34f, 38f, 42f, 44f, 46f, 49f, 52f, 56f, 62f }) _list.Add(($"x_szatnia_{at:00}", () => { Keys(); _g.PlayCloakroom(); Sim(at); }, 0f));
         _list.Add(("9_wchodzi", () => { Visit(InspectStep.Enter); Aim(60f); }, 1.6f));
         _list.Add(("9_notuje", () => { Visit(InspectStep.Notes); Aim(88f); }, 0.8f));
         _list.Add(("9_patrzy", () => { Visit(InspectStep.Watch); Aim(88f); }, 0.6f));
-        _list.Add(("9_regulator", () => { Play(Auto); Learn(4); }, 0.1f));
+        _list.Add(("9_automatyka", () => { Play(Auto); Learn(4); }, 0.1f));
         _list.Add(("9_przod", () => Visit(InspectStep.Tell), 0.5f));
         _list.Add(("7_intro", () => { Keys(); _g.StartLevel(Last); }, 1.8f));
         _list.Add(("7_lawka", () => Play(Last), 1f));
@@ -552,9 +671,11 @@ public sealed class Dev
         _list.Add(("7_kapus", () => { Play(Last); G.In.Look = new Vector2(300, 0); _g.Step(1f / 60f); Keys(); _g.Students.DebugSnitch(); }, 1.2f));
         _list.Add(("7_zlapany", () => { Play(Last); Keys(phone: true); Sim(0.5f); G.S.Suspicion = 0.999f; _g.Teacher.DebugForce(TeacherState.Scanning); }, 1.15f));
         _list.Add(("7_zlapany_wynik", () => { }, 3f));
-        _list.Add(("7_oblany", () => Exam(4, true), 4f));
-        _list.Add(("7_zdany", () => Exam(8, true), 4f));
-        _list.Add(("6_xmenu", () => { Keys(); SaveData.Endings = 1; SaveData.Unlocked = 7; _g.ToMenu(); }, 2.5f));
+        _list.Add(("7_oblany", () => { Semester(3, 2, 2, 3, 2, 3, 2); Exam(4, true); }, 4f));
+        _list.Add(("7_zdany", () => { Semester(3, 2, 2, 3, 2, 3, 2); Exam(8, true); }, 4f));
+        _list.Add(("7_zdany_slabo", () => { Semester(2, 1, 1, 3, 1, 2, 1); Exam(8, true); }, 4f));
+        _list.Add(("6_xmenu", () => { Keys(); Semester(3, 2, 2, 3, 2, 3, 2, 3); SaveData.Endings = 1; SaveData.Finished = true; _g.ToMenu(); }, 2.5f));
+        ArrivalShots();
         if (_only != null) _list.RemoveAll(x => !Array.Exists(_only.Split(','), o => x.name.StartsWith(o)));
         DirAccess.MakeDirRecursiveAbsolute(_shots!);
     }
@@ -573,7 +694,7 @@ public sealed class Dev
         if (++_i >= _list.Count) { _g.GetTree().Quit(); return; }
         _list[_i].setup();
         Sim(_list[_i].simulate);
-        _wait = _list[_i].name.StartsWith("1") && _list[_i].simulate >= 2.5f ? 260 : 45;
+        _wait = _list[_i].name.StartsWith("1") && _list[_i].simulate >= 2.5f && _settle >= 45 ? 260 : _settle;
     }
 
     // ---------- boty ----------
@@ -760,9 +881,46 @@ public sealed class Dev
         }
     }
 
+    /// Gość na Wigilii: leje, gdy opiekun gada, i wciąga w przerwach. Na słabszym poziomie gorzej trafia w kreskę i później puszcza.
+    sealed class PartyBot
+    {
+        public float Skill;
+        readonly Bot _vape;
+        float _react, _stop, _wait;
+        bool _danger, _pour;
+        public PartyBot(float skill) { Skill = skill; _vape = new Bot { Skill = skill }; }
+
+        public void Think(float dt)
+        {
+            var s = G.S;
+            var p = G.P;
+            bool away = s.Teacher == TeacherState.Distracted && s.Watch < 0.1f;
+            bool now = (s.Teacher != TeacherState.Writing && !away) || s.Mod.Crowd > 0f || (G.Event is { Good: false } && G.EventWarn is > 0f and < 1.2f);
+            if (now != _danger) { _react += dt; if (_react > Mathf.Lerp(0.42f, 0.2f, Skill)) { _danger = now; _react = 0f; } } else _react = 0f;
+            _wait = _danger ? 0f : _wait + dt;
+            bool free = s.Lung < 0.01f && !s.Inhaling && !s.Exhaling && s.VapeRaise < 0.05f && !s.Coughing;
+            if (_pour)
+            {
+                Keys();
+                if (p.Fill < _stop && !_danger && p.Queue[0].On) { G.In.Tube = true; return; }
+                _pour = false;
+                return;
+            }
+            bool turn = p.Vape >= 1f || p.Merry <= p.Vape + 0.05f;
+            if (free && p.Ready && p.Done < p.Want && turn && !_danger && _wait > Mathf.Lerp(0.2f, 0.05f, Skill))
+            {
+                _pour = true;
+                _stop = 0.80f + G.Rand(-1f, 1f) * Mathf.Lerp(0.20f, 0.05f, Skill);
+            }
+            _vape.Think(dt);
+            if (p.Vape >= 1f) G.In.Inhale = false;
+            if (_pour) { Keys(); G.In.Tube = true; }
+        }
+    }
+
     readonly List<string> _log = new();
     readonly float[] _skills = { 0f, 0.5f, 1f };
-    int _si, _lv, _n, _won, _caught, _time, _puffs, _nodes0, _tricks, _visits;
+    int _si, _lv, _n, _won, _caught, _time, _puffs, _nodes0, _tricks, _visits, _cups, _spills;
     float _left, _susp, _stars;
 
     /// Kilka lekcji na klatkę, żeby kolejka QueueFree miała kiedy się opróżnić.
@@ -787,10 +945,11 @@ public sealed class Dev
         var student = new ExamBot { Skill = _skills[_si] };
         var keeper = new KeeperBot { Skill = _skills[_si] };
         var reader = new ReaderBot(_g) { Skill = _skills[_si] };
+        var guest = new PartyBot(_skills[_si]);
         float peak = 0;
         for (int f = 0; f < 60 * 140 && G.S.Phase is GamePhase.Intro or GamePhase.Playing; f++)
         {
-            if (G.S.Phase == GamePhase.Playing) { if (G.X.On) student.Think(1f / 60f); else if (G.B.On) keeper.Think(1f / 60f); else if (G.L.On) reader.Think(1f / 60f); else bot.Think(1f / 60f); }
+            if (G.S.Phase == GamePhase.Playing) { if (G.X.On) student.Think(1f / 60f); else if (G.B.On) keeper.Think(1f / 60f); else if (G.L.On) reader.Think(1f / 60f); else if (G.P.On) guest.Think(1f / 60f); else bot.Think(1f / 60f); }
             _g.Step(1f / 60f);
             var s = G.S;
             peak = Mathf.Max(peak, s.Suspicion);
@@ -799,6 +958,7 @@ public sealed class Dev
                 throw new Exception($"Zły stan: poziom {_lv} próba {_n} lung={s.Lung} gaze={s.Gaze} dym={s.Smoke}");
         }
         if (G.L.On) { _tricks += G.L.Tricks; _visits += G.L.Visits; }
+        if (G.P.On) { _cups += G.P.Done; _spills += G.P.Spilled; }
         if (G.R.On && G.S.Phase == GamePhase.Caught) _endLevel += G.R.Level;
         _susp += peak; _puffs += G.X.On ? G.X.Right : G.S.Puffs;
         if (G.S.Phase == GamePhase.Won) { _won++; _left += G.S.TimeLeft; _stars += Results.Stars; }
@@ -808,8 +968,8 @@ public sealed class Dev
         if (++_n < _bot) return;
         string why = "";
         foreach (var (r, c) in _why) why += $" [{c}x {r}]";
-        _log.Add($"skill={_skills[_si]:0.0} poziom={_lv + 1}  wygrane={100f * _won / _bot:0}%  zlapany={100f * _caught / _bot:0}%  czas={100f * _time / _bot:0}%  {(G.X.On ? "dobrych" : "buchy")}={(float)_puffs / _bot:0.0}  zapas={(_won > 0 ? _left / _won : 0):0}s  szczyt={_susp / _bot:0.00}  gwiazdki={(_won > 0 ? _stars / _won : 0):0.0}{Tuning()}{(G.L.On ? $"  rzuty={(float)_tricks / _bot:0.0}  wizyty={(float)_visits / _bot:0.0}" : "")}{why}");
-        _n = _won = _caught = _time = _puffs = _tricks = _visits = 0; _left = _susp = _stars = 0; _why.Clear();
+        _log.Add($"skill={_skills[_si]:0.0} poziom={_lv + 1}  wygrane={100f * _won / _bot:0}%  zlapany={100f * _caught / _bot:0}%  czas={100f * _time / _bot:0}%  {(G.X.On ? "dobrych" : "buchy")}={(float)_puffs / _bot:0.0}  zapas={(_won > 0 ? _left / _won : 0):0}s  szczyt={_susp / _bot:0.00}  gwiazdki={(_won > 0 ? _stars / _won : 0):0.0}{Tuning()}{(G.L.On ? $"  rzuty={(float)_tricks / _bot:0.0}  wizyty={(float)_visits / _bot:0.0}" : "")}{(G.P.On ? $"  kubeczki={(float)_cups / _bot:0.0} rozlane={(float)_spills / _bot:0.0}" : "")}{why}");
+        _n = _won = _caught = _time = _puffs = _tricks = _visits = _cups = _spills = 0; _left = _susp = _stars = 0; _why.Clear();
         if (_just < 0 && ++_lv < Levels.All.Length) return;
         _lv = Math.Max(0, _just); _si++;
     }

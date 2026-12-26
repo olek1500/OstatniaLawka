@@ -132,7 +132,7 @@ public partial class SettingsPage : VBoxContainer
     /// Świeży zapis, czyli dokładnie to, co zostawia SaveData.Wipe().
     static bool Fresh()
     {
-        if (SaveData.Unlocked > 1 || SaveData.EndingsSeen > 0 || Inventory.Money != SaveData.StartMoney) return false;
+        if (SaveData.Arrived || SaveData.Unlocked > 1 || SaveData.EndingsSeen > 0 || Inventory.Money != SaveData.StartMoney) return false;
         foreach (var it in Inventory.Shop)
             if (Inventory.Has(it.Id) > 0) return false;
         for (int i = 0; i < Levels.All.Length; i++)
