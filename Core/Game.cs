@@ -131,6 +131,7 @@ public partial class Game : Node3D
         s.Suspicion = s.Goal = 0;
         s.Score = s.Combo = s.Puffs = 0;
         s.CaughtReason = "";
+        s.CaughtLine = cfg.CaughtLines.Length > 0 ? cfg.CaughtLines[0] : "";
         s.GoalReached = false;
         s.Watch = s.SensorHeat = 0;
         Rules.Reset();
@@ -165,10 +166,13 @@ public partial class Game : Node3D
         SetPhase(GamePhase.Intro);
     }
 
+    int _caughtN = (int)(Time.GetTicksUsec() % 3);     // kolejne wpadki dostają kolejne kwestie
+
     public void SetPhase(GamePhase p)
     {
         var old = G.S.Phase;
         G.S.Phase = p;
+        if (p == GamePhase.Caught && G.Level.CaughtLines.Length > 0) G.S.CaughtLine = G.Level.CaughtLines[_caughtN++ % G.Level.CaughtLines.Length];
         if (!(old == GamePhase.Paused && p == GamePhase.Playing)) _phaseTime = 0;
         _windowPressed = _pouchPressed = false;
         _answer = _mark = 0;

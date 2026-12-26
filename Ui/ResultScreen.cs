@@ -145,7 +145,7 @@ public partial class ResultScreen : UiScreen
         if (caught)
         {
             UiKit.SetFit(_title, cfg.Exam ? "Egzamin przerwany" : pitch ? "Czerwona kartka" : "Uwaga do dzienniczka", UiKit.HandBold, 40, 480f);
-            note = G.S.CaughtReason.Length > 0 ? G.S.CaughtReason : cfg.CaughtLine;
+            note = G.S.CaughtReason.Length > 0 ? G.S.CaughtReason : G.S.CaughtLine;
             if (pitch) note = OnPitch(note);
         }
         else if (cfg.Exam)
@@ -162,8 +162,8 @@ public partial class ResultScreen : UiScreen
         }
         _note.Text = note;
         // kwestia prowadzącego, bo napis z sali znika razem z kadrem
-        _quote.Visible = caught && note != cfg.CaughtLine && cfg.CaughtLine.Length > 0;
-        _quote.Text = $"„{cfg.CaughtLine}”";
+        _quote.Visible = caught && note != G.S.CaughtLine && G.S.CaughtLine.Length > 0;
+        _quote.Text = $"„{G.S.CaughtLine}”";
         if (cfg.Exam && !caught)
         {
             _quote.Visible = true;

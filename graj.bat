@@ -17,7 +17,7 @@ if errorlevel 1 (
 )
 rem Import tylko za pierwszym razem i po zmianie nagran (nazwa, rozmiar, data).
 set "LISTA=%TEMP%\ostatnialawka_nagrania.txt"
-(for %%F in (Audio\Nagrania\*.wav) do @echo %%~nxF %%~zF %%~tF) > "%LISTA%"
+(for %%F in (Audio\Nagrania\*.wav Audio\Nagrania\*.ogg) do @echo %%~nxF %%~zF %%~tF) > "%LISTA%"
 set "IMPORT="
 if not exist ".godot\imported" set "IMPORT=1"
 fc "%LISTA%" ".godot\nagrania.txt" >nul 2>nul || set "IMPORT=1"

@@ -337,7 +337,7 @@ public partial class Finale : Node3D, IModule
     {
         Bus.RaiseFinaleSaid("prof. Komisja", what);
         Bus.RaiseTeacherSaid(what);
-        return Read(what);
+        return Mathf.Max(Read(what), Voices.Length(Voices.Teacher(what)) + 0.6f);
     }
 
     /// Ktoś ze studentów. Głos dochodzi z G.F.RookAt.
@@ -345,7 +345,7 @@ public partial class Finale : Node3D, IModule
     {
         Bus.RaiseFinaleSaid(who, what);
         Bus.RaiseStudentSaid(what);
-        return Read(what);
+        return Mathf.Max(Read(what), Voices.Length(Voices.Student(what)) + 0.4f);
     }
 
     static float Heir(string what) => Student("Ostatnia ławka", what);
@@ -360,7 +360,7 @@ public partial class Finale : Node3D, IModule
     float Krysia(string what)
     {
         Bus.RaiseFinaleSaid("pani Krysia", what);
-        float t = Read(what);
+        float t = Mathf.Max(Read(what), Voices.Length(Voices.Shop(what)) + 0.4f);
         G_.Shop.StageSay(what, t);
         return t;
     }

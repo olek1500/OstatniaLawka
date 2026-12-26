@@ -239,9 +239,11 @@ public partial class ShopRoom : Node3D, IModule
 
     void Say(string text, float time)
     {
+        float voice = Voices.Length(Voices.Shop(text));
         Line = text;
-        LineTime = time;
-        _krysia.Talk(Mathf.Min(time * 0.6f, text.Length * 0.055f));
+        LineTime = Mathf.Max(time, voice + 0.5f);
+        _krysia.Talk(voice > 0f ? voice : Mathf.Min(time * 0.6f, text.Length * 0.055f));
+        Bus.RaiseShopSaid(text);
     }
 
     void OnHover(ItemId? id)

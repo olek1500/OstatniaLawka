@@ -75,6 +75,7 @@ public sealed class GameState
     public int Combo;                 // liczba udanych buchów z rzędu bez wzrostu podejrzeń
     public int Puffs;
     public string CaughtReason = "";  // krótki powód porażki po polsku
+    public string CaughtLine = "";    // co prowadzący mówi przy tej wpadce
     public bool GoalReached;          // cel zrobiony, zostało pozbyć się dymu
     public float Watch;               // 0..1 jak bardzo gracz jest REALNIE obserwowany (Gaze po zmianach ze zdarzeń)
     public float SensorHeat;          // 0..1 ile brakuje do alarmu czujnika
@@ -139,6 +140,7 @@ public static class Bus
     public static event Action<bool>? Coughed;                             // true = gracz, false = ktoś z sali
     public static event Action<string>? TeacherSaid;                       // napis + mamrotanie
     public static event Action<string>? StudentSaid;
+    public static event Action<string>? ShopSaid;                          // pani Krysia, napis rysuje Hud z ShopRoom.Line
     public static event Action? WindowRequested;                           // gracz nacisnął "okno"
     public static event Action<bool>? WindowToggled;                       // true = otwarte
     public static event Action<string>? Toast;                             // krótki komunikat na HUD, np. "Czysto! x3"
@@ -188,6 +190,7 @@ public static class Bus
     public static void RaiseSmoke(float m, Vector3 p, Vector3 d, bool low) => SmokeEmitted?.Invoke(m, p, d, low);
     public static void RaiseCoughed(bool player) => Coughed?.Invoke(player);
     public static void RaiseTeacherSaid(string s) => TeacherSaid?.Invoke(s);
+    public static void RaiseShopSaid(string s) => ShopSaid?.Invoke(s);
     public static void RaiseStudentSaid(string s) => StudentSaid?.Invoke(s);
     public static void RaiseWindowRequested() => WindowRequested?.Invoke();
     public static void RaiseWindowToggled(bool open) => WindowToggled?.Invoke(open);

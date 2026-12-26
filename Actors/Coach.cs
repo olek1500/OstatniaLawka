@@ -505,7 +505,7 @@ public partial class Coach : Node3D, IModule
         _m.Goal(Ch.LidL, -15f);
     }
 
-    void OnSaid(string line) => _talk = Mathf.Clamp(0.35f + line.Length * 0.045f, 0.4f, 3.4f);
+    void OnSaid(string line) => _talk = Mathf.Max(Voices.Length(Voices.Teacher(line)), Mathf.Clamp(0.35f + line.Length * 0.045f, 0.4f, 3.4f));
 
     /// Usta ruszają się przy każdej kwestii. Z gwizdkiem w ustach czeka, aż go wypluje.
     void Talk(float dt)

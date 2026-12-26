@@ -6,7 +6,7 @@ namespace OstatniaLawka;
 /// Cały interfejs. Przełącza ekrany według fazy gry; w pauzie działa bez Tick, na samym Bus.PhaseChanged i tweenach.
 public partial class Hud : CanvasLayer, IModule
 {
-    const float CaughtDelay = 1.6f, EndDelay = 0.8f;
+    const float CaughtDelay = 1.6f, VoiceDelay = 3.4f, EndDelay = 0.8f;
 
     Control _root = null!;
     PlayOverlay _play = null!;
@@ -170,7 +170,7 @@ public partial class Hud : CanvasLayer, IModule
                 break;
             case GamePhase.Caught:
                 _play.EndLesson();
-                _resultIn = CaughtDelay;
+                _resultIn = Mathf.Max(CaughtDelay, Mathf.Min(1.3f + Voices.Length(Voices.Teacher(G.S.CaughtLine)), VoiceDelay));   // najpierw widać, jak mówi
                 break;
             case GamePhase.TimeUp:
             case GamePhase.Won:
