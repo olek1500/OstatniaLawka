@@ -251,8 +251,8 @@ internal sealed partial class LessonMatch
         if (slot < 0 || slot >= ESlots(seat)) return;
         int busy = ELent | ETaken, talks = ETalkGuest;
         int who = -1, n = 0;
-        // Blondyn co trzeci raz, bo on już się nie hamuje.
-        if ((busy & 1) == 0 && EGuest[PartyPlan.Blond] * 3 <= EDone + 1 && EDone > 0) who = PartyPlan.Blond;
+        // Sawi co trzeci raz, bo on już się nie hamuje.
+        if ((busy & 1) == 0 && EGuest[PartyPlan.Sawi] * 3 <= EDone + 1 && EDone > 0) who = PartyPlan.Sawi;
         else for (int g = 0; g < PartyPlan.Guests; g++)
             if ((busy >> g & 1) == 0 && g != talks && _rng.Next(++n) == 0) who = g;
         if (who < 0) return;

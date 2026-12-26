@@ -103,9 +103,10 @@ public sealed class Rules
         "Książka w bibliotekarkę. Trafiona, zatopiona.",
         "Herbata z termosu nie powinna się palić.",
         "Rozlany kompot pachnie na całą salę. Procentami.",
+        "Machanie rękami. W grudniu nie ma much.",
     };
-    const int Cough = 5, Snitch = 6, Window = 7, TubeSeen = 12, PhoneSeen = 13, Hosp = 16;
-    public const int Alarm = 8, Spoke = 9, Silent = 10, Pellet = 11, GoalIn = 14, GoalBusy = 15, Loud = 17, BookSeen = 18, BookBoss = 19, PourSeen = 20, SpillSeen = 21;
+    const int Notebook = 3, Cough = 5, Snitch = 6, Window = 7, TubeSeen = 12, PhoneSeen = 13, Hosp = 16;
+    public const int Alarm = 8, Spoke = 9, Silent = 10, Pellet = 11, GoalIn = 14, GoalBusy = 15, Loud = 17, BookSeen = 18, BookBoss = 19, PourSeen = 20, SpillSeen = 21, HandsSeen = 22;
 
     /// Skok podejrzeń z konkretnej przyczyny; ujemny uspokaja.
     public void Blame(float amount, int reason)
@@ -123,6 +124,7 @@ public sealed class Rules
         if (t == PelletTarget.Teacher) Blame(0.35f, Pellet);
         else if (t == PelletTarget.Snitch && G.S.Phase == GamePhase.Playing)
         {
+            SaveData.KapusHit(G.Level.Index);      // na następnej lekcji przyjdzie z plastrem
             // PelletHit przychodzi przed ogłuszeniem, więc śpiący kapuś ma tu jeszcze licznik > 0.
             if (G.S.SnitchStunned > 0f) { Bus.RaiseToast("On już śpi."); return; }
             G.S.Score += 40;
@@ -156,7 +158,7 @@ public sealed class Rules
     {
         int top = 1;
         for (int i = 0; i < _blame.Length; i++) if (_blame[i] > _blame[top]) top = i;
-        return Reasons[top];
+        return Reasons[top == Notebook && G.B.On ? HandsSeen : top];     // na boisku zeszytu nie ma
     }
 
     /// Zwraca fazę końcową albo Playing.

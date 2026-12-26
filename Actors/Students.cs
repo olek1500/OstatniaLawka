@@ -188,6 +188,7 @@ public partial class Students : Node3D, IModule
         _coughCd = 0f; _coughRoll = 0.8f;
 
         ShowSnitch(cfg.Snitch);
+        _snitch.M.Plaster = cfg.Snitch && SaveData.KapusPlaster(cfg.Index);
         _step = SnitchStep.Idle;
         _stepT = G.Rand(7f, 13f);
         _seen = 0f;
@@ -230,6 +231,8 @@ public partial class Students : Node3D, IModule
         _snitch.M.Visible = on;
         _snitchStandIn.M.Visible = !on;
     }
+
+    internal StudentModel DebugSnitchModel => _snitch.M;
 
     /// Do zrzutów testowych: kapuś zaraz się odwróci (0.5 s zapowiedzi, potem 2.6 s patrzenia), także poza Playing.
     public void DebugSnitch()

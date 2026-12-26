@@ -15,7 +15,7 @@ namespace OstatniaLawka;
 //   1.00 (lekcja 3)    7.4      4.2    2.7       1.5          4.3          1.5
 //   0.95 (lekcja 4)    7.9      4.4    2.9       1.6          4.6          1.6
 //   0.90 (lekcja 5)    8.3      4.6    3.1       1.7          4.9          1.7
-//   1.50 (WF)          4.7      (na boisku nie ma okna, zeszytu ani ławki)
+//   1.60 (WF)          4.7        (nie ma okna ani ławki; machanie rękami: 2.5)
 //
 // Buch cloud = 0.25 na poziomie z mnożnikiem 1.0 schodzi poniżej 0.25 w 1.1..1.6 s bez pomocy.
 
@@ -28,6 +28,7 @@ public partial class SmokeSystem : Node3D, IModule
     const float HalfLife = 3.2f;          // s, nad ławką
     const float HalfLifeLow = 4.2f;       // s, pod blatem powietrze stoi
     const float FanBoost = 3f, WindowBoost = 1.8f;
+    const float OpenFan = 2f, OpenFanBoost = 1.9f;   // gołe ręce rozwiewają słabiej niż zeszyt; na boisku wiatr od razu niesie dym, więc machanie rękami sięga tyle razy dalej niż zeszyt nad ławką
     const float LowVisibility = 0.4f;
     const float Gain = 1.4f;              // nasycenie Smoke
     const float SmellPerMass = 0.10f, SmellFade = 0.01f, SmellFadeWindow = 0.05f;
@@ -332,6 +333,7 @@ public partial class SmokeSystem : Node3D, IModule
         right = right.LengthSquared() > 1e-4f ? right.Normalized() : Vector3.Right;
         var fanSwing = right * (0.45f * MathF.Sin(_time * 20f));
         var windowOut = new Vector3(-Layout.HalfW - 0.3f, Layout.PlayerWindow.Y, Layout.PlayerWindow.Z);
+        float reach = _open ? OpenFan : 1f;
         // Wiatr na boisku oddycha: raz ledwo ciągnie, raz mocniej zawieje.
         var wind = _open ? Pitch.Wind * (1f + 0.35f * MathF.Sin(0.9f * _time) + 0.2f * MathF.Sin(2.3f * _time + 1f)) : Vector3.Zero;
 
@@ -346,8 +348,8 @@ public partial class SmokeSystem : Node3D, IModule
 
             var fromMouth = p.Pos - mouth;
             float dist = fromMouth.Length();
-            float inFan = _fan * (1f - Smooth(1.35f, 1.65f, dist));
-            float push = _fan * (1f - Smooth(0.7f, 1.4f, dist)); // zanika przed 1.5 m, żeby nie wypchnąć dymu poza zasięg
+            float inFan = _fan * (1f - Smooth(1.35f, 1.65f, dist / reach));
+            float push = _fan * (1f - Smooth(0.7f, 1.4f, dist / reach)); // zanika przed 1.5 m, żeby nie wypchnąć dymu poza zasięg
             var others = Vector3.Zero;                           // zeszyty pozostałych graczy
             foreach (var f in Fans)
             {
@@ -389,7 +391,7 @@ public partial class SmokeSystem : Node3D, IModule
                 if (t > 0f) blow = _gust * Smooth(0f, 0.12f, t) * MathF.Exp(-0.8f * t) * (held || under ? 0.35f : 1f);
                 flow += new Vector3(-4.4f, 0.25f, 0.7f) * blow;
             }
-            if (push > 0.001f) flow += fromMouth * (0.5f * push / MathF.Max(dist, 0.05f)) + fanSwing * push;
+            if (push > 0.001f) flow += fromMouth * (0.5f * reach * push / MathF.Max(dist, 0.05f)) + fanSwing * push;
             flow += others;
 
             p.Vel += (flow - p.Vel) * (blow > 0.01f ? 1f - MathF.Exp(-(2.3f + 5f * blow) * dt) : drag);
@@ -423,7 +425,7 @@ public partial class SmokeSystem : Node3D, IModule
             if (p.Deco) rate = ln2 / (won ? 6f : 4f);
             else
             {
-                rate = ln2 / (p.Low && (held || under) ? HalfLifeLow : HalfLife) * roomDecay * (1f + (FanBoost - 1f) * inFan);
+                rate = ln2 / (p.Low && (held || under) ? HalfLifeLow : HalfLife) * roomDecay * (1f + ((_open ? OpenFanBoost : FanBoost) - 1f) * inFan);
                 if (caught) rate += ln2 / 1.1f;
             }
             if (outside) rate += 2.5f;

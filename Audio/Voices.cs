@@ -10,18 +10,19 @@ namespace OstatniaLawka;
 public static class Voices
 {
     const int MaxName = 48;
-    static readonly string[] Pupils = { "student", "studentka", "kapus", "kumpela" };
+    static readonly string[] Pupils = { "student", "studentka", "kapus", "kumpela", "sawi", "portier" };
     static readonly Dictionary<string, AudioStream?> Clips = new();
 
     public static void Unload() => Clips.Clear();
 
-    public static AudioStream? Teacher(string line) => G.Level.Voice.Length > 0 ? Find(G.Level.Voice, line) : null;
+    /// Do szatni po Wigilii przychodzi też prof. Komisja, a lekcja jest tam dr. Barszcza.
+    public static AudioStream? Teacher(string line) => G.Level.Voice.Length == 0 ? null : Find(G.Level.Voice, line) ?? (G.P.On ? Find("komisja", line) : null);
     public static AudioStream? Shop(string line) => Find("krysia", line);
     public static AudioStream? Radio(string line) => Find("radio", line);
 
     /// Szept kumpla z ławki obok.
     public static AudioStream? Buddy(string line) => Find("kumpel", line);
-    /// Gracz. Odzywa się tylko w zakończeniach.
+    /// Gracz. Odzywa się tylko w scenkach: przyjazd, szatnia i zakończenia.
     public static AudioStream? You(string line) => Find("ty", line);
 
     /// Kwestia nagrana głosem kapusia: napis podpisuje się wtedy "Kapuś".

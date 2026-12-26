@@ -24,7 +24,8 @@ internal sealed partial class LessonMatch
         // tylko gospodarz
         public float InX, Slack, Calm, Top, Best;   // Top: szczyt podejrzeń od ostatniego buchu
         public bool Cough, Landed, Odd;
-        public bool Busy => Raise > 0.35f || Cough;
+        public bool Fan;                         // macha rękami na dym
+        public bool Busy => Raise > 0.35f || Cough || Fan;
     }
 
     public readonly Keeper[] FK = { new(), new(), new(), new() };
@@ -106,6 +107,7 @@ internal sealed partial class LessonMatch
         k.Raise = (pad.Flags & Raised) != 0 ? raise : MathF.Min(raise, 0.35f);      // po zerwaniu łącza flagi gasną, więc ręka nie wisi w górze
         k.JumpSide = pad.Pos.Y < 5f ? 0 : Math.Clamp((int)(pad.Pos.Y / 5f) - 2, -1, 1);
         k.JumpT = pad.Pos.Y < 5f ? -1f : pad.Pos.Y - 5f * (k.JumpSide + 2);
+        k.Fan = (pad.Flags & Fanning) != 0;
         k.Landed = (pad.Flags & FLanded) != 0;
         k.Odd = (pad.Flags & FOdd) != 0;
     }
@@ -698,7 +700,7 @@ internal sealed partial class LessonMatch
                 p.Burned = false;
             }
         }
-        p.High *= MathF.Exp(-MathF.Log(2f) * FLevel.SmokeDecayMul / HalfLife * dt);
+        p.High *= MathF.Exp(-MathF.Log(2f) * FLevel.SmokeDecayMul * (k.Fan ? FanBoost : 1f) / HalfLife * dt);
         p.Cloud = MathF.Tanh(1.4f * p.High);
     }
 
@@ -721,7 +723,7 @@ internal sealed partial class LessonMatch
         var (k, p) = (FK[i], Class[i]);
         float seen = FSees(i), watch = MathF.Max(seen, FSeat[FEyesAt] == i ? FB.Eyes : 0f), smoke = FLevel.SmokeSeen;
         float heat = 1.9f * k.Raise + 1.05f * MathF.Max(0f, MathF.Min(1.3f, p.Cloud * smoke) - 0.12f)
-            + (p.Has(Exhaling) && p.Lung > 0f ? 0.9f * smoke : 0f) + (k.Cough ? 0.15f : 0f);
+            + (p.Has(Exhaling) && p.Lung > 0f ? 0.9f * smoke : 0f) + (k.Cough ? 0.15f : 0f) + (k.Fan ? 0.10f + 0.25f * p.Cloud : 0f);
         heat *= watch * FLevel.SuspicionMul;
         if (heat > 0.02f)
         {
@@ -837,7 +839,7 @@ internal sealed partial class LessonMatch
     public static string FieldBrief => $"Stoicie na bramkach, a grają dwie drużyny AI. Każdy musi zrobić swój cel ({Mathf.RoundToInt(1f / FLevel.GainPerPuff)} pełnych buchów) i pozbyć się dymu przed dzwonkiem, czyli w {FDuration:0} s.\n"
         + "Zaciągaj się, gdy piłka jest pod drugą bramką. Gdy biegną na Ciebie, schowaj vape'a i broń: gol podnosi podejrzenia, obrona je obniża.\n"
         + "Trener AI chodzi przy linii i patrzy na jedną bramkę naraz. Wpadka jednego kończy grę obu. Kolega usłyszy Cię tylko, gdy krzykniesz, ale trener też.\n"
-        + "A / D ruch · Spacja skok w stronę ruchu · LPM wdech · PPM lub E wydech";
+        + "A / D ruch · Spacja skok w stronę ruchu · LPM wdech · PPM lub E wydech · F machaj na dym (wtedy nie łapiesz)";
 
     public string FieldResult()
     {
@@ -923,7 +925,7 @@ public partial class OnlineRoom
         if (G.B.Phase == PitchPhase.Shot && G.B.Time >= G.B.Length)
         {
             // Od chwili, gdy piłka doleciała, do wyroku gospodarza ręce zostają tam, gdzie były.
-            if (!_fLate) { _fLand = pad; _fBusy = G.S.VapeRaise > 0.35f || G.S.Coughing; _fHopped = G.S.KeeperJump; }
+            if (!_fLate) { _fLand = pad; _fBusy = G.S.VapeRaise > 0.35f || G.S.Coughing || G.S.Fanning; _fHopped = G.S.KeeperJump; }
             _fLate = true;
             pad.Pos = _fLand.Pos;
             pad.Trace = _fLand.Trace;
@@ -973,7 +975,7 @@ public partial class OnlineRoom
     {
         var m = link.Match;
         var (s, b, i) = (G.S, G.B, G.In);
-        i.WindowPressed = i.PouchPressed = i.Fan = i.Duck = i.Tube = i.Phone = false;
+        i.WindowPressed = i.PouchPressed = i.Duck = i.Tube = i.Phone = false;
         i.Answer = i.Mark = 0;
         _noteT -= dt;
 

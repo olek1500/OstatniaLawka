@@ -52,7 +52,7 @@ public sealed class PartyState
 public static class PartyPlan
 {
     public const float X0 = -3.15f, X1 = -0.55f, Z0 = -0.25f, Z1 = 3.75f, TopY = 0.74f;   // blat: 2 na 8 ławek
-    public const int Guests = 9, Blond = 0;
+    public const int Guests = 9, Sawi = 0;
 
     /// (gdzie siedzi, obrót w stopniach: 0 = przodem do tablicy, 180 = przodem do gracza)
     public static readonly (Vector3 Pos, float Yaw)[] Seats =
@@ -129,7 +129,9 @@ public sealed class Party : IModule
 
     internal static readonly string[] OrderLines = { "Mnie też dolej.", "Podasz herbatkę?", "Jeszcze pół.", "Tej samej herbaty.", "Zimno tu. Dolej.", "Barszczyku z termosu!" };
     internal static readonly string[] ThanksLines = { "Dobra ta herbata.", "Uch. Mocna herbata.", "O, z cytryną.", "Zdrowie roku!", "To na pewno kompot?", "Ciepło mi w uszy." };
-    internal static readonly string[] BlondLines = { "Ja nie jestem pijany.", "Kocham was wszystkich.", "Ta choinka się rusza.", "Kto kręci salą?", "Jeszcze jedną i śpiewam." };
+    internal static readonly string[] SawiLines = { "Ja nie jestem pijany.", "Kocham was wszystkich.", "Ta choinka się rusza.", "Kto kręci salą?", "Jeszcze jedną i śpiewam." };
+    /// Kwestie Sawiego są podpisane, żeby było wiadomo, kto potem leży w szatni.
+    public static bool SaysSawi(string text) => Array.IndexOf(SawiLines, text) >= 0;
     internal static readonly string[] ShareLines = { "Zdrowia. I żeby pan zdał.", "Czego panu życzyć? Obecności.", "Spokojnych świąt. Niespokojnej sesji." };
 
     readonly Game _g;
@@ -159,7 +161,7 @@ public sealed class Party : IModule
         Array.Clear(P.Cups);
         Array.Fill(P.Drank, 99f);
         P.Queue[0] = new Cup { On = true, Who = 2, T = 1f };
-        P.Queue[1] = new Cup { On = true, Who = PartyPlan.Blond, T = 1f };
+        P.Queue[1] = new Cup { On = true, Who = PartyPlan.Sawi, T = 1f };
         _nextCup = 4f;
         P.Spot = 3;
         _way = -1;
@@ -244,7 +246,7 @@ public sealed class Party : IModule
         }
     }
 
-    /// Kto teraz podaje kubeczek. Blondyn co trzeci raz, bo on już się nie hamuje.
+    /// Kto teraz podaje kubeczek. Sawi co trzeci raz, bo on już się nie hamuje.
     static int NextGuest()
     {
         bool Busy(int who)
@@ -252,13 +254,13 @@ public sealed class Party : IModule
             foreach (var c in P.Queue) if (c.On && c.Who == who) return true;
             return who == PartyPlan.Spots[P.Spot].Guest && P.Task == PartyTask.Chat;
         }
-        if (!Busy(PartyPlan.Blond) && P.Cups[PartyPlan.Blond] * 3 <= P.Done + 1) return PartyPlan.Blond;
+        if (!Busy(PartyPlan.Sawi) && P.Cups[PartyPlan.Sawi] * 3 <= P.Done + 1) return PartyPlan.Sawi;
         for (int n = 0; n < 12; n++)
         {
             int who = 1 + G.Rng.Next(PartyPlan.Guests - 1);
             if (!Busy(who)) return who;
         }
-        return PartyPlan.Blond;
+        return PartyPlan.Sawi;
     }
 
     void Serve()
@@ -292,10 +294,10 @@ public sealed class Party : IModule
     void Cheer(int who)
     {
         if (_guestCd > 0f) return;
-        bool blond = who == PartyPlan.Blond && P.Cups[who] >= 2;
-        if (!blond && !G.Chance(0.5f)) return;
+        bool sawi = who == PartyPlan.Sawi && P.Cups[who] >= 2;
+        if (!sawi && !G.Chance(0.5f)) return;
         _guestCd = 5f;
-        Bus.RaiseStudentSaid(blond ? BlondLines[(P.Cups[who] - 2) % BlondLines.Length] : ThanksLines[_cheer++ % ThanksLines.Length]);
+        Bus.RaiseStudentSaid(sawi ? SawiLines[(P.Cups[who] - 2) % SawiLines.Length] : ThanksLines[_cheer++ % ThanksLines.Length]);
     }
 
     // ---------- chodzenie i wzrok ----------
@@ -504,7 +506,7 @@ public sealed class Party : IModule
     public void DebugCups(int done)
     {
         P.Done = Mathf.Min(done, P.Want);
-        for (int i = 0; i < done; i++) P.Cups[i % 3 == 0 ? PartyPlan.Blond : 1 + i % (PartyPlan.Guests - 1)]++;
+        for (int i = 0; i < done; i++) P.Cups[i % 3 == 0 ? PartyPlan.Sawi : 1 + i % (PartyPlan.Guests - 1)]++;
         _g.Rules.PartyGoal();
     }
 

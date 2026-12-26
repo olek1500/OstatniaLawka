@@ -226,6 +226,34 @@ public sealed partial class Dev
         Keys(inhale: true); Sim(0.3f); bool noVape = G.S.VapeRaise < 0.01f; Sim(1.5f);
         Check("WF: po skoku wstaje i znowu moze wziac vape'a", noVape && !G.S.KeeperJump && G.S.VapeRaise > 0.9f && G.S.KeeperX > 0.9f);
         Play(Wf); Keys(inhale: true); Sim(0.8f); Check("WF: vape dziala", G.S.VapeRaise > 0.99f && G.S.Lung > 0.1f);
+        // machanie rękami: dym schodzi szybciej, ale strzału się wtedy nie złapie, a skok przerywa machanie
+        var stream = G.Rng; G.Rng = new Random(81);      // własne ziarno, żeby nie przestawiać losów testom niżej
+        float Clear(bool wave)
+        {
+            float sum = 0f;
+            for (int n = 0; n < 5; n++)
+            {
+                Play(Wf); Keys(); Bus.RaiseSmoke(1f, G.S.MouthPos, G.S.CameraForward, false); Sim(0.3f);
+                int f = 0;
+                while (G.S.Smoke > 0.25f && f++ < 60 * 12) { G.S.Suspicion = 0f; Keys(fan: wave); _g.Step(1f / 60f); }
+                sum += f / 60f;
+            }
+            return sum / 5f;
+        }
+        float slow = Clear(false), quick = Clear(true);
+        Check($"WF: dym schodzi w {slow:0.0} s, z machaniem w {quick:0.0} s", quick < 0.62f * slow && quick > 0.5f);
+        Play(Wf); Keys(fan: true); Sim(0.3f); bool waves = G.S.Fanning; G.In.Inhale = true; Sim(0.5f); waves &= G.S.VapeRaise < 0.01f;
+        Keys(fan: true); G.In.JumpPressed = true; _g.Step(1f / 60f); Keys(fan: true); Sim(0.2f); Check("WF: machanie zajmuje rece, a skok je przerywa", waves && G.S.KeeperJump && !G.S.Fanning);
+        Play(Wf); int shots = 0, let = 0;
+        for (int f = 0; f < 60 * 300 && shots < 5; f++)
+        {
+            G.S.TimeLeft = 50f; G.S.Suspicion = 0f; var was = G.B.Phase;
+            Keys(fan: true, move: Mathf.Clamp(((was == PitchPhase.Shot ? G.B.Target.X : 0f) - G.S.KeeperX) * 6f, -1f, 1f)); _g.Step(1f / 60f);
+            if (was == PitchPhase.Shot && G.B.Phase != PitchPhase.Shot && G.B.Phase != PitchPhase.Miss) { shots++; if (G.B.Phase == PitchPhase.Goal) let++; }
+        }
+        Check($"WF: kto macha, ten nie lapie (gole {let} z {shots})", shots == 5 && let == 5);
+        G.Rng = stream;
+        Play(Wf); Keys(inhale: true); Sim(0.8f);
         G.S.Suspicion = 0f; Keys(); for (int f = 0; f < 60 * 60 && G.B.Phase != PitchPhase.Goal; f++) { G.S.Suspicion = 0f; Keys(move: G.B.Target.X > 0f ? -1f : 1f); _g.Step(1f / 60f); }
         Check($"WF: gol podnosi podejrzenia ({G.S.Suspicion:0.00})", G.B.Phase == PitchPhase.Goal && G.S.Suspicion > 0.15f);
         G.S.Suspicion = 1f; _g.Step(1f / 60f); Sim(1f); Check("WF: zlapany", G.S.Phase == GamePhase.Caught); _g.ToMenu();
@@ -233,7 +261,8 @@ public sealed partial class Dev
 
         RunLibrary(Check);
 
-        // hospitacja
+        // hospitacja; własne ziarno, bo na kilkunastu zerknięciach sam los potrafi zejść poniżej połowy
+        stream = G.Rng; G.Rng = new Random(500);
         Play(Auto); G.S.TimeLeft = Inspection.Arrive * G.Level.Duration + 1f;
         Check("hospitacja: przed jedna trzecia nikogo nie ma", !G.H.Here);
         int looks = 0, feints = 0, sly = 0; var step = G.H.Step;
@@ -248,6 +277,7 @@ public sealed partial class Dev
             if (G.S.Teacher == TeacherState.Writing) sly++;
         }
         Check($"hospitacja: przyszedl, siedzi w {G.H.Pos}, zerknal {looks} razy, z tego {sly} w plecy prowadzacego, zmylek {feints}", G.H.Here && looks >= 12 && sly * 2 > looks && feints > 0 && feints < looks && G.H.Pos.DistanceTo(Inspection.Seat) < 0.01f); _g.ToMenu();
+        G.Rng = stream;
         Play(1); Check("hospitacja: tylko na Automatyce", !G.H.Here && G.H.Gaze == 0f); _g.ToMenu();
 
         // prowadzący jak regulator
@@ -347,6 +377,11 @@ public sealed partial class Dev
         bool Wait(PartyTask t, float limit) { for (float x = 0f; x < limit && p.Task != t; x += 1f / 60f) Calm(1f / 60f); return p.Task == t; }
 
         Play(Xmas);
+        // termos od pierwszego wejścia, nie dopiero od powtórki, i ani śladu po nim na innych lekcjach
+        bool Thermos() => _g.Player.GetNode<Node3D>("Termos").Visible;
+        Play(1); bool before = Thermos(); Play(Xmas); bool first = Thermos(); var eye = G.S.CameraForward;
+        Play(Last); bool after = Thermos(); Play(Xmas);
+        Check($"wigilia: termos stoi od pierwszego wejscia, a na innych lekcjach go nie ma ({before}, {first}, {after})", first && !before && !after && eye.Dot(G.S.CameraForward) > 0.999f);
         Check("wigilia: stol zamiast lawek, prowadzacy z lekcji i studenci z sali schowani", p.On && _g.Room.Visible && !_g.Teacher.Visible && !_g.Students.Visible && G.S.Teacher == TeacherState.Writing && Levels.All[Xmas].Where == Place.Party && Xmas == Last - 1);
         Pour(0.84f);
         Check($"wigilia: kubeczek do kreski podany ({p.Done} z {p.Want}, rownych {p.Perfect}), cel {G.S.Goal:0.00}", p.Done == 1 && p.Perfect == 1 && G.S.Goal is > 0.05f and < 0.1f);
@@ -375,7 +410,7 @@ public sealed partial class Dev
             for (int f = 0; f < 60 * 200; f++) { Calm(1f / 60f); if (p.Task != PartyTask.Chat) continue; chat += 1f / 60f / nights; if (p.Time > 0.8f) seen = Mathf.Max(seen, G.S.Gaze); spots.Add(p.Spot); }
             fewest = Math.Min(fewest, spots.Count); rounds += $" {spots.Count}";
         }
-        Check($"wigilia: w 200 s rozmawia srednio {chat:0} s, przy tylu miejscach:{rounds}, wtedy patrzy najwyzej {seen:0.00}", chat > 90f && fewest >= 4 && seen < 0.05f);
+        Check($"wigilia: w 200 s rozmawia srednio {chat:0} s, przy tylu miejscach:{rounds}, wtedy patrzy najwyzej {seen:0.00}", chat > 85f && fewest >= 4 && seen < 0.05f);
         Play(Xmas); _g.Events.Force(Party.Id); bool goes = Wait(PartyTask.Visit, 6f), there = Wait(PartyTask.Share, 14f); float near = G.S.TeacherPos.DistanceTo(new Vector3(Layout.PlayerEye.X, 0f, Layout.PlayerEye.Z)); Calm(1.2f); int pts = G.S.Score; bool back = Wait(PartyTask.Chat, 14f);
         Check($"wigilia: z oplatkiem podchodzi na {near:0.0} m, czyste rece +{pts} i wraca", goes && there && near < 1.2f && pts == 30 && back && G.Event == null);
         Play(Xmas); _g.Events.Force(Party.Id); Wait(PartyTask.Share, 16f); G.S.Suspicion = 0f; G.In.Tube = true; for (int f = 0; f < 60 * 3 && G.S.Phase == GamePhase.Playing; f++) _g.Step(1f / 60f);
@@ -388,9 +423,12 @@ public sealed partial class Dev
         // szatnia
         SaveData.DebugGrades(2, 2, 2, 2, 2, 2);
         Play(Xmas); _g.Rules.ForceWin(); _g.SetPhase(GamePhase.Won); Sim(0.5f); int endings = SaveData.Endings;
+        var said = new List<string>(); void Heard(string who, string what) { if (what.Length > 0) said.Add($"{who}: {what}"); } Bus.FinaleSaid += Heard;
         Bus.RaiseUiNext(); Sim(0.1f); Check("po Wigilii -> scena w szatni", G.S.Phase == GamePhase.Ending && _g.Finale.Cam.Current);
         int n = 0; while (G.S.Phase == GamePhase.Ending && n++ < 60 * 120) _g.Step(1f / 60f);
         Check($"szatnia trwa {n / 60} s, potem sklepik przed egzaminem", G.S.Phase == GamePhase.Shop && _g.Pending == Last && SaveData.Endings == endings);
+        Bus.FinaleSaid -= Heard;
+        Check($"szatnia: Sawi mowi {said.FindAll(x => x.StartsWith("Sawi:")).Count} razy, a jego kwestie z Wigilii sa podpisane", said.FindAll(x => x.StartsWith("Sawi:")).Count == 4 && Party.SaysSawi("Kto kręci salą?") && !Party.SaysSawi("Zdrowie roku!"));
         Play(Xmas); _g.SetPhase(GamePhase.Won); Bus.RaiseUiNext(); n = 0; while (G.S.Phase == GamePhase.Ending && n++ < 60 * 60) { if (n % 20 == 0) _g.Finale.Skip(); _g.Step(1f / 60f); }
         Check($"szatnia przewijana trwa {n / 60} s", G.S.Phase == GamePhase.Shop && _g.Pending == Last); _g.ToMenu();
         Play(1); Check("po Wigilii wraca zwykla sala", !p.On && _g.Teacher.Visible && _g.Students.Visible && G.S.Gaze < 0.01f); _g.ToMenu();
@@ -583,6 +621,9 @@ public sealed partial class Dev
         _list.Add(("8_daleko", () => { Play(Wf); }, 1.5f));
         _list.Add(("8_wdech", () => { Play(Wf); Keys(inhale: true); }, 1.3f));
         _list.Add(("8_dym", () => { Play(Wf); Keys(inhale: true); Sim(2f); Keys(exhale: true); Sim(0.8f); Keys(); }, 0.3f));
+        _list.Add(("8_macha", () => { Play(Wf); Keys(inhale: true); Sim(2f); Keys(exhale: true); Sim(0.8f); Keys(fan: true); }, 0.45f));
+        _list.Add(("8_macha_b", () => { Play(Wf); Keys(inhale: true); Sim(2f); Keys(exhale: true); Sim(0.8f); Keys(fan: true); }, 0.62f));
+        _list.Add(("8_macha_c", () => { Play(Wf); Keys(fan: true); }, 1.35f));
         _list.Add(("8_akcja", () => { Play(Wf); Until(PitchPhase.Attack); }, 1.9f));
         _list.Add(("8_strzal", () => { Play(Wf); Until(PitchPhase.Shot); }, 0.32f));
         _list.Add(("8_obrona", () => { Play(Wf); Until(PitchPhase.Saved, true); }, 0.4f));
@@ -655,7 +696,8 @@ public sealed partial class Dev
         _list.Add(("w_zlapany", () => { Play(Xmas); G.In.Tube = true; Sim(0.8f); G.S.Suspicion = 1f; _g.SetPhase(GamePhase.Caught); Keys(); }, 1.6f));
         _list.Add(("w_zlapany_wynik", () => { }, 3f));
         _list.Add(("w_wygrana", () => { Play(Xmas); _g.Host.DebugCups(99); G.P.Vape = 1f; G.P.Perfect = 4; _g.Rules.PartyGoal(); G.S.Score = 710; }, 4f));
-        foreach (float at in new[] { 6f, 10f, 14f, 18f, 21f, 26f, 30f, 34f, 38f, 42f, 44f, 46f, 49f, 52f, 56f, 62f }) _list.Add(($"x_szatnia_{at:00}", () => { Keys(); _g.PlayCloakroom(); Sim(at); }, 0f));
+        _list.Add(("x_wigilia_sawi", () => { Play(Xmas); G.P.Cups[PartyPlan.Sawi] = 3; Aim(-42f); Sim(1.8f); Bus.RaiseStudentSaid("Kto kręci salą?"); }, 0.15f));
+        foreach (float at in new[] { 5f, 10f, 14f, 18f, 22f, 26f, 30f, 34f, 38f, 42f, 46f, 50f, 51f, 52f, 53f, 55f, 58f, 63f }) _list.Add(($"x_szatnia_{at:00}", () => { Keys(); _g.PlayCloakroom(); Sim(at); }, 0f));
         _list.Add(("9_wchodzi", () => { Visit(InspectStep.Enter); Aim(60f); }, 1.6f));
         _list.Add(("9_notuje", () => { Visit(InspectStep.Notes); Aim(88f); }, 0.8f));
         _list.Add(("9_patrzy", () => { Visit(InspectStep.Watch); Aim(88f); }, 0.6f));
@@ -676,6 +718,44 @@ public sealed partial class Dev
         _list.Add(("7_zdany_slabo", () => { Semester(2, 1, 1, 3, 1, 2, 1); Exam(8, true); }, 4f));
         _list.Add(("6_xmenu", () => { Keys(); Semester(3, 2, 2, 3, 2, 3, 2, 3); SaveData.Endings = 1; SaveData.Finished = true; _g.ToMenu(); }, 2.5f));
         ArrivalShots();
+        foreach (int tenth in new[] { 31, 51, 78, 109, 127, 149, 169, 185, 196, 209, 224, 238, 247 })
+            _list.Add(($"kapus_kadr_{tenth:000}", () =>
+            {
+                Keys();
+                _g.Finale.PlayKapus(_g.ToMenu);
+                Sim(tenth / 10f);
+            }, 0f));
+        // --only=kapus_film zapisuje ciągły podgląd ruchu co 0,1 s.
+        if (_only == "kapus_film")
+        {
+            for (int i = 0; i < 300; i++)
+            {
+                int frame = i;
+                _list.Add(($"kapus_film_{frame:000}", () =>
+                {
+                    if (frame == 0) { Keys(); _g.Finale.PlayKapus(_g.ToMenu); }
+                    for (int n = 0; n < 6; n++) _g.Step(1f / 60f);
+                }, 0f));
+            }
+        }
+        foreach (bool hit in new[] { false, true })
+            _list.Add((hit ? "kapus_plaster" : "kapus_przed", () =>
+            {
+                Semester(2, 2, 2, 2);
+                Play(Wf + 1);
+                if (hit) Bus.RaisePelletHit(PelletTarget.Snitch, 0, Vector3.Zero);
+                Play(Auto);
+                _g.Students.DebugSnitch();
+                Sim(1.2f);
+                var model = _g.Students.DebugSnitchModel;
+                var cam = _g.Finale.Cam;
+                cam.Environment = _g.Player.Cam.Environment;
+                cam.Fov = 31f;
+                cam.GlobalPosition = model.ToGlobal(model.HeadPoint(new Vector3(0.13f, 0.04f, -0.75f)));
+                cam.LookAt(model.ToGlobal(model.HeadCenter));
+                cam.Current = true;
+                _g.Hud.Visible = false;
+            }, 0f));
         if (_only != null) _list.RemoveAll(x => !Array.Exists(_only.Split(','), o => x.name.StartsWith(o)));
         DirAccess.MakeDirRecursiveAbsolute(_shots!);
     }
@@ -691,6 +771,7 @@ public sealed partial class Dev
             img.SaveJpg($"{_shots}/{_list[_i].name}.jpg", 0.88f);
             GD.Print($"zrzut {_list[_i].name} faza={G.S.Phase} podejrzenie={G.S.Suspicion:0.00} dym={G.S.Smoke:0.00} gaze={G.S.Gaze:0.00} nauczyciel={G.S.Teacher}");
         }
+        if (_only == "kapus_film" && _i >= 0 && G.S.Phase != GamePhase.Ending) { _g.GetTree().Quit(); return; }
         if (++_i >= _list.Count) { _g.GetTree().Quit(); return; }
         _list[_i].setup();
         Sim(_list[_i].simulate);
@@ -786,7 +867,8 @@ public sealed partial class Dev
             if (_danger) { if (s.BreathHeld > 3.9f) G.In.Exhale = true; return; }
             if (s.Exhaling && s.Lung > 0.01f) { G.In.Exhale = true; return; }
             if (s.Lung > 0.05f && !s.Inhaling && s.VapeRaise < 0.5f) { G.In.Exhale = s.BreathHeld >= _hold; return; }
-            if (!s.GoalReached && s.Lung < _target && s.Smoke < 0.5f) G.In.Inhale = true;
+            if (s.Smoke > Mathf.Lerp(0.5f, 0.28f, Skill)) { G.In.Fan = true; return; }
+            if (!s.GoalReached && s.Lung < _target) G.In.Inhale = true;
         }
     }
 

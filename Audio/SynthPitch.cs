@@ -197,6 +197,24 @@ public static class SynthPitch
         return Shot(o, 0.8f, 0.002f, 0.08f);
     }
 
+    /// Machnięcie rękawicą: miękki świst powietrza, v zmienia wysokość. Bez echa, bo to tuż przed twarzą.
+    public static float[] Swish(int v)
+    {
+        var r = new Rnd(4190 + v);
+        float[] o = Buf(0.30f);
+        float low = 330f + 70f * v, top = 620f + 110f * v;
+        var air = new Svf(low, 1.3f); var skin = new Svf(1900f, 0.9f);
+        for (int i = 0; i < o.Length; i++)
+        {
+            float t = (float)i / SR, e = Bump(t, 0.12f, 0.055f), w = r.N();
+            if ((i & 31) == 0) air.Set(low + top * e, 1.3f);                // najszybciej w środku machnięcia
+            air.Step(w); skin.Step(w);
+            o[i] = (air.Bd + 0.14f * skin.Bd) * e;
+        }
+        Puff(o, 0.10f, 0.012f, 0.02f, 900f, 0.8f, 0.16f, r);                // ściągacz rękawicy
+        return Shot(o, 0.7f, 0.004f, 0.06f);
+    }
+
     /// Lądowanie na trawie. v 0: na nogi po wyskoku w górę, 1: całym bokiem po rzucie, ciężej, niżej i z poślizgiem.
     public static float[] Flop(int v)
     {

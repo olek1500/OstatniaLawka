@@ -548,10 +548,10 @@ public partial class OnlineRoom
             if (m.EGuest[i] == _eDrank[i]) continue;
             _eDrank[i] = m.EGuest[i];
             g.Drank[i] = 0f;
-            bool blond = i == PartyPlan.Blond && m.EGuest[i] >= 2;
+            bool blond = i == PartyPlan.Sawi && m.EGuest[i] >= 2;
             if (_eSaidCd > 0f || !blond && !G.Chance(0.5f)) continue;
             _eSaidCd = 5f;
-            Bus.RaiseStudentSaid(blond ? Party.BlondLines[(m.EGuest[i] - 2) % Party.BlondLines.Length] : Party.ThanksLines[m.EDone % Party.ThanksLines.Length]);
+            Bus.RaiseStudentSaid(blond ? Party.SawiLines[(m.EGuest[i] - 2) % Party.SawiLines.Length] : Party.ThanksLines[m.EDone % Party.ThanksLines.Length]);
         }
         for (int i = 0; i < Seats; i++)
         {

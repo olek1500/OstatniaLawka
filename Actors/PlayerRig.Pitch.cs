@@ -105,6 +105,7 @@ public partial class PlayerRig
     const float ArmSide = 0.46f, ArmFront = 0.55f;     // zasięg rąk od środka klatki: w bok i w górę, do przodu (dalej wypadłyby z kadru)
     const float LowBall = 0.9f, StepRate = 4.6f;       // niżej zagarnia od spodu; kroki na sekundę przy pełnej prędkości
     const float DropGlance = 0.85f;
+    const float WaveRate = 2.7f;                       // machnięcia rękami na sekundę
     // Skok w bok: oko na leżąco, głowa przed środkiem ciała, przechył kadru i tułowia w stopniach.
     const float LieEye = 0.42f, LieLead = 0.40f, LieRoll = 57f, LieTilt = 70f, EyeFloor = 0.30f;
     const float HopRise = 0.40f;                       // wyskok w górę
@@ -267,7 +268,7 @@ public partial class PlayerRig
         _ready.Step(alert ? 1f : 0f, alert ? 8f : 6f, 0.85f, dt);
 
         // Ręce sięgają tylko wtedy, gdy logika pozwala łapać. W skoku od razu i aż do wstawania.
-        bool free = _raise <= BusyRaise && _coughT <= 0f, held = saved && t < b.Hold;
+        bool free = _raise <= BusyRaise && _coughT <= 0f && !_fanning, held = saved && t < b.Hold;
         bool leaping = !caught && Jumping && _jumpT < (_jumpSide == 0 ? 0.50f : JumpGo + JumpLie);
         bool reach = (shot && t > 0.10f || leaping) && free;
         StepLeap(shot, dt);
@@ -499,7 +500,17 @@ public partial class PlayerRig
             hand = Mix(hand, ball * (right ? BallHandR : BallHandL), Mathf.Min(_ballHand.X, 1f));
         }
         if (_toss > 0.001f) hand = Mix(hand, body * (right ? KeepOpenR : KeepOpenL), _toss);
+        if (_fan.X > 0.001f) hand = Mix(hand, body * WaveHand(side), _fan.X);
         return hand;
+    }
+
+    /// Machanie na dym: obie rękawice przed twarzą, raz do środka, raz na boki, jak wycieraczki. Wnętrze dłoni prowadzi ruch.
+    Transform3D WaveHand(float side)
+    {
+        float s = Mathf.Sin(_fanPh), c = Mathf.Cos(_fanPh);
+        var fingers = new Vector3(side * (0.10f + 0.62f * s), 0.86f, -0.30f - 0.16f * c);
+        var thumb = new Basis(Vector3.Up, side * 0.75f * c) * new Vector3(-side, 0f, 0f);
+        return HandModel.Frame(new Vector3(side * (0.205f + 0.125f * s), -0.085f + 0.030f * Mathf.Cos(2f * _fanPh), -0.47f - 0.045f * c), fingers, thumb, side);
     }
 
     /// Dłoń wyciągnięta tam, gdzie strzał przetnie linię. Obie idą razem, wnętrzem do piłki.
@@ -576,7 +587,8 @@ public partial class PlayerRig
 
     void PitchGrip(HandModel hand, float dt)
     {
-        if (_ballHand.X > 0.3f) hand.Grip(0.26f, 0.26f, 0.30f, 0.20f, 0.9f, 24f, dt);
+        if (_fan.X > 0.3f) hand.Grip(0.05f, 0.03f, 0.05f, 0.12f, 0.35f, 24f, dt);
+        else if (_ballHand.X > 0.3f) hand.Grip(0.26f, 0.26f, 0.30f, 0.20f, 0.9f, 24f, dt);
         else if (_stretch.X > 0.3f || _toss > 0.3f) hand.Grip(0.04f, 0.02f, 0.05f, 0.05f, 1f, 24f, dt);
         else
         {

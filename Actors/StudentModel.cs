@@ -53,6 +53,8 @@ public partial class StudentModel : Node3D
     public bool Props = true;                        // zeszyt i długopis na ławce
     public float Stand;                              // 0 = siedzi, 1 = stoi na ugiętych kolanach
     public float Gait, Stride;                       // faza kroku w radianach, pół długości kroku w metrach
+    public float Lay;                                // 1 = leży na wznak (przy Stand = 1): kostki tam, gdzie AnkleL i AnkleR, czubki butów na boki
+    public Vector3 AnkleL, AnkleR;
     public float Glow;                               // poświata ekranu na twarzy
     public float Stars;                              // 1 = gwiazdki krążą nad głową
     public bool Ring;                                // dzwoniący telefon leżący luzem
@@ -127,7 +129,7 @@ public partial class StudentModel : Node3D
         AddLean = AddPitch = AddYaw = AddRoll = 0f;
         Pen = true; Phone = false; PenSpin = 0f;
         Notebook = Book.Desk; BagLift = 0f; Glint = 0f;
-        Props = true; Stand = Stride = Glow = Stars = RingGlow = 0f; Ring = false;
+        Props = true; Stand = Stride = Lay = Glow = Stars = RingGlow = 0f; Ring = false;
         Omega = 8f; Zeta = 0.85f;
     }
 
@@ -238,6 +240,7 @@ public partial class StudentModel : Node3D
                 lift = Mathf.Sin(w * Mathf.Pi);
             }
             var ankle = SeatAnkle(s).Lerp(new Vector3(s * 0.075f, 0.14f + 0.13f * lift, -Stride * f), stand);
+            if (Lay > 0f) ankle = ankle.Lerp(k == 0 ? AnkleL : AnkleR, Lay);
             var hip = new Vector3(s * 0.085f, 0.505f + _rise, 0.03f * (1f - stand));
             var d = ankle - hip;
             float len = Mathf.Clamp(d.Length(), 0.1f, 2f * LegLen - 0.004f);
@@ -247,7 +250,9 @@ public partial class StudentModel : Node3D
             var knee = hip + dir * (len * 0.5f) + (pole - dir * pole.Dot(dir)).Normalized() * Mathf.Sqrt(LegLen * LegLen - 0.25f * len * len);
             _thigh[k].Transform = new Transform3D(Along(knee - hip), (hip + knee) * 0.5f);
             _shin[k].Transform = new Transform3D(Along(ankle - knee), (knee + ankle) * 0.5f);
-            _foot[k].Transform = new Transform3D(Rot(Vector3.Right, -(25f + 20f * lift) * stand), ankle);   // na palcach
+            var toes = Rot(Vector3.Right, -(25f + 20f * lift) * stand);                                     // na palcach
+            if (Lay > 0f) toes = toes.Slerp(Rot(Vector3.Up, -34f * s) * Rot(Vector3.Right, -12f), Lay);
+            _foot[k].Transform = new Transform3D(toes, ankle);
         }
     }
 
@@ -627,7 +632,7 @@ public partial class StudentModel : Node3D
     void BuildHead(StudentLook l)
     {
         _head = MeshKit.Pivot(_trunk, new Vector3(0f, NeckY * _tall, 0f), "Glowa");
-        var skull = MeshKit.Pivot(_head, new Vector3(0f, SkullY, 0f), "Czaszka");
+        var skull = _skull = MeshKit.Pivot(_head, new Vector3(0f, SkullY, 0f), "Czaszka");
         // własny materiał twarzy: emisja świeci tylko od ekranu telefonu
         _faceMat = MeshKit.NewMat(l.Skin);
         _faceMat.EmissionEnabled = true;

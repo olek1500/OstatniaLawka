@@ -147,7 +147,7 @@ public static class PartyProps
                 b.Box(V(0.052f, 0.0008f, 0.006f), ClothEdge, V(mid + (i % 2 == 0 ? -0.22f : 0.22f), Top + 0.005f, 2.5f - i * 0.31f), V(0f, a, 0f), false);
     }
 
-    static void Plate(Batch b, Vector3 at, float d, Color c)
+    internal static void Plate(Batch b, Vector3 at, float d, Color c)
     {
         b.At(at);
         b.Round(V(d * 0.62f, 0.008f, d * 0.62f), c, V(0f, 0.004f, 0f), default, false);
@@ -165,7 +165,7 @@ public static class PartyProps
         }
     }
 
-    static void Gingerbread(Batch b, Vector3 at, float yaw, int kind)
+    internal static void Gingerbread(Batch b, Vector3 at, float yaw, int kind)
     {
         b.At(at, yaw);
         var c = new Color("8a4f28");
@@ -191,7 +191,7 @@ public static class PartyProps
         }
     }
 
-    static void Bottle(Batch b, Vector3 at, Color drink, Color label, float full, float h = 0.31f)
+    internal static void Bottle(Batch b, Vector3 at, Color drink, Color label, float full, float h = 0.31f)
     {
         b.At(at);
         const float r = 0.043f;
@@ -204,7 +204,7 @@ public static class PartyProps
         b.Round(V(0.032f, 0.020f, 0.032f), label.Darkened(0.2f), V(0f, h * 0.97f, 0f));
     }
 
-    static void Mandarin(Batch b, Vector3 at)
+    internal static void Mandarin(Batch b, Vector3 at)
     {
         b.At(at);
         b.Put(b.BallM, MeshKit.Mat(new Color("ee8a26"), 0.55f), new Transform3D(Basis.FromScale(V(0.058f, 0.050f, 0.058f)), V(0f, 0.025f, 0f)));
@@ -278,7 +278,7 @@ public static class PartyProps
     // ================= choinka i ozdoby =================
 
     /// Choinka z gwiazdą i prezentami. Zwraca materiały lampek, po jednym na kolor.
-    public static void Tree(Batch b, Vector3 at, StandardMaterial3D[] bulbs, Random r)
+    public static void Tree(Batch b, Vector3 at, StandardMaterial3D[] bulbs, Random r, bool gifts = true)
     {
         b.At(at);
         b.Round(V(0.36f, 0.24f, 0.36f), new Color("a8242c"), V(0f, 0.12f, 0f));
@@ -302,14 +302,14 @@ public static class PartyProps
         }
         for (int i = 0; i < 5; i++)                                // gwiazda
             b.Put(new PrismMesh { Size = V(0.050f, 0.115f, 0.022f) }, bulbs[1], new Transform3D(new Basis(Vector3.Back, i * Mathf.Tau / 5f), V(0.055f * -Mathf.Sin(i * Mathf.Tau / 5f), y + 0.13f + 0.055f * Mathf.Cos(i * Mathf.Tau / 5f), 0f)));
-        // prezenty
+        if (!gifts) return;
         Gift(b, at + V(-0.62f, 0f, 0.42f), 18f, V(0.30f, 0.20f, 0.24f), new Color("2f6d8e"), new Color("f0d874"));
         Gift(b, at + V(-0.28f, 0f, 0.66f), -12f, V(0.22f, 0.14f, 0.22f), new Color("c23b34"), new Color("f4efe2"));
         Gift(b, at + V(-0.62f, 0.20f, 0.42f), 40f, V(0.17f, 0.10f, 0.15f), new Color("5f7f56"), new Color("d8433f"));
         Gift(b, at + V(0.30f, 0f, 0.62f), 28f, V(0.26f, 0.28f, 0.20f), new Color("e0a63a"), new Color("7d2130"));
     }
 
-    static void Gift(Batch b, Vector3 at, float yaw, Vector3 s, Color c, Color ribbon)
+    internal static void Gift(Batch b, Vector3 at, float yaw, Vector3 s, Color c, Color ribbon)
     {
         b.At(at, yaw);
         b.Box(s, c, V(0f, s.Y * 0.5f, 0f));

@@ -10,13 +10,14 @@ public static class SoundDump
     static readonly (string Name, Func<float[]> Make)[] Old =
     {
         ("krok", () => Synth.Step(0)), ("szelest", () => Synth.Rustle(0)), ("wdech", Synth.InhaleLoop), ("wydech", Synth.ExhaleLoop), ("pomruk", SynthEvents.Murmur), ("chrapanie", SynthEvents.SnoreLoop),
-        ("brzeczyk", SynthEvents.Beep), ("knajpa", SynthPitch.PubLoop), ("pieczatka", () => SynthLibrary.Stamp(0)), ("ksiazka", () => SynthLibrary.BookThud(0)), ("bulgot", SynthLibrary.Bubbles), ("miasto", SynthPitch.CityLoop),
+        ("brzeczyk", SynthEvents.Beep), ("knajpa", SynthPitch.PubLoop), ("pieczatka", () => SynthLibrary.Stamp(0)), ("ksiazka", () => SynthLibrary.BookThud(0)), ("bulgot", SynthLibrary.Bubbles), ("miasto", SynthPitch.CityLoop), ("zeszyt", () => Synth.Flap(0)),
     };
     static readonly (string Name, Func<float[]> Make)[] New =
     {
         ("lanie", SynthParty.Pour), ("chlupot", SynthParty.Slosh), ("kubeczek_sunie", () => SynthParty.CupSlide(0)), ("kubeczek_staje", () => SynthParty.CupTap(0)), ("rozlane", SynthParty.Spill), ("oplatek", SynthParty.Wafer),
         ("gwar", SynthParty.Feast), ("uuu", () => SynthParty.Crowd(0)), ("eeej", () => SynthParty.Crowd(1)), ("koleda", SynthParty.Carol), ("steka_0", () => SynthParty.Heave(0)), ("steka_1", () => SynthParty.Heave(1)),
         ("kubeczek_spada", SynthParty.CupDrop), ("silnik", SynthParty.Motor), ("snieg", SynthParty.SnowRoll), ("bateria", SynthParty.BatteryDead), ("poslizg", SynthParty.Skid), ("bach", SynthParty.Crash), ("wrona", SynthParty.Caw),
+        ("dziura_0", () => SynthParty.Pothole(0)), ("dziura_1", () => SynthParty.Pothole(1)), ("puszka", SynthParty.Can), ("machniecie", () => SynthPitch.Swish(0)),
     };
 
     public static void Write(string dir)

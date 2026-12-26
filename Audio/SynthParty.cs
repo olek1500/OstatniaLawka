@@ -340,6 +340,44 @@ public static class SynthParty
         return Level(o, 0.13f);
     }
 
+    /// Koło wpada w dziurę: głuche łupnięcie o krawędź, chrupnięcie lodu i cała hulajnoga dzwoni luźnymi śrubami. Za każdym razem ciut inaczej.
+    public static float[] Pothole(int v)
+    {
+        var r = new Rnd(5390 + v);
+        float[] o = Buf(0.75f);
+        float d = 1f + 0.05f * (v - 1);
+        Mode(o, 0, 74f * d, 0.95f, 0.050f, 0f); Mode(o, 0, 148f * d, 0.70f, 0.034f, 0f); Mode(o, 0, 233f * d, 0.40f, 0.022f, 0f);
+        Puff(o, 0f, 0.0015f, 0.022f, 420f, 0.8f, 2.4f, r);
+        for (int k = 0; k < 7; k++) Puff(o, 0.006f + 0.07f * r.U(), 0.0008f, r.R(0.003f, 0.009f), r.R(1800f, 3600f), 1.6f, r.R(0.15f, 0.5f), r);        // lód
+        int back = (int)(0.105f * SR);                                                                                                               // tylne koło
+        Mode(o, back, 82f * d, 0.55f, 0.040f, 0f); Mode(o, back, 171f * d, 0.35f, 0.026f, 0f);
+        Puff(o, 0.105f, 0.0015f, 0.018f, 480f, 0.8f, 1.2f, r);
+        for (float t = 0.02f; t < 0.5f; t += r.R(0.026f, 0.052f))
+        {
+            int s = (int)(t * SR);
+            float g = 0.30f * MathF.Exp(-6f * t) * r.R(0.6f, 1f);
+            Mode(o, s, 940f * r.R(0.97f, 1.03f), g, 0.014f, 0f); Mode(o, s, 1730f * r.R(0.97f, 1.03f), 0.7f * g, 0.010f, 0f); Mode(o, s, 2870f, 0.35f * g, 0.007f, 0f);
+        }
+        return Shot(o, 0.85f, 0.0005f, 0.12f);
+    }
+
+    /// Energol: pstryk zawleczki, blaszka zapada się do środka i ucieka gaz.
+    public static float[] Can()
+    {
+        var r = new Rnd(5410);
+        float[] o = Buf(1.05f);
+        int tab = (int)(0.004f * SR), give = (int)(0.075f * SR);
+        Click(o, 0.004f, 2100f, 0.8f, r);
+        Mode(o, tab, 2650f, 0.30f, 0.010f, 0f); Mode(o, tab, 4310f, 0.22f, 0.007f, 0f);
+        Click(o, 0.075f, 900f, 1f, r);
+        Mode(o, give, 610f, 0.55f, 0.016f, 0f); Mode(o, give, 1480f, 0.35f, 0.011f, 0f); Mode(o, give, 3350f, 0.20f, 0.008f, 0f);
+        Puff(o, 0.012f, 0.003f, 0.030f, 6400f, 0.8f, 0.9f, r);                       // pierwsze „ps”
+        Puff(o, 0.078f, 0.004f, 0.075f, 5200f, 0.7f, 1.2f, r);                       // „tss”
+        Puff(o, 0.090f, 0.020f, 0.230f, 7600f, 0.8f, 0.30f, r);                      // bąbelki dosyczą
+        for (int k = 0; k < 26; k++) Mode(o, (int)((0.16f + 0.8f * r.U() * r.U()) * SR), r.R(3800f, 8200f), 0.05f * r.R(0.3f, 1f), 0.0025f, 0f);
+        return Shot(o, 0.72f, 0.0004f, 0.2f);
+    }
+
     /// Bateria pada: trzy coraz niższe piknięcia i wycie, z którego schodzi powietrze.
     public static float[] BatteryDead()
     {

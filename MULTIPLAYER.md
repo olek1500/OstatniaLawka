@@ -86,7 +86,7 @@ Urządzenie wybrane w lobby obsługuje klawisz R:
 - **Cel:** każdy robi swoje osiem pełnych buchów i pozbywa się dymu przed dzwonkiem. Wpadka jednego kończy grę obu.
 - Zaciągaj się, gdy piłka jest pod drugą bramką. Gdy akcja idzie na Ciebie, schowaj urządzenie i broń, bo z zajętymi rękami nie złapiesz. Gol podnosi podejrzenia, obrona je obniża, ale wpadka jest dopiero wtedy, gdy trener coś zobaczy.
 - Trener patrzy na jedną bramkę naraz. Kolega jest ponad 30 metrów dalej i usłyszy tylko krzyk, a krzyk może ściągnąć wzrok trenera. Mikrofon nie jest potrzebny do wygranej.
-- **Sterowanie:** A i D ruch, Spacja skok w stronę ruchu (bez ruchu sam rzuca się za piłką), LPM wdech, PPM albo E wydech.
+- **Sterowanie:** A i D ruch, Spacja skok w stronę ruchu (bez ruchu sam rzuca się za piłką), LPM wdech, PPM albo E wydech, F machanie rękami na dym. Kto macha, ten nie łapie.
 
 ## Wigilia
 
