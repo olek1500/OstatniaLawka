@@ -383,7 +383,7 @@ public partial class OnlineRoom : Node3D
                 m.ExamMode ? "Z / X odpowiedz na pytanie." : "LPM wdech · PPM wydech · Ctrl schowaj · F zeszyt · W okno · 1 spluwka";
             _help.Text=Brief[m.Level]+(m.Course!=0 ? " R akcja. " : " ")+team+"\n"+controls+"\nV mów w pobliżu   ·   F1–F5 wycisz gracza   ·   Esc wyjdź";
         }
-        _status.Text = link.Host ? (link.CanStart ? "Kliknij zajęte miejsce, by zamienić się rolami. Kropka oznacza gracza."
+        _status.Text = link.Notice != "" ? link.Notice : link.Host ? (link.CanStart ? "Kliknij zajęte miejsce, by zamienić się rolami. Kropka oznacza gracza."
             : "Potrzeba prowadzącego i studenta. Zaproszenie wyślij tylko znajomym.")
             : link.Seat < 0 ? "" : "Wybierz wolne miejsce. Gospodarz rozpoczyna rundę.";
 

@@ -7,7 +7,7 @@
 
 ## Lobby i wynik
 
-Wszyscy potrzebują wersji v3.1 (protokół 5). Gospodarz wybiera tryb Palenie lub Ściąganie i mapę Sala lub Aula. Aula ma siedem poziomów i dwa przejścia ze schodami. Gracze siedzą w trzecim i czwartym rzędzie. Wolne miejsca uzupełniają statyści.
+Wszyscy potrzebują tej samej wersji v4 (protokół 8). Gracz z inną wersją nie zajmie miejsca. Gospodarz wybiera tryb Palenie lub Ściąganie i mapę Sala lub Aula. Aula ma siedem poziomów i dwa przejścia ze schodami. Gracze siedzą w trzecim i czwartym rzędzie. Wolne miejsca uzupełniają statyści.
 
 Lekcja trwa do 5 minut. Studenci wygrywają, gdy zaliczy co najmniej połowa graczy po ich stronie. Jeżeli to już niemożliwe, wygrywa prowadzący. Przy dzwonku prowadzący wygrywa, jeśli zapisał całą tablicę. W przeciwnym razie wygrywają studenci. Esc opuszcza pokój, a wyjście gospodarza kończy sesję.
 
@@ -34,7 +34,7 @@ Lekcja trwa do 5 minut. Studenci wygrywają, gdy zaliczy co najmniej połowa gra
 
 Testowa wersja korzysta z Cloudflare Quick Tunnel. Komputer gospodarza uruchamia dołączony program cloudflared na czas działania pokoju. Łączy się on z lokalnym serwerem gry. Kod pozwala wejść do pokoju, więc nie publikuj go. Nie trzeba zakładać konta ani zmieniać ustawień routera. Połączenie internetowe wymaga dostępności usługi Cloudflare. Gra nie ma migracji gospodarza ani wznawiania przerwanej rundy.
 
-Jeśli pokój nie działa, sprawdź, czy każdy ma tę samą wersję i czy host rozpakował całe archiwum. Odczekaj kilkanaście sekund i ponów próbę z tym samym kodem. Jeśli host ponownie utworzył pokój, potrzebujesz nowego kodu. Sieć blokująca tunele lub WebSocket może uniemożliwić połączenie.
+Jeśli pokój nie działa, sprawdź, czy każdy ma tę samą wersję i czy host rozpakował całe archiwum. Kod pojawia się dopiero wtedy, gdy adres pokoju odpowiada z internetu, zwykle po 15–40 sekundach. Gra sama ponawia nieudane połączenie do 6 razy. Jeśli host ponownie utworzył pokój, potrzebujesz nowego kodu. Sieć blokująca tunele lub WebSocket może uniemożliwić połączenie.
 
 ## Eksport na Windows x64
 
