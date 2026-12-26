@@ -42,6 +42,46 @@ public static class ItemArt
         ci.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
+    /// Czerwony kubeczek z widocznym poziomem; line = z kreską, do której się nalewa. Też nie ze sklepiku.
+    public static void Cup(CanvasItem ci, Vector2 c, float scale, float level, bool line, bool faded)
+    {
+        var ink = faded ? new Color(UiKit.InkSoft, 0.6f) : UiKit.Ink;
+        ci.DrawSetTransform(c, 0f, new Vector2(scale, scale));
+        const float top = -25f, bottom = 25f, wide = 19f, slim = 13f;
+        static float Half(float y) => Mathf.Lerp(wide, slim, (y - top) / (bottom - top));
+        static Vector2[] Belt(float a, float b) => new Vector2[] { new(-Half(a), a), new(Half(a), a), new(Half(b), b), new(-Half(b), b) };
+        var body = Belt(top, bottom);
+        ci.DrawColoredPolygon(body, faded ? new Color(UiKit.PaperWhite, 0.7f) : new Color("d8483c"));
+        if (!faded) ci.DrawColoredPolygon(Belt(top + 4f, bottom - 4f), new Color("e98f83"));
+        if (level > 0.01f) ci.DrawColoredPolygon(Belt(Mathf.Lerp(bottom - 4f, top + 4f, Mathf.Clamp(level, 0f, 1f)), bottom - 4f), new Color("d9ecf5"));
+        if (line)
+        {
+            float a = Mathf.Lerp(bottom - 4f, top + 4f, PartyState.LineTo), b = Mathf.Lerp(bottom - 4f, top + 4f, PartyState.LineFrom);
+            ci.DrawColoredPolygon(Belt(a, b), new Color(UiKit.GreenPen, faded ? 0.15f : 0.35f));
+            ci.DrawLine(new Vector2(-Half(a) - 5f, (a + b) * 0.5f), new Vector2(Half(a) + 5f, (a + b) * 0.5f), faded ? ink : UiKit.GreenPen, 2.4f, true);
+        }
+        UiKit.Outline(ci, body, ink, 2.4f);
+        ci.DrawLine(new Vector2(-wide - 2f, top), new Vector2(wide + 2f, top), ink, 3.6f, true);
+        ci.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+
+    /// Termos z „herbatą”, przechylony jak do lania.
+    public static void Thermos(CanvasItem ci, Vector2 c, float scale = 1f, bool faded = false)
+    {
+        var ink = faded ? new Color(UiKit.InkSoft, 0.7f) : UiKit.Ink;
+        ci.DrawSetTransform(c, 0.42f, new Vector2(scale, scale));
+        var body = new Vector2[] { new(-11f, -13f), new(11f, -13f), new(11f, 26f), new(-11f, 26f) };
+        var neck = new Vector2[] { new(-8f, -27f), new(8f, -27f), new(10f, -13f), new(-10f, -13f) };
+        ci.DrawColoredPolygon(neck, faded ? UiKit.PaperWhite : new Color("aeb6c4"));
+        UiKit.Outline(ci, neck, ink, 2.2f);
+        ci.DrawColoredPolygon(body, faded ? UiKit.PaperWhite : new Color("3f7a58"));
+        if (!faded) ci.DrawLine(new Vector2(-6f, -9f), new Vector2(-6f, 22f), new Color(1f, 1f, 1f, 0.35f), 3f, true);
+        ci.DrawRect(new Rect2(-11f, 1f, 22f, 12f), UiKit.PaperWhite);
+        ci.DrawLine(new Vector2(-6f, 7f), new Vector2(6f, 7f), ink, 1.8f, true);
+        UiKit.Outline(ci, body, ink, 2.4f);
+        ci.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+
     static void Bar(CanvasItem ci, Vector2 a, Vector2 b, float half, Color fill, Color ink)
     {
         var n = (b - a).Normalized().Orthogonal() * half;

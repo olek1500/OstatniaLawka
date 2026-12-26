@@ -29,6 +29,7 @@ public static class Mode
 
     public static int Books => Now switch { Difficulty.Easy => 5, Difficulty.Hard => 3, _ => 4 };   // biblioteka: ile książek do rzucania
     public static float Loud => Pick(0.8f, 1f, 1.15f);          // biblioteka: jak głośno słychać gracza
+    public static int Cups => Now switch { Difficulty.Easy => 6, Difficulty.Hard => 8, _ => 7 };    // Wigilia: ile kubeczków trzeba nalać
     public static float Learn => Pick(0.65f, 1f, 1.2f);         // Automatyka: jak szybko prowadzący łapie rytm gracza
     public static float Sly => Pick(0.35f, 0.6f, 0.7f);         // hospitacja: jak często zerka akurat, gdy prowadzący wraca do tablicy
     public static float Nod => Pick(1.2f, 1f, 0.88f);           // hospitacja: jak długo ostrzega przed spojrzeniem

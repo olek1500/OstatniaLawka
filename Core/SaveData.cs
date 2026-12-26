@@ -3,15 +3,20 @@ using Godot;
 namespace OstatniaLawka;
 
 /// Postęp i ustawienia w user://zapis.cfg
+/// Gra jest jednym ciągiem: semestr idzie od przyjazdu do zakończenia, zaliczonej lekcji nie da się powtórzyć, a nowy semestr zaczyna się od zera.
 public static class SaveData
 {
     const string Path = "user://zapis.cfg";
     public const int StartMoney = 40;
-    const int Count = 7, Version = 3;   // wersja 2: doszedł WF jako trzecia lekcja; wersja 3: przed WF doszła biblioteka
+    const int Count = 8, Version = 4;   // wersja 2: doszedł WF jako trzecia lekcja; 3: przed WF doszła biblioteka; 4: przed egzaminem doszła Wigilia
     static readonly int[] BestScore = new int[Count];
     static readonly int[] StarCount = new int[Count];
 
     public static int Unlocked = 1;
+    public static bool Arrived;    // scena z przyjazdem na uczelnię już była
+    public static bool Finished;   // semestr skończony: było zakończenie, zostaje tylko nowa gra
+    public static bool Quit;       // egzamin zdany bez bucha, więc czeka „Rzuciłem”, także gdy gracz wyszedł w połowie sceny
+    public const float StayFrom = 4f;                        // od takiej średniej profesor proponuje, żeby zostać
     public static float Volume = 0.8f;
     public static float Sensitivity = 0.12f;
     public static bool Fullscreen;
@@ -25,6 +30,33 @@ public static class SaveData
 
     public static int Best(int level) => BestScore[level];
     public static int Stars(int level) => StarCount[level];
+
+    /// Ocena za gwiazdki: trzy to 5,0, dwie 4,0, jedna 3,0.
+    public static int Grade(int stars) => stars + 2;
+    public static string GradeText(float grade) => grade.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+    /// Średnia z zaliczonych przedmiotów, 0 przed pierwszą oceną.
+    public static float Average
+    {
+        get
+        {
+            int n = 0, sum = 0;
+            foreach (int s in StarCount) if (s > 0) { n++; sum += Grade(s); }
+            return n == 0 ? 0f : (float)sum / n;
+        }
+    }
+    /// Średnia do pokazania: w dół do jednego miejsca, żeby 3,96 nie udawało czwórki.
+    public static string Shown(float average) => GradeText(Mathf.Floor(average * 10f + 0.001f) / 10f);
+    public static string AverageText => Shown(Average);
+    public static bool MayStay => Average >= StayFrom - 0.0001f;
+
+    /// Pierwsza niezaliczona lekcja od podanej w górę albo -1, gdy wszystkie są zaliczone.
+    public static int NextFrom(int level)
+    {
+        for (int i = Mathf.Max(0, level); i < Count; i++) if (StarCount[i] == 0) return i;
+        return -1;
+    }
+    /// Lekcja, na której stoi semestr.
+    public static int Current => NextFrom(0);
 
     public static void Load(string path = Path)
     {
@@ -47,6 +79,11 @@ public static class SaveData
         int version = f.GetValue("gra", "wersja", 1).AsInt32();
         if (version < 2) InsertLesson(2);
         if (version < 3) InsertLesson(2);
+        if (version < 4) InsertLesson(6);
+        // starszy zapis nie zna przyjazdu ani końca semestru
+        Arrived = f.GetValue("gra", "przyjazd", Unlocked > 1).AsBool();
+        Quit = f.GetValue("gra", "rzucil", false).AsBool();
+        Finished = f.GetValue("gra", "koniec", version < 4 && Endings != 0 && StarCount[Count - 1] > 0).AsBool();
     }
 
     /// Stary zapis sprzed dodania lekcji nr at: wyniki późniejszych przesuwają się o jedną, a nowa jest odblokowana, jeśli gracz był już dalej.
@@ -57,13 +94,16 @@ public static class SaveData
         if (Unlocked > at) Unlocked = Mathf.Min(Count, Unlocked + 1);
     }
 
-    public static void Save()
+    public static void Save(string path = Path)
     {
-        if (ReadOnly) return;
+        if (ReadOnly && path == Path) return;
         var f = new ConfigFile();
         f.SetValue("gra", "wersja", Version);
         f.SetValue("gra", "odblokowane", Unlocked);
         f.SetValue("gra", "zakonczenia", Endings);
+        f.SetValue("gra", "przyjazd", Arrived);
+        f.SetValue("gra", "koniec", Finished);
+        f.SetValue("gra", "rzucil", Quit);
         f.SetValue("ustawienia", "glosnosc", Volume);
         f.SetValue("ustawienia", "czulosc", Sensitivity);
         f.SetValue("ustawienia", "pelny_ekran", Fullscreen);
@@ -75,7 +115,7 @@ public static class SaveData
             f.SetValue("wyniki", $"rekord{i}", BestScore[i]);
             f.SetValue("wyniki", $"gwiazdki{i}", StarCount[i]);
         }
-        var e = f.Save(Path);
+        var e = f.Save(path);
         if (e != Error.Ok) GD.PushWarning($"Nie zapisano postępu: {e}");
     }
 
@@ -84,13 +124,30 @@ public static class SaveData
     public static void Wipe()
     {
         if (!ReadOnly && FileAccess.FileExists(Path)) DirAccess.CopyAbsolute(ProjectSettings.GlobalizePath(Path), ProjectSettings.GlobalizePath("user://zapis_przed_resetem.cfg"));
-        Unlocked = 1;
         Endings = 0;
         System.Array.Clear(BestScore);
+        NewRun();
+    }
+
+    /// Nowy semestr: oceny, kasa i plecak od zera. Rekordy i widziane zakończenia zostają.
+    public static void NewRun()
+    {
+        Unlocked = 1;
+        Arrived = Finished = Quit = false;
         System.Array.Clear(StarCount);
         Inventory.Money = StartMoney;
         foreach (var it in Inventory.Shop) Inventory.Set(it.Id, 0);
         Save();
+    }
+
+    /// Dla testów i zrzutów: semestr w toku z takimi ocenami w gwiazdkach, bez ruszania kasy, plecaka i zakończeń.
+    public static void DebugGrades(params int[] stars)
+    {
+        System.Array.Clear(StarCount);
+        for (int i = 0; i < stars.Length; i++) StarCount[i] = stars[i];
+        Unlocked = Mathf.Clamp(System.Array.FindLastIndex(StarCount, s => s > 0) + 2, 1, Count);
+        Arrived = true;
+        Finished = Quit = false;
     }
 
     /// Zwraca true, gdy to nowy rekord.

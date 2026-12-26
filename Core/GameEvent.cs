@@ -155,6 +155,32 @@ public sealed class RoundEvent : GameEvent
     public override void End() => G_.Desk.EndFocus();
 }
 
+public sealed class WaferEvent : GameEvent
+{
+    public override string Id => Party.Id;
+    public override string Title => "Opiekun idzie z opłatkiem";
+    public override string Hint => "Do Ciebie. Schowaj wszystko i życz mu zdrowia.";
+    public override bool Good => false;
+    public override float Warn => 2.2f;
+    public override float Length => 15f;
+    public override void Begin() { Done = false; G_.Host.Visit(); Bus.RaiseTeacherSaid(G.Level.Say(Id, "Jeszcze ostatnia ławka. Idę z opłatkiem.")); }
+    public override void Tick(float dt) => Done = !G.P.After;
+    public override void End() { if (G.P.After) G_.Host.EndFocus(); }
+}
+
+public sealed class CarolEvent : GameEvent
+{
+    public override string Id => "koleda";
+    public override string Title => "Wszyscy śpiewają kolędę";
+    public override string Hint => "Opiekun dyryguje z zamkniętymi oczami. Teraz!";
+    public override bool Good => true;
+    public override float Warn => 1.4f;
+    public override float Length => 9f;
+    public override void Begin() => G_.Host.Carol(Length);
+    public override void Tick(float dt) => G.S.Mod.NoiseMask = 1f;
+    public override void End() => G_.Host.EndFocus();
+}
+
 public sealed class DraughtEvent : GameEvent
 {
     public override string Id => "przeciag";

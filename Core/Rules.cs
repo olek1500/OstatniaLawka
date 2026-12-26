@@ -31,7 +31,13 @@ public sealed class Rules
         BestCombo = Mathf.Max(BestCombo, s.Combo);
 
         float combo = 1f + 0.1f * Mathf.Min(s.Combo - 1, 5);
-        if (!G.X.On) s.Goal = Mathf.Min(1f, s.Goal + G.Level.GainPerPuff * mass * Mathf.Min(combo, 1.3f) * (s.BoostLeft > 0f ? Inventory.BoostGain : 1f));
+        float gain = G.Level.GainPerPuff * mass * Mathf.Min(combo, 1.3f) * (s.BoostLeft > 0f ? Inventory.BoostGain : 1f);
+        if (G.P.On)
+        {
+            if (G.P.Vape < 1f && G.P.Vape + gain >= 1f && G.P.Done < G.P.Want) Bus.RaiseToast("Buchy zrobione. Zostały kubeczki.");
+            G.P.Vape = Mathf.Min(1f, G.P.Vape + gain);
+        }
+        else if (!G.X.On) s.Goal = Mathf.Min(1f, s.Goal + gain);
         int pts = Mathf.RoundToInt(100f * mass * combo);
         if (s.Watch > 0.25f)
         {
@@ -42,7 +48,24 @@ public sealed class Rules
         else if (mass > 0.6f && cloud < mass * 0.45f) Bus.RaiseToast("Duch. Prawie bez chmury.");
         else if (s.Combo >= 2) Bus.RaiseToast($"Czysto x{s.Combo}");
         s.Score += pts;
-        if (s.Goal >= 1f && !s.GoalReached) { s.GoalReached = true; Bus.RaiseToast("Cel zrobiony. Pozbądź się dymu."); }
+        if (G.P.On) PartyGoal();
+        else if (s.Goal >= 1f) Reach();
+    }
+
+    static void Reach()
+    {
+        if (G.S.GoalReached) return;
+        G.S.GoalReached = true;
+        Bus.RaiseToast("Cel zrobiony. Pozbądź się dymu.");
+    }
+
+    /// Na Wigilii cel ma dwie równe połowy: buchy i nalane kubeczki.
+    public void PartyGoal()
+    {
+        var p = G.P;
+        bool all = p.Vape >= 1f && p.Done >= p.Want;
+        G.S.Goal = all ? 1f : Mathf.Min(0.99f, 0.5f * p.Vape + 0.5f * p.Merry);
+        if (all) Reach();
     }
 
     public void OnNoise(float strength, string cause)
@@ -78,9 +101,11 @@ public sealed class Rules
         "Za głośno. To jednak czytelnia.",
         "Rzucanie książką na oczach bibliotekarki.",
         "Książka w bibliotekarkę. Trafiona, zatopiona.",
+        "Herbata z termosu nie powinna się palić.",
+        "Rozlany kompot pachnie na całą salę. Procentami.",
     };
     const int Cough = 5, Snitch = 6, Window = 7, TubeSeen = 12, PhoneSeen = 13, Hosp = 16;
-    public const int Alarm = 8, Spoke = 9, Silent = 10, Pellet = 11, GoalIn = 14, GoalBusy = 15, Loud = 17, BookSeen = 18, BookBoss = 19;
+    public const int Alarm = 8, Spoke = 9, Silent = 10, Pellet = 11, GoalIn = 14, GoalBusy = 15, Loud = 17, BookSeen = 18, BookBoss = 19, PourSeen = 20, SpillSeen = 21;
 
     /// Skok podejrzeń z konkretnej przyczyny; ujemny uspokaja.
     public void Blame(float amount, int reason)
@@ -121,10 +146,11 @@ public sealed class Rules
         _tube = s.TubeRaise * 0.7f * (1f - 0.85f * s.Duck);
         _phone = s.PhoneRaise * PhoneHeat * (1f + 0.8f * m.Dark);          // po ciemku ekran świeci na pół sali
         _book = G.L.On ? G.L.Raise * 0.7f : 0f;
-        return _heat[0] + _heat[1] + _heat[2] + _heat[3] + _heat[4] + _tube + _phone + _book + (s.Coughing ? 0.15f : 0f);
+        _pour = G.P.On ? G.P.Raise * PourHeat : 0f;
+        return _heat[0] + _heat[1] + _heat[2] + _heat[3] + _heat[4] + _tube + _phone + _book + _pour + (s.Coughing ? 0.15f : 0f);
     }
-    const float PhoneHeat = 2.2f;
-    float _tube, _phone, _book;
+    const float PhoneHeat = 2.2f, PourHeat = 0.85f;
+    float _tube, _phone, _book, _pour;
 
     string Reason()
     {
@@ -154,6 +180,7 @@ public sealed class Rules
             _blame[TubeSeen] += _tube * s.Watch * G.Level.SuspicionMul * dt;
             _blame[PhoneSeen] += _phone * s.Watch * G.Level.SuspicionMul * dt;
             _blame[BookSeen] += _book * s.Watch * G.Level.SuspicionMul * dt;
+            _blame[PourSeen] += _pour * s.Watch * G.Level.SuspicionMul * dt;
             _calm = 0;
         }
         else
@@ -179,7 +206,7 @@ public sealed class Rules
             Finish(passed);
             return passed ? GamePhase.Won : GamePhase.TimeUp;
         }
-        if (s.GoalReached && s.Lung < 0.02f && !s.Exhaling && !s.Coughing && s.Smoke < 0.25f) { Finish(true); return GamePhase.Won; }
+        if (s.GoalReached && s.Lung < 0.02f && !s.Exhaling && !s.Coughing && s.Smoke < 0.25f && G.P.Raise < 0.1f) { Finish(true); return GamePhase.Won; }
         if (s.TimeLeft <= 0f) { s.CaughtReason = "Dzwonek był szybszy."; Finish(false); return GamePhase.TimeUp; }
         return GamePhase.Playing;
     }

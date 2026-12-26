@@ -6,7 +6,7 @@ namespace OstatniaLawka;
 /// Rozbicie punktów jak rubryki w dzienniku; wiersze pojawiają się po kolei.
 public partial class ScoreTable : Control
 {
-    public const float W = 430f, RowH = 46f;
+    public const float W = 430f, RowH = 42f;
     (string Label, string Value, bool Strong)[] _rows = Array.Empty<(string, string, bool)>();
     float _reveal;
 
@@ -34,11 +34,11 @@ public partial class ScoreTable : Control
             float a = Mathf.Clamp(_reveal - i, 0f, 1f);
             if (a <= 0f) break;
             var (label, value, strong) = _rows[i];
-            float y = i * RowH + 32f;
+            float y = i * RowH + 29f;
             var ink = new Color(strong ? UiKit.RedPen : UiKit.Ink, a);
             UiKit.WriteIn(this, strong ? UiKit.HandBold : UiKit.Hand, label, 0f, y, 290f, strong ? 28 : 24, ink);
             UiKit.WriteIn(this, strong ? UiKit.HandBold : UiKit.PlainBold, value, 290f, y, W - 290f, strong ? 30 : 23, ink, HorizontalAlignment.Right);
-            UiKit.Pen(this, new Vector2(0f, y + 12f), new Vector2(W, y + 12f), new Color(UiKit.InkFaint, UiKit.InkFaint.A * a), 1.6f, i, 0.5f);
+            UiKit.Pen(this, new Vector2(0f, y + 10f), new Vector2(W, y + 10f), new Color(UiKit.InkFaint, UiKit.InkFaint.A * a), 1.6f, i, 0.5f);
         }
     }
 }

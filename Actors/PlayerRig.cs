@@ -168,6 +168,7 @@ public partial class PlayerRig : Node3D, IModule
         BuildExam();
         BuildPitch();
         BuildLibrary();
+        BuildParty();
         _fx = new PelletFx { Name = "Kulki", Landed = OnPelletLanded };
         AddChild(_fx);
         _fx.Build();
@@ -382,7 +383,7 @@ public partial class PlayerRig : Node3D, IModule
         _aiming = _hiccups = _ventTube = false;
 
         _time = _phaseT = 0f;
-        var look = AimAt(Layout.PlayerEye, HomeLook);
+        var look = AimAt(Layout.PlayerEye, Home);
         _yaw.Set(look.X); _pitch.Set(look.Y);
         _hand.Set(0f); _fan.Set(0f); _surrender.Set(0f);
         _introFrom = IntroStart();
@@ -409,6 +410,7 @@ public partial class PlayerRig : Node3D, IModule
         ResetExam(cfg.Exam);
         ResetPitch(cfg.Where == Place.Pitch);
         ResetLibrary();
+        ResetParty();
         _left.Snap(0.22f, 0.18f, 0.22f, 0.2f, 0.3f);
 
         Publish();
@@ -500,6 +502,7 @@ public partial class PlayerRig : Node3D, IModule
         s.KeeperX = _keeperX;
         if (G.B.On) { PublishReach(); LiftHold(); }
         if (G.L.On) PublishLibrary();
+        if (G.P.On) G.P.Raise = _book;
         s.BoostLeft = _boost;
         s.PouchesUsed = _pouches;
         s.Hiccups = _hiccups;
@@ -537,7 +540,7 @@ public partial class PlayerRig : Node3D, IModule
 
         UpdatePouch(dt);
         UpdateHiccups(dt);
-        if (G.L.On) UpdateBook(dt); else UpdateTube(dt);
+        if (G.L.On) UpdateBook(dt); else if (G.P.On) UpdatePour(dt); else UpdateTube(dt);
         _fanning = i.Fan && !_aiming && _book < Handover && LeftFree;
 
         // Wdech
@@ -763,7 +766,7 @@ public partial class PlayerRig : Node3D, IModule
 
     void UpdateLook(float dt)
     {
-        var home = G.B.On ? KeeperHome() : AimAt(Layout.PlayerEye, HomeLook);
+        var home = G.B.On ? KeeperHome() : AimAt(Layout.PlayerEye, Home);
         switch (_phase)
         {
             case GamePhase.Playing:
@@ -960,7 +963,7 @@ public partial class PlayerRig : Node3D, IModule
     static CamPose IntroStart()
     {
         var pos = new Vector3(-1.45f, 1.95f, 4.72f);
-        var a = AimAt(pos, Layout.BoardCenter);
+        var a = AimAt(pos, G.P.On ? new Vector3(-1.75f, 0.9f, 0.4f) : Layout.BoardCenter);
         return new CamPose { Pos = pos, Yaw = a.X, Pitch = a.Y, Roll = -1.5f, Fov = 50f };
     }
 
@@ -994,7 +997,7 @@ public partial class PlayerRig : Node3D, IModule
         float raiseTo = _wantRaise ? 1f : caught && _catchVape ? _catchHold : 0f;
         _hand.Step(raiseTo, raiseTo > 0f ? 16f : 24f, raiseTo > 0f ? 0.6f : 0.9f, dt);
         _fan.Step(_fanning ? 1f : 0f, 18f, 0.7f, dt);
-        bool up = !G.L.On && (_aiming || _shotAge < 0.14f);   // po strzale rurka zostaje chwilę przy ustach
+        bool up = !G.L.On && !G.P.On && (_aiming || _shotAge < 0.14f);   // po strzale rurka zostaje chwilę przy ustach
         _tubeHand.Step(up ? 1f : 0f, up ? 17f : 24f, up ? 0.72f : 0.9f, dt);
         if (_pouchT >= 0f && _phoneHand.X < Handover) _pouchT += dt;   // najpierw lewa ręka chowa telefon
         if (_pouchT > PouchAnim || _fan.X > 0.97f || _surrender.X > 0.97f) _pouchT = -1f;
@@ -1023,6 +1026,7 @@ public partial class PlayerRig : Node3D, IModule
         UpdateDevice(dt);
         UpdateTubeModel();
         if (G.L.On) UpdateBookModel();
+        if (G.P.On) UpdatePartyModel();
         UpdateTin();
     }
 
@@ -1067,6 +1071,7 @@ public partial class PlayerRig : Node3D, IModule
         if (G.X.On) hand = PhoneHand(hand);
         if (_pouchT >= 0f) hand = PouchPose(hand);
         if (G.L.On) hand = BookHand(hand, dt);
+        else if (G.P.On) hand = PourHand(hand, dt);
         hand.Origin += Tremor(2.1f);
         var note = NoteRest;
 
@@ -1097,6 +1102,7 @@ public partial class PlayerRig : Node3D, IModule
         if (_phase == GamePhase.Caught && sur > 0.05f) _left.Grip(0.08f, 0.05f, 0.10f, 0.05f, 1f, 16f, dt);
         else if (G.X.On && _phoneHand.X > 0.3f) _left.Grip(0.80f, 0.84f, 0.86f, 0.05f, 0.25f, 26f, dt);
         else if (G.L.On && (_bookVis > 0.25f || _throwAge < 0.3f)) _left.Grip(_throwAge < 0.3f ? 0.10f : 0.42f, _throwAge < 0.3f ? 0.08f : 0.40f, _throwAge < 0.3f ? 0.12f : 0.42f, 0.35f, 0.4f, 24f, dt);
+        else if (G.P.On && ThermosInGrip) _left.Grip(0.62f, 0.64f, 0.68f, 0.45f, 0f, 24f, dt);
         else if (fist > 0.3f) _left.Grip(0.95f, 0.95f, 0.95f, 0.8f, 0f, 22f, dt);
         else if (reach > 0.3f) _left.Grip(0.15f, 0.20f, 0.25f, 0.10f, 0.7f, 16f, dt);
         else if (_fanning) _left.Grip(0f, 0f, 0f, 0.45f, 0f, 20f, dt);
