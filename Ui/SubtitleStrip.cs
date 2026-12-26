@@ -5,7 +5,8 @@ namespace OstatniaLawka;
 /// Kwestie prowadzącego i sali na paskach papieru, każda przez 3 sekundy. Komunikat z radiowęzła wisi dłużej, bo jest dłuższy.
 public partial class SubtitleStrip : VBoxContainer
 {
-    const float Hold = 3f, MaxTextWidth = 900f, SideTextWidth = 330f;
+    public const float Hold = 3f;
+    const float MaxTextWidth = 900f, SideTextWidth = 330f;
     PanelContainer _teacherBox = null!, _studentBox = null!, _radioBox = null!;
     Label _teacherName = null!, _teacherText = null!, _studentName = null!, _studentText = null!, _radioName = null!, _radioText = null!;
     float _teacherLeft, _studentLeft, _radioLeft;
@@ -63,18 +64,18 @@ public partial class SubtitleStrip : VBoxContainer
         _teacherBox.Visible = true;
     }
 
-    public void Student(string what)
+    public void Student(string what, float hold = Hold)
     {
         _studentName.Text = G.B.On ? "Z boiska:" : "Z sali:";
         SetText(_studentText, what);
-        _studentLeft = Hold;
+        _studentLeft = hold;
         _studentBox.Visible = true;
     }
 
-    public void Radio(string what)
+    public void Radio(string what, float hold)
     {
         SetText(_radioText, what);
-        _radioLeft = Mathf.Max(Hold, what.Length / 14f);
+        _radioLeft = hold;
         _radioBox.Visible = true;
     }
 

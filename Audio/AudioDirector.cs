@@ -76,7 +76,7 @@ public partial class AudioDirector : Node3D, IModule
 
     AudioStreamPlayer[] _flatPool = null!;
     AudioStreamPlayer3D[] _spacePool = null!;
-    AudioStreamPlayer _ui = null!;
+    AudioStreamPlayer _ui = null!, _krysia = null!;
     Loop _rookIn = null!, _rookOut = null!, _inhale = null!, _exhale = null!, _windIn = null!, _windOut = null!, _room = null!, _hum = null!, _drone = null!, _bass = null!, _brush = null!;
     Loop _phone = null!, _crackle = null!, _gale = null!, _murmur = null!, _fan = null!, _hiss = null!, _boil = null!, _snore = null!, _purr = null!, _cafe = null!;
     Loop _city = null!, _run = null!, _whiz = null!, _pub = null!, _pubTune = null!;
@@ -153,6 +153,7 @@ public partial class AudioDirector : Node3D, IModule
         Bus.PouchTaken += OnPouch;
         Bus.BuyResult += OnBuyResult;
         Bus.UiShopHover += OnShopHover;
+        Bus.ShopSaid += OnShopSaid;
         Bus.ExamAnswer += OnExamAnswer;
         Bus.ExamWriting += OnExamWriting;
         Bus.ExamMarked += OnExamMarked;
@@ -165,6 +166,7 @@ public partial class AudioDirector : Node3D, IModule
     public override void _ExitTree()
     {
         System.Threading.Volatile.Write(ref _quit, true);
+        Voices.Unload();
         Bus.PhaseChanged -= OnPhase;
         Bus.TeacherChanged -= OnTeacher;
         Bus.TeacherSaid -= OnTeacherSaid;
@@ -189,6 +191,7 @@ public partial class AudioDirector : Node3D, IModule
         Bus.PouchTaken -= OnPouch;
         Bus.BuyResult -= OnBuyResult;
         Bus.UiShopHover -= OnShopHover;
+        Bus.ShopSaid -= OnShopSaid;
         Bus.ExamAnswer -= OnExamAnswer;
         Bus.ExamWriting -= OnExamWriting;
         Bus.ExamMarked -= OnExamMarked;
@@ -303,6 +306,7 @@ public partial class AudioDirector : Node3D, IModule
         for (int i = 0; i < _spacePool.Length; i++) _spacePool[i] = NewSpace(SfxBus, 5f);
         _ui = new AudioStreamPlayer { Bus = SfxBus, Stream = _pen, VolumeDb = -6f };   // poza listą pauzy: klika też w menu pauzy
         AddChild(_ui);
+        _krysia = NewFlat(SfxBus);
 
         _inhale = NewLoop(inhale, NewFlat(SfxBus), 22f, 28f);
         _rookIn = NewLoop(inhale, NewSpace(SfxBus, 11f), 16f, 24f);
@@ -563,6 +567,7 @@ public partial class AudioDirector : Node3D, IModule
     {
         if (to == GamePhase.Paused) { Hold(true); return; }
         if (from == GamePhase.Paused) Hold(false);
+        if (from == GamePhase.Shop) _krysia.Stop();
         if (to is GamePhase.Caught or GamePhase.TimeUp or GamePhase.Won) CloseEvent();
         _pubOn = false;
         Outdoors(Field);
@@ -617,6 +622,7 @@ public partial class AudioDirector : Node3D, IModule
     void OnTeacherSaid(string text)
     {
         if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
+        if (Voices.Teacher(text) is { } spoken) { _teacherVoice.Play(spoken, Field ? 6f : 4f, 0.15f); return; }
         _teacherVoice.Say(text, BossPitch, Field ? 1f : -3f, G.S.Phase == GamePhase.Caught ? 0.55f : 0f);   // trener woła przez pół boiska
     }
 
@@ -635,6 +641,7 @@ public partial class AudioDirector : Node3D, IModule
         if (_hurtAt == _now) return;                           // "Ała!" zagrało już przy trafieniu
         // Pytanie pada w Begin(), czyli przed EventStarted; wszystko inne mówi kapuś.
         _studentAt = _ev == "pytanie" && !_evOn ? AskerPos : Phases.Away(G.S.Phase) ? StageVoice() : SnitchPos;
+        if (Voices.Student(text) is { } spoken) { _studentVoice.Play(spoken, 1f, 0f); return; }
         _studentVoice.Say(text, 1.62f, -5f, 0f);
     }
 
@@ -805,6 +812,7 @@ public partial class AudioDirector : Node3D, IModule
         {
             case "pytanie":
                 // student brnie dalej, prowadzący co chwilę potakuje
+                if (G.Event is StudentQuestionEvent { Voiced: true }) break;                              // prawdziwe głosy same prowadzą rozmowę
                 if (_studentVoice.Busy || _evT > 7f) { _evNext = 0.18f; break; }
                 if (_evNext > 0f) break;
                 if (_evN++ % 2 == 0)
@@ -870,6 +878,7 @@ public partial class AudioDirector : Node3D, IModule
     void OnAnnounced(string text)
     {
         if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
+        if (Voices.Radio(text) is { } spoken) { _radioVoice.Play(spoken, 7f, 1.5f); return; }
         _radioVoice.Say(text, 0.95f, 0f, 1.5f, 48);                                                        // po gongu
     }
 
@@ -1264,12 +1273,25 @@ public partial class AudioDirector : Node3D, IModule
         else Flat(_knock, -4f, R(0.96f, 1.03f));
     }
 
+    bool _krysiaSpeaks;
+
+    void OnShopSaid(string text)
+    {
+        _krysiaSpeaks = false;
+        if (_burst > BurstLimit || Voices.Shop(text) is not { } spoken) return;
+        _krysiaSpeaks = true;
+        _krysia.Stream = spoken;
+        _krysia.VolumeDb = -3f;
+        _krysia.Play();
+    }
+
     void OnShopHover(ItemId? id)
     {
         if (id == _hover) return;
         _hover = id;
         if (id == null || _hoverT > 0f || G.S.Phase != GamePhase.Shop) return;
         _hoverT = 0.8f;
+        if (_krysiaSpeaks) return;                         // ma prawdziwy głos, "mhm" z syntezy by gryzło
         Flat(Pick(_mhm), -15f, R(1.62f, 1.82f));
     }
 
@@ -1630,6 +1652,7 @@ public partial class AudioDirector : Node3D, IModule
         readonly AudioStreamPlayer3D[] _mouth;
         readonly Random _rng;
         readonly List<(int snd, float gap, float pitch)> _line = new();
+        AudioStream? _clip;                                 // nagranie, które czeka na swoją kolej
         int _i, _flip;
         float _t, _db;
 
@@ -1641,7 +1664,17 @@ public partial class AudioDirector : Node3D, IModule
         {
             _line.Clear();
             _i = 0;
+            _clip = null;
             foreach (var p in _mouth) p.Stop();
+        }
+
+        /// Prawdziwe nagranie zamiast sylab.
+        public void Play(AudioStream clip, float db, float delay)
+        {
+            Stop();
+            _clip = clip;
+            _db = db;
+            _t = delay;
         }
 
         static int Vowel(char c) => c switch
@@ -1699,6 +1732,17 @@ public partial class AudioDirector : Node3D, IModule
         public void Tick(float dt, Vector3 pos)
         {
             foreach (var p in _mouth) p.Position = pos;
+            if (_clip != null)
+            {
+                if ((_t -= dt) > 0f) return;
+                var one = _mouth[0];
+                one.Stream = _clip;
+                one.PitchScale = 1f;
+                one.VolumeDb = _db;
+                one.Play();
+                _clip = null;
+                return;
+            }
             if (_i >= _line.Count) return;
             _t -= dt;
             if (_t > 0f) return;

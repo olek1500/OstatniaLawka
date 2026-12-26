@@ -552,7 +552,7 @@ public sealed class Football : IModule
                 b.BallVel.Y -= 9.8f * dt;
                 b.Ball.Y = Mathf.Max(PitchState.BallR, b.Ball.Y + b.BallVel.Y * dt);
             }
-            if (!_said && _caughtT > 0.7f) { _said = true; Bus.RaiseTeacherSaid(G.Level.CaughtLine); }
+            if (!_said && _caughtT > 0.7f) { _said = true; Bus.RaiseTeacherSaid(G.S.CaughtLine); }
             return;
         }
         // Menu, wstęp i koniec lekcji: spokojna gra daleko, bez patrzenia.

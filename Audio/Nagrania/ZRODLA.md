@@ -1,6 +1,6 @@
 # Źródła nagrań
 
-Wszystkie pochodzą z freesound.org. Zostały przycięte, wyrównane głośnością i zamienione na mono.
+Efekty dźwiękowe pochodzą z freesound.org. Zostały przycięte, wyrównane głośnością i zamienione na mono.
 
 | Plik w grze | Oryginał | Autor | Licencja |
 |---|---|---|---|
@@ -15,3 +15,22 @@ Wszystkie pochodzą z freesound.org. Zostały przycięte, wyrównane głośnośc
 | `drzwi_zamkniecie` | [Doors - Wood Door With Latch_1](https://freesound.org/people/pnmcarrierailfan/sounds/684538/) | PNMCarrieRailfan | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
 
 `drzwi_zamkniecie` wolno używać tylko niekomercyjnie. Przed sprzedażą gry trzeba usunąć ten plik (wróci dźwięk z syntezy) albo go podmienić.
+
+## Głosy postaci
+
+`glos_*` to mowa wygenerowana w Gemini 3.8 Flash TTS, bez nagrań prawdziwych osób. Nazwa to `glos_`, kto mówi i początek kwestii bez polskich znaków (patrz `Audio/Voices.cs`). Brak pliku niczego nie psuje: ta kwestia wraca do bełkotu z syntezy.
+
+| Pliki | Kto | Głos |
+|---|---|---|
+| `glos_calka_*` | dr Całka | Algenib |
+| `glos_tensor_*` | prof. Tensor | Kore |
+| `glos_gwizdek_*` | mgr Gwizdek | Fenrir |
+| `glos_entropia_*` | dr inż. Entropia | Achird |
+| `glos_sprzezenie_*` | dr hab. Sprzężenie | Charon |
+| `glos_komisja_*` | prof. Komisja | Enceladus |
+| `glos_student_*` | studenci na sali | Puck |
+| `glos_studentka_*` | studentki na sali | Leda |
+| `glos_kapus_*` | Kapuś | Zubenelgenubi |
+| `glos_kumpela_*` | Kumpela | Aoede |
+| `glos_krysia_*` | pani Krysia ze sklepiku | Sulafat |
+| `glos_radio_*` | radiowęzeł | Gacrux |

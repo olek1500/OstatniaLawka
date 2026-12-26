@@ -240,17 +240,17 @@ public partial class PlayOverlay : Control
 
     public void TeacherLine(string text)
     {
-        if (Visible) _subs.Teacher(G.Level.Look.Name, text);
+        if (Visible) _subs.Teacher(G.Level.Look.Name, text, Mathf.Max(SubtitleStrip.Hold, Voices.Length(Voices.Teacher(text)) + 0.8f));
     }
 
     public void StudentLine(string text)
     {
-        if (Visible) _subs.Student(text);
+        if (Visible) _subs.Student(text, Mathf.Max(SubtitleStrip.Hold, Voices.Length(Voices.Student(text)) + 0.8f));
     }
 
     public void RadioLine(string text)
     {
-        if (Visible) _subs.Radio(text);
+        if (Visible) _subs.Radio(text, Mathf.Max(Mathf.Max(SubtitleStrip.Hold, text.Length / 14f), Voices.Length(Voices.Radio(text)) + 2.3f));
     }
 
     public void EventWarned(GameEvent e)

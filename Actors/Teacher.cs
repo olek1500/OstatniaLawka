@@ -61,7 +61,9 @@ public partial class Teacher : Node3D, IModule
 
     // mowa
     float _talk, _sayAt = -1f;
-    int _lastLine = -1;
+    const float SuspectFrom = 0.45f;   // od tylu podejrzeń mówi już o ostatniej ławce
+    string _lastLine = "";
+    float _lineIn = -1f;               // za ile powie kwestię lekcji, gdy najpierw prosił o telefon
     bool _said;
 
     // odwrócona uwaga, kulka w głowę, kartkówka, odpytywanie
@@ -129,7 +131,8 @@ public partial class Teacher : Node3D, IModule
         _flinch = _focusT = _askLeft = 0f;
         _backMul = -1f;
         CollectCards();
-        _lastLine = -1;
+        _lastLine = "";
+        _lineIn = -1f;
         _yaw = _headYaw = _headAim = _headPitch = 0f;
         Vector3 tip = Chalk();
         _pos = new Vector3(WantX(tip), 0f, Layout.TeacherWriteZ);
@@ -1514,8 +1517,15 @@ public partial class Teacher : Node3D, IModule
         if (!_said && arrived > 0.34f && (_phase == GamePhase.Caught || _forced))
         {
             _said = true;
-            Say((phone ? _vapeOut ? "Telefon poproszę. I to drugie też. " : "Telefon poproszę. " : "") + G.Level.CaughtLine);
+            if (phone)
+            {
+                string ask = _vapeOut ? "Telefon poproszę. I to drugie też." : "Telefon poproszę.";
+                Say(ask);
+                _lineIn = Mathf.Max(1.8f, Voices.Length(Voices.Teacher(ask)) + 0.5f);
+            }
+            else Say(G.S.CaughtLine);
         }
+        if (_lineIn > 0f && (_lineIn -= dt) <= 0f) Say(G.S.CaughtLine);
         if (arrived > 5f) _m.Layer(Ch.FootR, 9f * Mathf.Max(0f, Mathf.Sin(_clock * 13f))); // tupie
         return 1f;
     }
@@ -1926,15 +1936,17 @@ public partial class Teacher : Node3D, IModule
     }
 
     /// Usta ruszają się przy każdej kwestii, także rzuconej przez zdarzenie.
-    void OnSaid(string line) => _talk = Mathf.Clamp(0.35f + line.Length * 0.045f, 0.4f, 3.4f);
+    void OnSaid(string line) => _talk = Mathf.Max(Voices.Length(Voices.Teacher(line)), Mathf.Clamp(0.35f + line.Length * 0.045f, 0.4f, 3.4f));
 
     void SayScanLine()
     {
-        int n = _cfg.ScanLines.Length;
+        if (_talk > 0.1f) return;                 // nie wchodzi sam sobie w słowo
+        var lines = G.S.Suspicion > SuspectFrom && _cfg.SuspectLines.Length > 0 ? _cfg.SuspectLines : _cfg.ScanLines;
+        int n = lines.Length;
         int i = G.Rng.Next(n);
-        if (i == _lastLine) i = (i + 1) % n;
-        _lastLine = i;
-        Say(_cfg.ScanLines[i]);
+        if (lines[i] == _lastLine) i = (i + 1) % n;
+        _lastLine = lines[i];
+        Say(lines[i]);
     }
 
     void Talk(float dt)

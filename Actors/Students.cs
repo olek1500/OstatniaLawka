@@ -68,7 +68,7 @@ public partial class Students : Node3D, IModule
     SnitchStep _step;
     float _stepT, _seen;
     bool _snitchOn, _snitchDebug;
-    float _stunT;                             // sekundy od trafienia
+    float _stunT, _stunSay;                             // sekundy od trafienia
 
     // zdarzenia losowe
     Actor[] _phoneCast = Array.Empty<Actor>(), _askCast = Array.Empty<Actor>(), _late = Array.Empty<Actor>();
@@ -283,7 +283,7 @@ public partial class Students : Node3D, IModule
     void Stun(Actor a)
     {
         if (_step == SnitchStep.Stunned) a.M.Kick(Ch.LookPitch, -260f);
-        else _stunT = 0f;
+        else { _stunT = 0f; _stunSay = 1.1f; }          // najpierw gwiazdki, potem groźba
         Go(SnitchStep.Stunned, Inventory.StunTime);
         _seen = 0f;
         _snitchDebug = false;
@@ -536,6 +536,7 @@ public partial class Students : Node3D, IModule
             s.SnitchWatching = false;
             _stunT += dt;
             s.SnitchStunned = Mathf.Max(0f, s.SnitchStunned - dt);
+            if (_stunSay > 0f && (_stunSay -= dt) <= 0f && _phase == GamePhase.Playing) Bus.RaiseStudentSaid("To pójdzie do dziekana!");
             if (s.SnitchStunned <= 0f) Go(SnitchStep.Dazed, DazeTime);
             return;
         }
@@ -565,7 +566,7 @@ public partial class Students : Node3D, IModule
                     Go(SnitchStep.Report, ReportTime);
                     s.SnitchWatching = false;
                     _snitchDebug = false;
-                    Bus.RaiseStudentSaid(!G.X.On ? "Proszę pana, a on..."
+                    Bus.RaiseStudentSaid(!G.X.On ? s.Smoke > 0.4f && G.Chance(0.5f) ? "Proszę pana, a tam z tyłu mgła." : "Proszę pana, a on..."
                         : phone && vape ? "Panie profesorze, a on ściąga i jeszcze dymi!"
                         : phone ? "Panie profesorze, a on ma telefon!" : "Panie profesorze, a on tu dymi!");
                     Bus.RaiseNoise(1f, "snitch");
