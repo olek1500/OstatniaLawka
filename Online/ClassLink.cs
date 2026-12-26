@@ -17,8 +17,8 @@ internal struct ClassPad
 // Gospodarz symuluje rundę niezależnie od wybranej roli. Klient wysyła tylko gesty, wzrok i wybór miejsca.
 internal sealed partial class ClassLink : IDisposable
 {
-    const byte Version = 9, HelloTag = 0xD5;     // powitanie [znacznik, wersja] ma stały format w każdej wersji
-    const int InSize = 21, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, CoopAt = ToolsAt + 48, CourseAt = CoopAt + 24, SocialAt = CourseAt + 32, SpecialAt = JobsAt, Head = SocialAt + 32, Per = 10, SeqAt = Head + Per * LessonMatch.Seats, Size = SeqAt + 2;
+    const byte Version = 10, HelloTag = 0xD5;     // powitanie [znacznik, wersja] ma stały format w każdej wersji
+    const int InSize = 21, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, CoopAt = ToolsAt + 48, CourseAt = CoopAt + 24, SocialAt = CourseAt + 32, SpecialAt = JobsAt, Head = SocialAt + 32, Per = 10, SeqAt = Head + Per * LessonMatch.Seats, AloudAt = SeqAt + 2, Size = AloudAt + 1;
     public const int Lecturer = LessonMatch.Seats;
     readonly TcpServer _server = new();
     readonly ClassTunnel _tunnel = new();
@@ -354,6 +354,7 @@ internal sealed partial class ClassLink : IDisposable
     public void Tick(float dt, ClassPad pad)
     {
         _noticeT = Math.Max(0f, _noticeT - dt);
+        for (int i = 0; i <= Lecturer; i++) _voiceGap[i] += dt;
         if (!Host && Seat < 0)
         {
             _joining += dt;
@@ -502,6 +503,7 @@ internal sealed partial class ClassLink : IDisposable
         b[35] = m.Level;
         b[36] = (byte)(m.Coop ? 1 : 0);
         b[38] = (byte)(m.EventMask & 15 | (m.EventRate & 3) << 4 | (m.SnitchOn ? 64 : 0));
+        if (!open && seat == Lecturer) b[AloudAt] = m.AloudMask;       // znak dla prowadzącego, uczniowie nie widzą, że już ich słychać
         if (m.Stage != LessonMatch.Phase.Lobby)
         {
             if(m.Level == 2) m.StacksPack(b,SpecialAt);
@@ -578,6 +580,7 @@ internal sealed partial class ClassLink : IDisposable
         m.Said = b[28];
         m.SetLesson(b[35],b[36] != 0);
         m.EventMask = (byte)(b[38] & 15); m.EventRate = (byte)(b[38] >> 4 & 3); m.SnitchOn = (b[38] & 64) != 0;
+        m.AloudMask = (byte)(b[AloudAt] & 15);
         m.Rival = b[37] != 0 && !m.Coop && !m.Special;
         m.Aula = (b[29] & 2) != 0;
         m.Asked = Math.Min(Lecturer, (int)b[30]) - 1;

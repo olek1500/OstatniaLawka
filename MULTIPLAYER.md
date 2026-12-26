@@ -7,7 +7,7 @@
 
 ## Lobby i wynik
 
-Wszyscy potrzebują tej samej wersji v4 (protokół 8). Gracz z inną wersją nie zajmie miejsca. Pod przyciskami lobby jest krótki opis celu i sterowania dla wybranej lekcji, wariantu i Twojej roli.
+Wszyscy potrzebują tej samej wersji v4 (protokół 10). Gracz z inną wersją nie zajmie miejsca. Pod przyciskami lobby jest krótki opis celu i sterowania dla wybranej lekcji, wariantu i Twojej roli.
 
 | Lekcja | Tryb | Warianty | Mapa |
 | --- | --- | --- | --- |
@@ -31,7 +31,9 @@ Esc w trakcie rundy trzeba nacisnąć dwa razy. Wyjście gospodarza kończy sesj
 
 ## Czat głosowy
 
-Przytrzymaj V, żeby mówić. Głos dobiega z miejsca gracza i cichnie z odległością. F1–F4 wyciszają studentów, a F5 prowadzącego. Mikrofon działa tylko przy wciśniętym V.
+Mikrofon jest otwarty przez całą rundę. V wycisza Cię i włącza z powrotem, a wybór zostaje na kolejne rundy. Lobby uprzedza o tym przed pierwszą rundą i pozwala wyciszyć się od razu. Poza rundą i pół sekundy po przejściu do innego okna mikrofon się wyłącza. F1–F4 wyciszają studentów, a F5 prowadzącego.
+
+Głos dobiega z miejsca gracza. Szept słychać na sąsiednich ławkach, mowę na głos w całej sali. Prowadzący widzi przy celowniku, z której strony ktoś gada na głos, ale samo gadanie nie jest dowodem. Prowadzący AI reaguje na nie jak na kaszel, a w bibliotece robi hałas. Grajcie w słuchawkach: gra tłumi echo z głośników tylko częściowo.
 
 ## Prowadzący w sali
 
@@ -57,6 +59,8 @@ Trzy lekcje mają własne urządzenie pod klawiszem R:
 
 ## Ściąganie
 
+- Klucz jest wspólny, ale telefon każdego studenta ma tylko część odpowiedzi. Resztę trzeba sobie wyszeptać. Gdy ktoś wpadnie, wyjdzie albo odda arkusz, jego pytania przechodzą na pozostałych. Jedyny student ma w telefonie wszystko.
+- Bez mikrofonu: T wybiera osobę, a przytrzymane G i 1–4 pokazuje jej literę na palcach. Trwa to 2,5 sekundy i prowadzący może Cię za to złapać. Nikt nie sprawdza, czy litera jest prawdziwa.
 - Przytrzymaj PPM, żeby odczytać podpowiedź z telefonu. Puść PPM i kliknij LPM, aby ją przepisać. Klawisze 1–4 pozwalają samodzielnie zaznaczyć A–D.
 - Uzupełnij 10 odpowiedzi, schowaj telefon i uzyskaj co najmniej 6 poprawnych. Pytania odsłaniają się z postępem na tablicy lub co 22 sekundy, zależnie od tego, co nastąpi wcześniej. Kapuś może donieść o telefonie.
 
