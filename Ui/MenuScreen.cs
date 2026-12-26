@@ -227,7 +227,8 @@ public partial class MenuScreen : UiScreen
     {
         int n = SaveData.EndingsSeen;
         string tip = !SaveData.Seen(EndingKind.Zastepstwo) ? $" Od średniej {SaveData.GradeText(SaveData.StayFrom)} można zostać."
-            : !SaveData.Seen(EndingKind.Piwo) ? " Po egzaminie można też iść na piwo."
+            : !SaveData.Seen(EndingKind.Piwo) && !SaveData.Seen(EndingKind.Wytrzezwialka) ? " Po egzaminie można też iść na piwo."
+            : !SaveData.Seen(EndingKind.Piwo) || !SaveData.Seen(EndingKind.Wytrzezwialka) ? " Gufer przyjmie też inną odpowiedź."
             : !SaveData.Seen(EndingKind.Rzucilem) ? " A gdyby na egzaminie mieć komplet bez ani jednego bucha?" : "";
         _endings.Text = n == 0 ? $"Od średniej {SaveData.GradeText(SaveData.StayFrom)} profesor proponuje zostać." : $"Zakończenia: {n} z {SaveData.EndingsAll}.{tip}";
     }

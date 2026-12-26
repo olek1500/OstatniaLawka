@@ -23,9 +23,9 @@ public static class SaveData
     public static float Sensitivity = 0.12f;
     public static bool Fullscreen;
     public static int Endings;     // bity wg EndingKind
-    const int EndingBits = 1 << (int)EndingKind.Zastepstwo | 1 << (int)EndingKind.Rzucilem | 1 << (int)EndingKind.Piwo;
+    const int EndingBits = 1 << (int)EndingKind.Zastepstwo | 1 << (int)EndingKind.Rzucilem | 1 << (int)EndingKind.Piwo | 1 << (int)EndingKind.Wytrzezwialka;
     public static int EndingsSeen => System.Numerics.BitOperations.PopCount((uint)Endings);
-    public const int EndingsAll = 3;
+    public const int EndingsAll = 4;
     public static bool Seen(EndingKind e) => (Endings & (1 << (int)e)) != 0;
     /// Tryb testowy nie dotyka zapisu gracza.
     public static bool ReadOnly;
