@@ -167,6 +167,7 @@ public partial class PlayerRig : Node3D, IModule
         BuildTin();
         BuildExam();
         BuildPitch();
+        BuildLibrary();
         _fx = new PelletFx { Name = "Kulki", Landed = OnPelletLanded };
         AddChild(_fx);
         _fx.Build();
@@ -407,6 +408,7 @@ public partial class PlayerRig : Node3D, IModule
         _right.Snap(0.25f, 0.25f, 0.30f, 0.2f, 0.3f);
         ResetExam(cfg.Exam);
         ResetPitch(cfg.Where == Place.Pitch);
+        ResetLibrary();
         _left.Snap(0.22f, 0.18f, 0.22f, 0.2f, 0.3f);
 
         Publish();
@@ -442,6 +444,7 @@ public partial class PlayerRig : Node3D, IModule
             _phone = Mathf.MoveToward(_phone, 0f, dt / PhoneDown);
             _raise = Mathf.MoveToward(_raise, 0f, dt / LowerTime);
             _tube = Mathf.MoveToward(_tube, 0f, dt / LowerTime);
+            _book = Mathf.MoveToward(_book, 0f, dt / BookBack);
         }
         Publish();
         _fx.Tick(dt);
@@ -496,6 +499,7 @@ public partial class PlayerRig : Node3D, IModule
         s.PhoneRaise = _phone;
         s.KeeperX = _keeperX;
         if (G.B.On) { PublishReach(); LiftHold(); }
+        if (G.L.On) PublishLibrary();
         s.BoostLeft = _boost;
         s.PouchesUsed = _pouches;
         s.Hiccups = _hiccups;
@@ -520,7 +524,7 @@ public partial class PlayerRig : Node3D, IModule
         bool exhaleEdge = i.Exhale && !_exhalePrev;
         _exhalePrev = i.Exhale;
 
-        if (i.WindowPressed)
+        if (i.WindowPressed && _book <= 0f)       // lewa ręka może być zajęta książką
         {
             if (_reachT <= 0f)
             {
@@ -533,11 +537,11 @@ public partial class PlayerRig : Node3D, IModule
 
         UpdatePouch(dt);
         UpdateHiccups(dt);
-        UpdateTube(dt);
-        _fanning = i.Fan && !_aiming && LeftFree;
+        if (G.L.On) UpdateBook(dt); else UpdateTube(dt);
+        _fanning = i.Fan && !_aiming && _book < Handover && LeftFree;
 
         // Wdech
-        _wantRaise = i.Inhale && G.X.Writing <= 0f && !_latch && !i.Fan && !_aiming && _tube < Handover && _coughT <= 0f && _ventT <= 0f && !Jumping && (_inhaling ? !exhaleEdge : _lung <= 0f);
+        _wantRaise = i.Inhale && G.X.Writing <= 0f && !_latch && !i.Fan && !_aiming && _tube < Handover && _book < Handover && _coughT <= 0f && _ventT <= 0f && !Jumping && (_inhaling ? !exhaleEdge : _lung <= 0f);
         _raise = Mathf.MoveToward(_raise, _wantRaise ? 1f : 0f, dt / (_wantRaise ? RaiseTime : LowerTime));
         if (_inhaling && !_wantRaise) EndInhale();
         else if (_wantRaise && _raise > 0.9f)
@@ -709,7 +713,7 @@ public partial class PlayerRig : Node3D, IModule
     void UpdatePouch(float dt)
     {
         _boost = Mathf.Max(0f, _boost - dt);
-        if (!G.In.PouchPressed) return;
+        if (!G.In.PouchPressed || _book > 0f) return;
         if (_boost > 0f) { Bus.RaiseToast("Jedna już działa"); return; }
         if (!Inventory.Use(ItemId.Pouches)) { Bus.RaiseToast("Brak saszetek"); return; }
         _boost = Inventory.BoostTime;
@@ -764,7 +768,7 @@ public partial class PlayerRig : Node3D, IModule
         {
             case GamePhase.Playing:
             {
-                float sens = MouseSensitivity * (1f - 0.3f * _tube);   // przy celowaniu precyzyjniej
+                float sens = MouseSensitivity * (1f - 0.3f * Mathf.Max(_tube, _book));   // przy celowaniu precyzyjniej
                 if (G.X.On) sens *= 1f - Mathf.Clamp(_phoneCam.X, 0f, 1f);   // nad telefonem mysz nie rusza głową, wzrok wróci tam, gdzie był
                 _yaw.Set(Mathf.Clamp(_yaw.X + G.In.Look.X * sens, -YawLimit, YawLimit));
                 _pitch.Set(Mathf.Clamp(_pitch.X - G.In.Look.Y * sens, PitchMin, PitchMax));
@@ -990,7 +994,7 @@ public partial class PlayerRig : Node3D, IModule
         float raiseTo = _wantRaise ? 1f : caught && _catchVape ? _catchHold : 0f;
         _hand.Step(raiseTo, raiseTo > 0f ? 16f : 24f, raiseTo > 0f ? 0.6f : 0.9f, dt);
         _fan.Step(_fanning ? 1f : 0f, 18f, 0.7f, dt);
-        bool up = _aiming || _shotAge < 0.14f;   // po strzale rurka zostaje chwilę przy ustach
+        bool up = !G.L.On && (_aiming || _shotAge < 0.14f);   // po strzale rurka zostaje chwilę przy ustach
         _tubeHand.Step(up ? 1f : 0f, up ? 17f : 24f, up ? 0.72f : 0.9f, dt);
         if (_pouchT >= 0f && _phoneHand.X < Handover) _pouchT += dt;   // najpierw lewa ręka chowa telefon
         if (_pouchT > PouchAnim || _fan.X > 0.97f || _surrender.X > 0.97f) _pouchT = -1f;
@@ -1018,6 +1022,7 @@ public partial class PlayerRig : Node3D, IModule
         }
         UpdateDevice(dt);
         UpdateTubeModel();
+        if (G.L.On) UpdateBookModel();
         UpdateTin();
     }
 
@@ -1061,6 +1066,7 @@ public partial class PlayerRig : Node3D, IModule
         var hand = Mix(Mix(G.X.On ? LeftExam : G.B.On ? PitchHand(-1f) : LeftRest, LeftAsk, _askVis), LeftGrip, duck);
         if (G.X.On) hand = PhoneHand(hand);
         if (_pouchT >= 0f) hand = PouchPose(hand);
+        if (G.L.On) hand = BookHand(hand, dt);
         hand.Origin += Tremor(2.1f);
         var note = NoteRest;
 
@@ -1090,6 +1096,7 @@ public partial class PlayerRig : Node3D, IModule
 
         if (_phase == GamePhase.Caught && sur > 0.05f) _left.Grip(0.08f, 0.05f, 0.10f, 0.05f, 1f, 16f, dt);
         else if (G.X.On && _phoneHand.X > 0.3f) _left.Grip(0.80f, 0.84f, 0.86f, 0.05f, 0.25f, 26f, dt);
+        else if (G.L.On && (_bookVis > 0.25f || _throwAge < 0.3f)) _left.Grip(_throwAge < 0.3f ? 0.10f : 0.42f, _throwAge < 0.3f ? 0.08f : 0.40f, _throwAge < 0.3f ? 0.12f : 0.42f, 0.35f, 0.4f, 24f, dt);
         else if (fist > 0.3f) _left.Grip(0.95f, 0.95f, 0.95f, 0.8f, 0f, 22f, dt);
         else if (reach > 0.3f) _left.Grip(0.15f, 0.20f, 0.25f, 0.10f, 0.7f, 16f, dt);
         else if (_fanning) _left.Grip(0f, 0f, 0f, 0.45f, 0f, 20f, dt);

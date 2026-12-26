@@ -70,6 +70,7 @@ public partial class LungGauge : Control
         if (s.Coughing) { urgent = true; return "Kaszel!"; }
         if (attack && s.VapeRaise > 0.35f) { urgent = true; return "Puść LPM, idą na Ciebie!"; }     // z vape'em w ręku nic nie złapie
         if (attack && ShotArrow.Jump && !_parried && !s.KeeperJump) { urgent = true; return ShotArrow.Up ? "Spacja: wyskocz!" : "Spacja: rzuć się!"; }
+        if (G.L.On && Library(s, out string said, out urgent)) return said;
         if (s.Inhaling)
         {
             urgent = s.Lung > 0.97f;
@@ -88,6 +89,22 @@ public partial class LungGauge : Control
         if (s.Puffs == 0 && s.Goal < 0.01f && s.Watch < 0.05f) return "Przytrzymaj LPM: wdech";
         if (s.Smoke > 0.4f && !s.Fanning) return $"F: machaj {Fan}";
         return "";
+    }
+
+    /// Biblioteka: bulgotanie i rzut książką. false = nic szczególnego, wystarczą zwykłe podpowiedzi.
+    static bool Library(GameState s, out string hint, out bool urgent)
+    {
+        var l = G.L;
+        urgent = false;
+        hint = "";
+        if (l.Raise > 0.5f) hint = "Puść 1, żeby rzucić";
+        else if (l.Task == LibTask.Hunt && l.Books > 0 && l.Tricks < 2) { hint = "1: rzuć książką w regały!"; urgent = true; }
+        else if (s.Inhaling && s.Lung > LibraryState.BubblesFrom && s.Lung <= 0.97f && s.Mod.NoiseMask < 0.5f)
+        {
+            urgent = l.Noise > 0.35f;
+            hint = "Bulgocze! Puść LPM";
+        }
+        return hint.Length > 0;
     }
 
     public override void _Draw()
@@ -117,6 +134,11 @@ public partial class LungGauge : Control
 
         DrawLobe(_left, s.Lung);
         DrawLobe(_right, s.Lung);
+        if (G.L.On)      // kreska, od której vape bulgocze
+        {
+            float y = Mathf.Lerp(C.Y + 35f, C.Y - 28f, LibraryState.BubblesFrom);
+            for (int i = -4; i < 4; i++) DrawLine(new Vector2(C.X + i * 9.5f + 1.5f, y), new Vector2(C.X + i * 9.5f + 7.5f, y), UiKit.RedPen, 2.2f, true);
+        }
         var ink = s.Coughing ? UiKit.RedPen : UiKit.Ink;
         DrawLine(C + new Vector2(0f, -42f), C + new Vector2(0f, -20f), ink, 6f, true);
         DrawLine(C + new Vector2(0f, -21f), C + new Vector2(-9f, -9f), ink, 4f, true);

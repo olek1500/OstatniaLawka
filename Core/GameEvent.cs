@@ -128,6 +128,33 @@ public sealed class RadioEvent : GameEvent
     public override void End() => G_.Room.SetSpeaker(false);
 }
 
+public sealed class CopierEvent : GameEvent
+{
+    public override string Id => "ksero";
+    public override string Title => "Ktoś włączył ksero";
+    public override string Hint => "Wyje na pół czytelni. Bulgocz do woli!";
+    public override bool Good => true;
+    public override float Warn => 1.2f;
+    public override float Length => 9f;
+    public override bool CanStart(Game g) => true;
+    public override void Begin() => G_.Reading.SetCopier(true);
+    public override void Tick(float dt) => G.S.Mod.NoiseMask = 1f;
+    public override void End() => G_.Reading.SetCopier(false);
+}
+
+public sealed class RoundEvent : GameEvent
+{
+    public override string Id => "obchod";
+    public override string Title => "Obchód czytelni";
+    public override string Hint => "Idzie do Ciebie. Książka w regał ją zawróci!";
+    public override bool Good => false;
+    public override float Warn => 2.4f;
+    public override float Length => 17f;
+    public override void Begin() { Done = false; G_.Desk.Lap(); Bus.RaiseTeacherSaid("Sprawdzę, kto tu naprawdę czyta."); }
+    public override void Tick(float dt) => Done = G.L.Task != LibTask.Round;
+    public override void End() => G_.Desk.EndFocus();
+}
+
 public sealed class DraughtEvent : GameEvent
 {
     public override string Id => "przeciag";

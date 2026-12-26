@@ -27,4 +27,4 @@ if defined IMPORT (
   if exist ".godot\imported" copy /y "%LISTA%" ".godot\nagrania.txt" >nul
 )
 echo Gra dziala. Log: gra.log
-"%GODOT%" --path . > gra.log 2>&1
+"%GODOT%" --path . %GRA_ARGS% > gra.log 2>&1

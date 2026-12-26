@@ -7,7 +7,7 @@ public static class SaveData
 {
     const string Path = "user://zapis.cfg";
     public const int StartMoney = 40;
-    const int Count = 6, Version = 2;   // wersja 2: doszedł WF jako trzecia lekcja
+    const int Count = 7, Version = 3;   // wersja 2: doszedł WF jako trzecia lekcja; wersja 3: przed WF doszła biblioteka
     static readonly int[] BestScore = new int[Count];
     static readonly int[] StarCount = new int[Count];
 
@@ -44,7 +44,9 @@ public static class SaveData
             BestScore[i] = f.GetValue("wyniki", $"rekord{i}", 0).AsInt32();
             StarCount[i] = Mathf.Clamp(f.GetValue("wyniki", $"gwiazdki{i}", 0).AsInt32(), 0, 3);
         }
-        if (f.GetValue("gra", "wersja", 1).AsInt32() < 2) InsertLesson(2);
+        int version = f.GetValue("gra", "wersja", 1).AsInt32();
+        if (version < 2) InsertLesson(2);
+        if (version < 3) InsertLesson(2);
     }
 
     /// Stary zapis sprzed dodania lekcji nr at: wyniki późniejszych przesuwają się o jedną, a nowa jest odblokowana, jeśli gracz był już dalej.

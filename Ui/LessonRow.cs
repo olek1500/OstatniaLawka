@@ -5,7 +5,8 @@ namespace OstatniaLawka;
 /// Wiersz planu zajęć: numer, przedmiot, prowadzący, gwiazdki, rekord albo kłódka.
 public partial class LessonRow : Button
 {
-    public const float RowH = 70f;
+    /// Lista ma stałą wysokość, więc im więcej lekcji, tym niższe wiersze.
+    public static readonly float RowH = Mathf.Min(70f, 420f / Levels.All.Length);
 
     public LevelConfig Cfg = Levels.All[0];
     public bool Chosen, Locked;
@@ -30,7 +31,7 @@ public partial class LessonRow : Button
 
     public override void _Draw()
     {
-        float w = Size.X, right = w - 122f;
+        float w = Size.X, right = w - 122f, k = RowH / 70f, top = 31f - 24f * (1f - k), low = RowH - 12f * k;     // linie pisma: przedmiot i prowadzący
         bool focus = HasFocus(), hover = !Locked && IsHovered();
         var main = Locked ? new Color(UiKit.InkSoft, 0.62f) : UiKit.Ink;
         var soft = Locked ? new Color(UiKit.InkSoft, 0.62f) : UiKit.InkSoft;
@@ -39,23 +40,23 @@ public partial class LessonRow : Button
         if (Chosen)     // zakreślacz pod nazwą
         {
             float tw = UiKit.TextWidth(UiKit.Hand, Cfg.Subject, size);
-            DrawColoredPolygon(new[] { new Vector2(38f, 9f), new Vector2(50f + tw, 5f), new Vector2(54f + tw, 36f), new Vector2(40f, 39f) }, UiKit.Marker);
+            DrawColoredPolygon(new[] { new Vector2(38f, top - 22f), new Vector2(50f + tw, top - 26f), new Vector2(54f + tw, top + 5f), new Vector2(40f, top + 8f) }, UiKit.Marker);
         }
-        UiKit.WriteIn(this, UiKit.Hand, $"{Cfg.Index + 1}.", 0f, 31f, 36f, 25, focus ? UiKit.RedPen : main);
-        UiKit.Write(this, UiKit.Hand, Cfg.Subject, 46f, 31f, size, hover || focus ? UiKit.RedPen : main);
-        UiKit.WriteIn(this, UiKit.Plain, Cfg.Look.Name, 48f, 58f, right - 54f, 20, soft);
+        UiKit.WriteIn(this, UiKit.Hand, $"{Cfg.Index + 1}.", 0f, top, 36f, 25, focus ? UiKit.RedPen : main);
+        UiKit.Write(this, UiKit.Hand, Cfg.Subject, 46f, top, size, hover || focus ? UiKit.RedPen : main);
+        UiKit.WriteIn(this, UiKit.Plain, Cfg.Look.Name, 48f, low, right - 54f, 20, soft);
 
         if (Locked)
         {
-            DrawPadlock(new Vector2(w - 30f, 35f), soft);
+            DrawPadlock(new Vector2(w - 30f, RowH * 0.5f), soft);
         }
         else
         {
             for (int i = 0; i < 3; i++)
-                UiKit.Star(this, new Vector2(w - 88f + i * 31f, 22f), 12.5f, i < Stars, i < Stars ? UiKit.RedPen : UiKit.InkFaint);
-            UiKit.WriteIn(this, UiKit.Plain, Best > 0 ? $"rekord {Best}" : "brak wpisu", right, 58f, 118f, 20, soft, HorizontalAlignment.Right);
+                UiKit.Star(this, new Vector2(w - 88f + i * 31f, top - 9f), 12.5f, i < Stars, i < Stars ? UiKit.RedPen : UiKit.InkFaint);
+            UiKit.WriteIn(this, UiKit.Plain, Best > 0 ? $"rekord {Best}" : "brak wpisu", right, low, 118f, 20, soft, HorizontalAlignment.Right);
         }
-        if (focus) UiKit.Pen(this, new Vector2(46f, 40f), new Vector2(right - 20f, 38f), UiKit.RedPen, 2.6f, Cfg.Index);
+        if (focus) UiKit.Pen(this, new Vector2(46f, top + 9f), new Vector2(right - 20f, top + 7f), UiKit.RedPen, 2.6f, Cfg.Index);
         UiKit.Pen(this, new Vector2(0f, RowH - 3f), new Vector2(w, RowH - 3f), UiKit.InkFaint, 1.6f, Cfg.Index + 20, 0.6f);
     }
 

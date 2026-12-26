@@ -10,7 +10,7 @@ public sealed record LevelConfig
 {
     public int Index;                           // kolejność lekcji, od 0
     public int Set;                             // wystrój sali, głos i pula pytań, 0..4
-    public Place Where;                         // sala albo boisko
+    public Place Where;                         // sala, boisko albo czytelnia
     public bool Inspector;                      // po jednej trzeciej lekcji przychodzi hospitant
     public bool Adaptive;                       // prowadzący uczy się rytmu gracza (Regulator)
     public string Subject = "", Tagline = "";
@@ -78,13 +78,24 @@ public static class Levels
             Talks = new[] { ("A po co nam to w życiu?", "Żeby zdać u mnie."), ("Czy mogłaby pani powtórzyć?", "Mogłabym."), ("Ile osób zwykle nie zdaje?", "A ilu was jest?") },
             Says = new[] { ("telefon", "Czyj? Liczę do jednego."), ("spozniony", "Drzwi zamykają się o pełnej."), ("golab", "Lata, bo umie mechanikę.") },
             Voice = "tensor", CaughtLines = new[] { "Bilans masy się nie zgadza. Skąd ta chmura?", "Układ stracił równowagę. Indeks poproszę.", "Pan wychodzi. Ruchem jednostajnym." } },
-        new() { Index = 2, Set = 1, Where = Place.Pitch, Subject = "Wychowanie fizyczne", Tagline = "Stoisz na bramce. Zaciągaj się, gdy piłka jest daleko.",
+        new() { Index = 2, Set = 1, Where = Place.Library, Subject = "Biblioteka", Tagline = "Tu słychać wszystko. Rzuć książką, to pójdzie sprawdzić.",
+            Duration = 95, GainPerPuff = 0.15f, WriteMin = 4.8f, WriteMax = 7.8f, TellTime = 0.95f, TurnTime = 0.55f, ScanMin = 1.8f, ScanMax = 2.8f,
+            FakeChance = 0.25f, WalkChance = 0.4f, WalkSpeed = 1.4f, SuspicionMul = 0.83f, SmokeDecayMul = 1.1f,
+            Signature = "ksero", Events = new[] { ("obchod", 1f), ("telefon", 0.8f), ("przeciag", 0.7f), ("golab", 0.6f) },
+            Look = new("mgr Szelest", C("b8862f"), C("efe6d2"), C("4c3a55"), C("b9b4ae"), HairStyle.Bun, true, false, false, true),
+            ScanLines = new[] { "Kto szeleści?", "Kartki przewracamy bezgłośnie.", "Zaginął tom drugi. Wiem, że to ktoś z państwa.",
+                "Tu się nie je. Widzę okruszki.", "Regulamin wisi. Nikt go nie czyta.", "Książki oddajemy w terminie. Był w marcu.",
+                "Proszę nie zaginać rogów. To boli.", "Ołówek. W książce. Kto?", "Szeptem też proszę ciszej." },
+            SuspectLines = new[] { "Ostatni stolik. Pan czyta do góry nogami.", "Książki nie parują. Sprawdzałam.", "Pan oddycha jak odkurzacz." },
+            Says = new[] { ("telefon", "Telefon! W czytelni!"), ("golab", "Karty bibliotecznej to on nie ma."), ("przeciag", "Drzwi! Kartki mi fruwają!") },
+            Voice = "szelest", CaughtLines = new[] { "Karta biblioteczna. Na stół. Już.", "Dożywotni zakaz wypożyczeń. I drzwi.", "Dym szkodzi książkom. Panu też zaraz." } },
+        new() { Index = 3, Set = 1, Where = Place.Pitch, Subject = "Wychowanie fizyczne", Tagline = "Stoisz na bramce. Zaciągaj się, gdy piłka jest daleko.",
             Duration = 100, GainPerPuff = 0.125f, SuspicionMul = 1.05f, SmokeDecayMul = 1.6f, SmokeSeen = 0.68f,
             Look = new("mgr Gwizdek", C("c23b2e"), C("f2efe6"), C("1f2a44"), C("4a3527"), HairStyle.Side, false, true, false, false),
             ScanLines = new[] { "Bramkarz! Nie śpimy!", "Kolana wyżej!", "Co tam tak paruje?", "Gramy, nie dymimy!",
                 "Biegamy! To nie wykład!", "Zwolnienie od mamy? Masz dwadzieścia dwa lata!", "Bramkarz, ręce z kieszeni!", "Za moich czasów graliśmy na żużlu!", "Podaj! Do swoich podaj!" },
             Voice = "gwizdek", CaughtLines = new[] { "Bramkarz do mnie! Karne kółka! Dziesięć!", "Płuca to ty masz do biegania!", "Dziesięć kółek! I to bez dymka!" } },
-        new() { Index = 3, Set = 2, Subject = "Termodynamika", Tagline = "Na parapecie gotuje się czajnik. Na sali jest kapuś.",
+        new() { Index = 4, Set = 2, Subject = "Termodynamika", Tagline = "Na parapecie gotuje się czajnik. Na sali jest kapuś.",
             Duration = 105, GainPerPuff = 0.16f, WriteMin = 5f, WriteMax = 8f, TellTime = 0.95f, TurnTime = 0.55f, ScanMin = 1.8f, ScanMax = 3f,
             FakeChance = 0.2f, WalkChance = 0.3f, WalkSpeed = 1.25f, SuspicionMul = 0.85f, Snitch = true,
             Signature = "czajnik", Events = new[] { ("przeciag", 1f), ("kartkowka", 0.8f), ("radiowezel", 1f), ("odpowiedz", 0.8f), ("spozniony", 0.6f), ("pytanie", 0.6f) },
@@ -97,7 +108,7 @@ public static class Levels
             Talks = new[] { ("Panie doktorze, a gdzie jest slajd ósmy?", "A był siódmy?"), ("Czy to się zawsze zgadza?", "Na papierze tak."), ("Pan ma dwa różne buty.", "Układ niejednorodny. Dalej.") },
             Says = new[] { ("spozniony", "O, dzień dobry. To ja się spóźniłem?"), ("kartkowka", "Karteczki! Mam pytania... gdzieś.") },
             Voice = "entropia", CaughtLines = new[] { "To nie jest para wodna. Znam się na parze.", "Aha! Czyli to nie ja przypaliłem.", "Proces nieodwracalny, proszę pana." } },
-        new() { Index = 4, Set = 3, Subject = "Automatyka", Tagline = "Prowadzący uczy się twojego rytmu, a z tyłu siada hospitacja.", Inspector = true, Adaptive = true,
+        new() { Index = 5, Set = 3, Subject = "Automatyka", Tagline = "Prowadzący uczy się twojego rytmu, a z tyłu siada hospitacja.", Inspector = true, Adaptive = true,
             Duration = 110, GainPerPuff = 0.165f, WriteMin = 5.4f, WriteMax = 8.4f, TellTime = 1f, TurnTime = 0.45f, ScanMin = 1.5f, ScanMax = 2.7f,
             FakeChance = 0.3f, WalkChance = 0.22f, WalkSpeed = 1.45f, Snitch = true,
             Signature = "czujnik", Events = new[] { ("prad", 1f), ("telefon", 0.8f), ("radiowezel", 0.8f), ("odpowiedz", 0.8f), ("golab", 0.6f), ("pytanie", 0.6f) },
@@ -110,7 +121,7 @@ public static class Levels
             Talks = new[] { ("Będzie przerwa?", "Przerwa nie jest zdefiniowana."), ("Mógłby pan mówić wolniej?", "Mógłbym. Dalej.") },
             Says = new[] { ("telefon", "Obcy sygnał. Proszę wyłączyć nadajnik."), ("prad", "Obiekt stracił zasilanie. Czekamy."), ("golab", "Obiekt latający. Zidentyfikowany.") },
             Voice = "sprzezenie", CaughtLines = new[] { "Wykryto zakłócenie. Wyłączam obiekt.", "Alarm potwierdzony. Proszę opuścić obiekt.", "Pętla zamknięta. Drzwi też zaraz będą." } },
-        new() { Index = 5, Set = 4, Subject = "Egzamin komisyjny", Tagline = "Pusty test ABCD. Odpowiedzi są tylko w telefonie.", Exam = true,
+        new() { Index = 6, Set = 4, Subject = "Egzamin komisyjny", Tagline = "Pusty test ABCD. Odpowiedzi są tylko w telefonie.", Exam = true,
             Duration = 110, GainPerPuff = 0.1f, WriteMin = 3f, WriteMax = 5.6f, TellTime = 0.5f, TurnTime = 0.36f, ScanMin = 1.8f, ScanMax = 3.2f,
             FakeChance = 0.35f, WalkChance = 0.4f, WalkSpeed = 1.5f, Snitch = true,
             Events = new[] { ("telefon", 1f), ("pytanie", 1f), ("kartkowka", 0.9f), ("prad", 0.8f), ("golab", 0.6f) },

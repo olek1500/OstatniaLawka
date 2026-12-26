@@ -24,6 +24,9 @@ public partial class Game : Node3D
     public Pitch Pitch = null!;
     public Footballers Players = null!;
     public Coach Coach = null!;
+    public Library Desk = null!;
+    public ReadingRoom Reading = null!;
+    public Librarian Librarian = null!;
     public PubRoom Pub = null!;
     public readonly Rules Rules = new();
 
@@ -34,9 +37,10 @@ public partial class Game : Node3D
     int _pending = -1; // lekcja, na którą idziemy po wyjściu ze sklepiku; -1 = menu
     float _phaseTime;
     Dev? _dev;
+    TestMode? _test;    // tylko z testuj.bat
 
     /// Na pierwszej lekcji dłużej, bo gracz czyta sterowanie. Spacja lub Enter pomija.
-    static float IntroTime => G.Level.Index == 0 ? 7f : 4.5f;
+    static float IntroTime => G.Level.Index == 0 || G.Level.Where == Place.Library ? 7f : 4.5f;
 
     public override void _Ready()
     {
@@ -44,6 +48,7 @@ public partial class Game : Node3D
         _dev = Dev.FromArgs(this);
         SaveData.ReadOnly = _dev != null;
         if (_dev == null) SaveData.Load();
+        if (_dev == null && TestMode.Wanted) _test = new TestMode(this);
         G.Rng = new Random(_dev?.Seed ?? System.Environment.TickCount);
 
         Player = new PlayerRig { Name = "Gracz" };
@@ -62,11 +67,15 @@ public partial class Game : Node3D
         Pitch = new Pitch { Name = "Boisko" };
         Players = new Footballers { Name = "Zawodnicy" };
         Coach = new Coach { Name = "Trener" };
+        Desk = new Library(this);
+        Reading = new ReadingRoom { Name = "Czytelnia" };
+        Librarian = new Librarian { Name = "Bibliotekarka" };
         Pub = new PubRoom { Name = "Knajpa" };
-        _modules = new IModule[] { Events, Exam_, Player, Smoke, Room, Students, Teacher, Regulator, Inspect, Inspector, Match, Pitch, Players, Coach, Shop, Pub, Finale, Hud, Sound };
+        _modules = new IModule[] { Events, Exam_, Player, Smoke, Room, Students, Teacher, Regulator, Inspect, Inspector, Match, Pitch, Players, Coach, Desk, Reading, Librarian, Shop, Pub, Finale, Hud, Sound };
         foreach (var m in _modules) if (m is Node n) AddChild(n);
         foreach (var m in _modules) m.Build();
         Teacher.ChalkTip = Room.ChalkTip;
+        Teacher.Desk = Desk;
         Player.Students = Students;
         Player.Teacher = Teacher;
         Shop.ReturnCam = Player.Cam;
@@ -88,6 +97,7 @@ public partial class Game : Node3D
         Bus.UiMenu += ToMenu;
         Bus.UiQuit += () => { SaveData.Save(); GetTree().Quit(); };
 
+        _test?.Build();
         ApplySettings();
         ToMenu();
         _dev?.Start();
@@ -140,7 +150,7 @@ public partial class Game : Node3D
         // Boisko stoi w tym samym miejscu co sala, więc naraz widać tylko jedno.
         bool pitch = cfg.Where == Place.Pitch;
         Room.Visible = Students.Visible = !pitch;
-        if (pitch) Teacher.Visible = false;
+        if (cfg.Where != Place.Room) Teacher.Visible = false;
         Player.Cam.Environment = Pitch.Env;
     }
 
@@ -188,6 +198,7 @@ public partial class Game : Node3D
     {
         if (_dev != null) return;
         if (e is InputEventMouseMotion mm && Input.MouseMode == Input.MouseModeEnum.Captured) _look += mm.Relative;
+        if (_test != null && _test.Key(e)) { GetViewport().SetInputAsHandled(); return; }
         var phase = G.S.Phase;
         if (phase == GamePhase.Ending && e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Finale.Skip();
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
@@ -262,9 +273,12 @@ public partial class Game : Node3D
         {
             Room.Tick(dt);
             Students.Tick(dt);
-            Teacher.Tick(dt);
+            if (!G.L.On) Teacher.Tick(dt);
             Regulator.Tick(dt);
         }
+        Desk.Tick(dt);
+        Reading.Tick(dt);
+        Librarian.Tick(dt);
         Inspect.Tick(dt);
         Inspector.Tick(dt);
         Match.Tick(dt);
@@ -277,6 +291,7 @@ public partial class Game : Node3D
         if (G.S.Phase == GamePhase.Intro && _phaseTime >= IntroTime) SetPhase(GamePhase.Playing);
         else if (G.S.Phase == GamePhase.Playing)
         {
+            _test?.BeforeRules();
             var next = Rules.Tick(dt);
             if (next == GamePhase.Won && Rules.Clean && (SaveData.Seen(EndingKind.Zastepstwo) || SaveData.Seen(EndingKind.Piwo))) PlayFinale(EndingKind.Rzucilem);
             else if (next != GamePhase.Playing)

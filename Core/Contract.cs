@@ -19,8 +19,8 @@ public static class Phases
 public enum EndingKind { Zastepstwo = 0, Rzucilem = 1, Piwo = 3 }   // bit 2 był kiedyś innym zakończeniem, w zapisach może być zajęty
 /// Jak prowadzący gra w scenach końcowych (Teacher.Stage). None = zwykła AI.
 public enum TeacherStage { None, Off, Linger, Vape }
-/// Gdzie toczy się lekcja: w sali albo na boisku (WF).
-public enum Place { Room, Pitch }
+/// Gdzie toczy się lekcja: w sali, na boisku (WF) albo w czytelni.
+public enum Place { Room, Pitch, Library }
 
 /// Co robi student z ostatniej ławki, gdy to gracz prowadzi zajęcia.
 public enum RookieAct { Write, Inhale, Hold, Exhale, Innocent, Caught, Relief }
@@ -169,6 +169,10 @@ public static class Bus
     public static event Action<Vector3, float>? BallKicked;                // WF: (skąd, siła 0..1)
     public static event Action<int, bool>? KeeperJumped;                   // WF: (-1 w lewo, 0 w górę, 1 w prawo; false = wybicie, true = lądowanie)
     public static event Action<InspectStep, InspectStep>? Inspector;       // hospitant: (z, do)
+    public static event Action? BookTaken;                                 // biblioteka: ręka zdjęła książkę z półki
+    public static event Action<Vector3, Vector3>? BookThrown;              // biblioteka: (skąd, prędkość)
+    public static event Action<Vector3, BookHit>? BookLanded;              // biblioteka: (gdzie uderzyła, w co)
+    public static event Action? Stamped;                                   // biblioteka: pieczątka uderzyła w kartę
     public static event Action<string, string>? FinaleSaid;                // (kto, co) napis w scenie końcowej
     public static event Action<Question?, float>? FinaleChoice;            // wybór A/D w scenie końcowej; null = schowaj
     public static event Action<string>? FinaleCue;                         // efekt dźwiękowy: "kosz", "dzwonek", "akord", "wpadka", "krok"
@@ -207,6 +211,10 @@ public static class Bus
     public static void RaiseBallKicked(Vector3 at, float power) => BallKicked?.Invoke(at, power);
     public static void RaiseKeeperJumped(int side, bool landed) => KeeperJumped?.Invoke(side, landed);
     public static void RaiseInspector(InspectStep a, InspectStep b) => Inspector?.Invoke(a, b);
+    public static void RaiseBookTaken() => BookTaken?.Invoke();
+    public static void RaiseBookThrown(Vector3 from, Vector3 vel) => BookThrown?.Invoke(from, vel);
+    public static void RaiseBookLanded(Vector3 at, BookHit what) => BookLanded?.Invoke(at, what);
+    public static void RaiseStamped() => Stamped?.Invoke();
     public static void RaiseFinaleSaid(string who, string what) => FinaleSaid?.Invoke(who, what);
     public static void RaiseFinaleChoice(Question? q, float time) => FinaleChoice?.Invoke(q, time);
     public static void RaiseFinaleCue(string id) => FinaleCue?.Invoke(id);
@@ -245,7 +253,7 @@ public sealed class PlayerInput
     public bool Duck;          // Ctrl / S, trzymane
     public bool Fan;           // F, trzymane
     public bool WindowPressed; // Q, tylko w klatce wciśnięcia
-    public bool Tube;          // 1 / środkowy przycisk: trzymasz = celujesz spluwką, puszczasz = strzał
+    public bool Tube;          // 1 / środkowy przycisk: trzymasz = celujesz spluwką, puszczasz = strzał. W bibliotece to samo z książką
     public bool PouchPressed;  // 2, tylko w klatce wciśnięcia
     public int Answer;         // odpowiedź na pytanie: 0 brak, 1 lewa (A / strzałka), 2 prawa (D / strzałka), tylko w klatce wciśnięcia
     public int Mark;           // egzamin: 0 brak, 1..4 = klawisze A, B, C, D, tylko w klatce wciśnięcia
@@ -264,6 +272,7 @@ public static class G
     public static readonly FinaleState F = new();
     public static readonly ExamState X = new();
     public static readonly PitchState B = new();
+    public static readonly LibraryState L = new();
     public static readonly InspectState H = new();
     public static readonly RegulatorState R = new();
     public static Random Rng = new(1);
