@@ -31,6 +31,7 @@ public partial class Students
 
     void TickWhisper(float dt)
     {
+        if (_net) return;                       // multiplayer: ławkę kumpla może zajmować gracz, a prowadzący usłyszałby "Teraz! Pisze!"
         var s = G.S;
         bool first = G.Level.Index < WhisperLevels, snitch = G.Level.Snitch && !G.X.On && Levels.All[G.Level.Index].Set == 2;
         if (_phase != GamePhase.Playing || Phases.Away(s.Phase) || G.B.On || G.L.On || !(first || snitch)) return;
