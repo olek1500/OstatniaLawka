@@ -57,7 +57,7 @@ public partial class OnlineRoom : Node3D
         _paper.AddThemeStyleboxOverride("panel", UiKit.PaperBox(UiKit.Paper, 40, 26));
         shade.AddChild(_paper);
         var box = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        box.AddThemeConstantOverride("separation", 10);
+        box.AddThemeConstantOverride("separation", 8);
         _paper.AddChild(box);
         Label Text(int size, Color ink, Font font)
         {
@@ -686,6 +686,7 @@ public partial class OnlineRoom : Node3D
             return;
         }
         if (link != null) Lobby();
+        VoiceLobby(link, step);
         Backdrop(step);
     }
 

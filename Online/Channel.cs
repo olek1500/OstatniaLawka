@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 namespace OstatniaLawka;
 
@@ -16,6 +17,7 @@ internal sealed partial class ClassLink
         packet[1] = _round;
         packet[2] = (byte)Seat;
         frame.CopyTo(packet,3);
+        if (Host) Weigh(Seat,frame);
         Relay(packet,null);
     }
 
@@ -23,9 +25,11 @@ internal sealed partial class ClassLink
     {
         foreach (var target in _connections)
         {
+            // Szeptu nie dostaje ten, kto siedzi za daleko (poza pierwszymi 0,2 s, zanim wiadomo, że to szept). Oszczędza to łącze gospodarza.
+            if (Host && !Reaches(packet[2],Array.IndexOf(_roles,target.Id))) continue;
             if (target == source || target.Closing || Host && target.Id == 0) continue;
             var ws = target.Socket;
-            if (ws.GetReadyState() == WebSocketPeer.State.Open && ws.GetCurrentOutboundBufferedAmount() < 1300 &&
+            if (ws.GetReadyState() == WebSocketPeer.State.Open && ws.GetCurrentOutboundBufferedAmount() < 2000 &&
                 target.Delay < 0.7f)     // dane stoją w tunelu: głos tylko opóźniałby stan gry
                 ws.Send(packet);
         }
@@ -41,10 +45,28 @@ internal sealed partial class ClassLink
         if (Host)
         {
             packet[2] = (byte)sender;
+            Weigh(sender,packet.AsSpan(3));
             Relay(packet,c);
         }
-        VoiceReceived?.Invoke(sender,packet[3..]);
+        if (!Host || Reaches(sender,Seat)) VoiceReceived?.Invoke(sender,packet[3..]);
     }
+
+    // Głośność liczy gospodarz z samego dźwięku. Miernik należy do osoby, więc zna jej poziom także po zmianie miejsca.
+    readonly Dictionary<int,VoiceMeter> _meters = new();
+    readonly float[] _voiceGap = new float[Lecturer+1];
+    readonly short[] _weigh = new short[VoiceCodec.Samples];
+
+    void Weigh(int seat,ReadOnlySpan<byte> frame)
+    {
+        if (!VoiceCodec.Decode(frame,_weigh)) return;
+        if (!_meters.TryGetValue(_roles[seat],out var meter)) _meters[_roles[seat]] = meter = new VoiceMeter();
+        meter.Feed(_weigh,_voiceGap[seat] > 0.3f);
+        _voiceGap[seat] = 0f;
+        if (meter.Level >= Speech.Silent) Match.SpeechHear(seat,meter.Loud);
+    }
+
+    bool Reaches(int from,int to) => from == to || (uint)from > Lecturer || (uint)to > Lecturer || !_meters.TryGetValue(_roles[from],out var meter)
+        || meter.Level < -90f || meter.Level >= Speech.Silent && meter.Fresh || Match.InEarshot(from,to,meter.Loud);
 
     public void SelectLesson(int level, bool coop)
     {

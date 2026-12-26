@@ -106,6 +106,7 @@ internal sealed partial class LessonMatch
         End = Ending.None;
         Asked = -1;
         AnswerTime = AskWait = Verdict = 0;
+        SpeechStart();
         if (Level==2) { StacksStart(); return; }
         if (Level==Eve) { EveStart(); return; }
         if (Level==3) { FieldStart(); return; }
@@ -181,6 +182,7 @@ internal sealed partial class LessonMatch
         }
         Left = MathF.Max(0f, Left - dt);
         Cooldown = MathF.Max(0f, Cooldown - dt);
+        SpeechStep(dt);
         if (Level==2) { StacksStep(dt); return; }
         if (Level==Eve) { EveStep(dt); return; }
         if (Level==3) { FieldStep(dt); return; }
@@ -188,7 +190,11 @@ internal sealed partial class LessonMatch
         Lecture(dt);
         JobsStep(dt);
         // Prowadzący nie może zablokować testu, zostawiając ostatnie pytanie na sekundę przed dzwonkiem.
-        if (ExamMode) XOpen = Math.Max(OpenFor(Board), Math.Min(XCount, 1 + (int)((Duration - Left) / 22f)));
+        if (ExamMode)
+        {
+            XOpen = Math.Max(OpenFor(Board), Math.Min(XCount, 1 + (int)((Duration - Left) / 22f)));
+            ExamStep(dt);
+        }
         else ToolsStep(dt);
         OralStep(dt);
 
@@ -335,7 +341,7 @@ internal sealed partial class LessonMatch
                 break;
             case 2:
                 if (t == null || !t.Active) { Rest(Rand(4f, 7f)); break; }
-                if (ExamMode ? XPhone[Target] : t.Has(Raised) && !t.Has(Ducked) || t.Cloud > 0.4f) Seen += dt;
+                if (ExamMode ? XPhone[Target] || XSign[Target] : t.Has(Raised) && !t.Has(Ducked) || t.Cloud > 0.4f) Seen += dt;
                 if (Seen >= 0.7f)
                 {
                     Snitch = 3; StepT = 2.4f;

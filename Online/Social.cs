@@ -28,7 +28,7 @@ internal sealed partial class LessonMatch
     {
         if (!Present(seat) || !Present(target) || seat == target || SocialWait[seat] > 0) return;
         var p = Class[seat];
-        if (code == 120 && !Rival)
+        if (code == 120 && !Rival && !ExamMode)      // w teście pomaga się szeptem albo palcami
         {
             if (HelpTime[target] > 0) return;
             // Przytrzymaj uwagę prowadzącego przy swojej ławce, by pomóc drugiej osobie.
@@ -79,7 +79,7 @@ internal sealed partial class LessonMatch
     {
         if (!Rival || i!=TipSeat || TipTime<=0 || !Present(Informant)) return;
         Tips[Informant]++;
-        if (ExamMode) HelpTime[Informant]=8;
+        if (ExamMode) ExamGrant(Informant);
         else Class[Informant].Goal=Math.Min(1,Class[Informant].Goal+Gain);
         TipTime=0;
         TipSeat=Informant=-1;
@@ -140,7 +140,8 @@ public partial class OnlineRoom
         if(!m.Present(i) || m.Over || m.Count<2) return;
         if(key==Key.T || _partner==i || !m.Present(_partner)) ChooseMate(l);
         if(_partner<0) { Note("Nie ma drugiej aktywnej ławki.",2); return; }
-        if(key==Key.T) Note($"Ławka {_partner+1}    ·    T zmień    ·    "+(m.Rival?"N donieś":"G pomóż"),3);
+        if(m.ExamMode && key==Key.G) { ExamSignNote(m); return; }
+        if(key==Key.T) Note($"Ławka {_partner+1}    ·    T zmień    ·    "+(m.Rival?"N donieś":"G pomóż")+(m.ExamMode && m.Rival?"    ·    G palce":""),3);
         else if(key==(m.Rival ? Key.N : Key.G))
         {
             if(m.SocialWait[i]>0) {Note($"Odczekaj {Mathf.CeilToInt(m.SocialWait[i])} s.",2);return;}
@@ -171,8 +172,7 @@ public partial class OnlineRoom
         }
         if(m.HelpTime[i]>0)
         {
-            if (m.ExamMode && G.X.At<m.XOpen && !G.X.Done) G.X.Load=Mathf.Min(1,G.X.Load+dt*1.1f);
-            Note((m.ExamMode ? "Podpowiedź od grupy" : "Ktoś rozwiewa Twój dym")+$"   ·   {m.HelpTime[i]:0.0} s",0.25f);
+            Note($"Ktoś rozwiewa Twój dym   ·   {m.HelpTime[i]:0.0} s",0.25f);
         }
     }
 }

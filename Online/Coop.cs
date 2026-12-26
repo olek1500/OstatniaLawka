@@ -22,7 +22,7 @@ internal sealed partial class LessonMatch
     readonly float[] _aiSus = new float[Seats], _aiSee = new float[Seats];
     Ai _ai;
     Vector2 _aiAt, _aiGoal;
-    float _aiYaw, _aiPitch, _aiT, _aiReact, _aiWait, _aiFix, _aiPatrolIn;
+    float _aiYaw, _aiPitch, _aiT, _aiReact, _aiWait, _aiFix, _aiPatrolIn, _aiTalkIn;
     int _aiFocus, _aiLooks;                      // _aiFocus: ławka, Seats = okno, -1 = przed siebie
     byte _aiSaid;
     int _aiTip;                                  // donos rywala, na który już zareagował
@@ -43,6 +43,7 @@ internal sealed partial class LessonMatch
         _aiT = Rand(5f, 8f);
         _aiReact = React();
         _aiWait = -1f;
+        _aiTalkIn = 0f;
         _aiPatrolIn = Rand(30f, 45f);
         _aiSaid = Said;
         _aiAsk = _aiGo = false;
@@ -93,6 +94,7 @@ internal sealed partial class LessonMatch
         }
         DivT = DivSeat >= 0 && Class[DivSeat].Active ? MathF.Max(0f, DivT - dt) : 0f;
         _aiPatrolIn -= dt;
+        _aiTalkIn -= dt;
         Notice(dt);
 
         bool there = _aiAt.DistanceTo(Walk(_aiGoal)) < 0.05f, write = false;
@@ -113,7 +115,11 @@ internal sealed partial class LessonMatch
                     _aiFocus = -1;
                     int loud = Top();
                     if (there) { write = true; _aiT -= dt; }
-                    if (loud >= 0 && _aiSus[loud] >= 1f) Scan(2, loud);     // donos, kaszel albo syknięcie
+                    if (loud >= 0 && _aiSus[loud] >= 1f)                    // donos, kaszel, syknięcie albo gadanie
+                    {
+                        if (AloudNow(loud)) _aiTalkIn = 12f;
+                        Scan(2, loud);
+                    }
                     else if (_aiT <= 0f || Board >= BoardSeconds) Scan(Math.Min(Count + 1, _rng.Next(2, 5)), -1);
                     break;
                 case Ai.Scan: Glance(dt); break;
@@ -144,6 +150,8 @@ internal sealed partial class LessonMatch
             else if (sees && p.Has(Ducked)) _aiSus[i] = MathF.Max(_aiSus[i], MathF.Min(0.6f, _aiSus[i] + 0.3f * dt));
             else _aiSus[i] = MathF.Max(0f, _aiSus[i] - 0.12f * dt);
             if (p.Has(Coughing)) _aiSus[i] = MathF.Max(_aiSus[i], MathF.Min(1.1f, _aiSus[i] + 0.9f * dt));
+            // Gadanie na głos słyszy jak kaszel. Od tablicy odrywa go najwyżej raz na 12 s, żeby paplanina nie zatrzymała lekcji.
+            if (AloudNow(i) && i != DivSeat) _aiSus[i] = MathF.Max(_aiSus[i], MathF.Min(_aiTalkIn > 0f ? 0.8f : 1.1f, _aiSus[i] + (0.35f + 0.6f * Talk[i]) * dt));
             _aiSus[i] = MathF.Min(_aiSus[i], 1.5f);
             bool locked = i == _aiFocus && sees && proof && Miss(i, Head, look) < 0.45f;
             view |= locked;

@@ -33,7 +33,9 @@ Esc w trakcie rundy trzeba nacisnąć dwa razy. Wyjście gospodarza kończy sesj
 
 ## Czat głosowy
 
-Mikrofon działa przez całą rundę. Głos dobiega z miejsca gracza: szept słychać blisko, głośną mowę daleko. Prowadzący słyszy tak samo jak każdy inny. V wycisza Cię albo włącza z powrotem, a ikona pokazuje stan mikrofonu. F1–F4 wyciszają studentów, a F5 prowadzącego.
+Mikrofon jest otwarty przez całą rundę. V wycisza Cię i włącza z powrotem, a wybór zostaje na kolejne rundy. Lobby uprzedza o tym przed pierwszą rundą i pozwala wyciszyć się od razu. Poza rundą i pół sekundy po przejściu do innego okna mikrofon się wyłącza. F1–F4 wyciszają studentów, a F5 prowadzącego.
+
+Głos dobiega z miejsca gracza. Szept słychać na sąsiednich ławkach, mowę na głos w całej sali. Prowadzący widzi przy celowniku, z której strony ktoś gada na głos, ale samo gadanie nie jest dowodem. Prowadzący AI reaguje na nie jak na kaszel, a w bibliotece robi hałas. Grajcie w słuchawkach: gra tłumi echo z głośników tylko częściowo.
 
 ## Prowadzący w sali
 
@@ -59,14 +61,15 @@ Urządzenie wybrane w lobby obsługuje klawisz R:
 
 ## Test
 
+- Klucz jest wspólny, ale telefon każdego studenta ma tylko część odpowiedzi. Resztę trzeba sobie wyszeptać. Gdy ktoś wpadnie, wyjdzie albo odda arkusz, jego pytania przechodzą na pozostałych. Jedyny student ma w telefonie wszystko.
+- Bez mikrofonu: T wybiera osobę, a przytrzymane G i 1–4 pokazuje jej literę na palcach. Trwa to 2,5 sekundy i prowadzący może Cię za to złapać. Nikt nie sprawdza, czy litera jest prawdziwa.
 - Przytrzymaj PPM, żeby odczytać podpowiedź z telefonu. Puść PPM i kliknij LPM, aby ją przepisać. Klawisze 1–4 pozwalają samodzielnie zaznaczyć A–D.
-- Klucz jest wspólny dla całej sali, ale telefon każdego pokazuje tylko część odpowiedzi. O resztę trzeba szeptem spytać innych.
 - Uzupełnij 10 odpowiedzi, schowaj telefon i uzyskaj co najmniej 6 poprawnych. Pytania odsłaniają się z postępem na tablicy lub co 22 sekundy, zależnie od tego, co nastąpi wcześniej. Kapuś może donieść o telefonie.
 
 ## Współpraca i donosy
 
 - **Palenie bez rywalizacji:** T wybiera kolegę, G pomaga mu przez 3 sekundy. Pomagającego można w tym czasie przyłapać.
-- **Test:** T wybiera kolegę, a przytrzymane G z klawiszem 1–4 pokazuje mu odpowiedź na palcach. Widzi to cała sala.
+- **Test:** szept albo litera na palcach, opisane wyżej. Gest widzi cała sala.
 - **Rywalizacja:** T wybiera rywala, N donosi na niego prowadzącemu. Sam donos nie wystarcza, prowadzący nadal potrzebuje dowodu. Trafny donos daje premię. AI po donosie spogląda na wskazaną ławkę.
 - **Gra z AI:** H zagaduje prowadzącego, Y ucisza kapusia, zanim doniesie na kolegę.
 
