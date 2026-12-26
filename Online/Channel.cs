@@ -72,21 +72,10 @@ internal sealed partial class ClassLink
     {
         if (!Host || Match.Stage == LessonMatch.Phase.Playing || (uint)level >= Levels.All.Length) return;
         coop = level == LessonMatch.Gym || coop && level != LessonMatch.Reading;
-        if (coop && !Match.Coop)
-        {
-            int free = Array.IndexOf(_roles,0,0,Lecturer);
-            if (free < 0 && Occupied(Lecturer)) return;
-            if (free >= 0) _roles[free] = _roles[Lecturer];
-            _roles[Lecturer] = -1;
-        }
-        if (!coop && Match.Coop)
-        {
-            _roles[Lecturer] = 1;
-            _roles[Seat] = 0;
-        }
-        Match.SetLesson(level,coop);
-        Match.Stage = LessonMatch.Phase.Lobby;
-        Refresh();
+        if (!Switch(level, coop)) return;
+        Setup.Map = Match.Map;
+        if (Match.Map == 0) { Setup.Exam = Match.ExamMode; if (!Setup.Exam) Setup.Device = Match.Course; }
+        if (Match.Map is 0 or 3) Setup.Ai = coop;
     }
 }
 
@@ -112,7 +101,6 @@ internal sealed partial class LessonMatch
         ExamMode = Level == Exam;
         Coop = Level == Gym || coop && Level != Reading;     // WF prowadzi zawsze AI, bibliotekę zawsze człowiek
         Course = Level is 1 or 4 or 5 ? Level : (byte)0;
-        if (Special || Coop) Rival = false;
-        if (Special) Aula = false;
+        if (Special) Rival = Aula = false;
     }
 }

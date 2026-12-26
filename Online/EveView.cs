@@ -829,6 +829,8 @@ public partial class OnlineRoom
             if (!cam.IsInsideTree() || cam.IsPositionBehind(at)) return;
             var p = cam.UnprojectPosition(at);
             float w = UiKit.PlainBold.GetStringSize(text, HorizontalAlignment.Left, -1f, 16).X + 16f;
+            var box = new Rect2(p.X - w * 0.5f, p.Y - 14f, w, 24f);
+            if (_vPanel != null && _vPanel.GetRect().Grow(4f).Intersects(box)) p.Y = _vPanel.GetRect().Position.Y - 16f;       // panel głosu ma pierwszeństwo
             c.DrawRect(new Rect2(p.X - w * 0.5f, p.Y - 14f, w, 24f), new Color(UiKit.Paper, 0.85f));
             c.DrawString(UiKit.PlainBold, new Vector2(p.X - w * 0.5f + 8f, p.Y + 4f), text, HorizontalAlignment.Left, -1f, 16, ink);
         }

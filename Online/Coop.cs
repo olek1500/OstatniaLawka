@@ -25,6 +25,7 @@ internal sealed partial class LessonMatch
     float _aiYaw, _aiPitch, _aiT, _aiReact, _aiWait, _aiFix, _aiPatrolIn, _aiTalkIn;
     int _aiFocus, _aiLooks;                      // _aiFocus: ławka, Seats = okno, -1 = przed siebie
     byte _aiSaid;
+    int _aiTip;                                  // donos rywala, na który już zareagował
     bool _aiAsk, _aiGo;                          // _aiGo: już ruszył do kredy albo obowiązku
 
     /// Tyle przygląda się dowodowi, zanim wskaże: kolega zdąży wcisnąć H. Telefon chowa się od razu, więc na egzaminie jest szybszy.
@@ -46,6 +47,7 @@ internal sealed partial class LessonMatch
         _aiPatrolIn = Rand(30f, 45f);
         _aiSaid = Said;
         _aiAsk = _aiGo = false;
+        _aiTip = -1;
     }
 
     public void CoopAct(int seat, byte code, byte value)
@@ -159,6 +161,13 @@ internal sealed partial class LessonMatch
         {
             _aiSaid = Said;
             if (Target >= 0) _aiSus[Target] = 1.3f;
+        }
+
+        // Donos rywala tylko kieruje wzrok prowadzącego, tak jak żywemu: dowód musi zobaczyć sam.
+        if (TipSeat != _aiTip)
+        {
+            _aiTip = TipSeat;
+            if (TipSeat >= 0 && Class[TipSeat].Active) _aiSus[TipSeat] = MathF.Max(_aiSus[TipSeat], 1.1f);
         }
 
         // Wskazanie dopiero po czasie reakcji; uczniowie widzą wcześniej, że prowadzący się przygląda.
@@ -466,7 +475,7 @@ public partial class OnlineRoom
             : m.Busy ? "prowadzący zajęty" : m.DivT > 0f ? "już zagadany" : "gotowe — odciąga wzrok od kolegi, ale ściąga go na ciebie";
         string hush = m.HushCd[me] > 0f ? $"za {Mathf.CeilToInt(m.HushCd[me])} s"
             : canHush ? $"TERAZ — kapuś patrzy na ławkę {m.Target + 1}!" : "gdy kapuś ogląda się na kolegę";
-        _cHelp.Text = $"[H] Zagadaj prowadzącego  ·  {divert}\n[Y] Ucisz kapusia  ·  {hush}";
+        _cHelp.Text = $"[H] Zagadaj prowadzącego  ·  {divert}" + (m.SnitchOn ? $"\n[Y] Ucisz kapusia  ·  {hush}" : "");
         _cHelp.Modulate = canHush ? new Color("ffe27a") : new Color(1f, 1f, 1f, 0.82f);
 
         void Note(string text)

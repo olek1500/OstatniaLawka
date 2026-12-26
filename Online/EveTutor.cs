@@ -17,6 +17,7 @@ internal sealed partial class LessonMatch
     public float ETalk, ETurn, ECarol, ECarolIn;         // 0..1 rozmowa, odwrót po rozmowie, kolęda trwa, kolęda zaraz
     public readonly float[] EGuestWait = new float[PartyPlan.Guests], EShareWait = new float[Seats];
     // AI
+    internal static float EHeat = 1.6f;                  // stół patrzy na opiekuna w kilka osób, więc zauważa szybciej niż w grze solo
     public PartyTask ETask;
     public int ESpot, EFocus;
     public float ESight;
@@ -399,7 +400,7 @@ internal sealed partial class LessonMatch
             float heat = (p.Has(Raised) ? 1.9f * (1f - 0.85f * duck) : 0f) + MathF.Max(0f, p.Cloud - 0.12f) * 1.05f
                 + (p.Has(Exhaling) && p.Lung > 0f ? 0.9f * (1f - 0.6f * duck) : 0f) + (p.Has(Fanning) ? 0.10f + 0.25f * p.Cloud : 0f)
                 + (_eLift[i] > 0f ? 0.85f : 0f) + (p.Has(Coughing) ? 0.15f : 0f);
-            heat *= EGaze[i] * ECfg.SuspicionMul;
+            heat *= EGaze[i] * ECfg.SuspicionMul * EHeat;
             if (heat > 0.02f) { ESus[i] += heat * dt; _eCalm[i] = 0f; }
             else if ((_eCalm[i] += dt) > 0.8f) ESus[i] -= (EGaze[i] > 0.1f ? 0.03f : 0.05f) * dt;
             ESus[i] = Mathf.Clamp(ESus[i], 0f, 1f);

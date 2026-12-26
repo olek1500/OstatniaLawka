@@ -14,7 +14,7 @@ internal sealed partial class LessonMatch
     public const float ETime = 200f, EFlow = 0.50f, EOutTime = 10f, EAskTime = 4f, ECallWait = 25f, ECupPatience = 22f;
     const float ECupIn = 0.75f, ECupOut = 0.8f, ETail = 0.4f;
     // liczby dobrane botami dla 1-4 uczniów
-    static readonly int[] ECupsFor = { 9, 13, 17, 21 }, EPuffsFor = { 6, 10, 14, 18 }, ELivesFor = { 2, 3, 4, 5 };
+    static readonly int[] ECupsFor = { 9, 13, 17, 21 }, EPuffsFor = { 6, 10, 14, 18 }, ELivesFor = { 3, 4, 5, 6 }, ELivesAi = { 2, 3, 3, 4 };
 
     // Miejsca uczniów: 1 = ławka z gry solo, dalej krzesła gości z PartyPlan.Seats. Do każdego opiekun dojdzie.
     static readonly int[] EGuestSeat = { -1, 8, 3, 4 };
@@ -72,7 +72,7 @@ internal sealed partial class LessonMatch
         int k = Math.Clamp(_eCount, 1, Seats) - 1;
         EWant = ECupsFor[k];
         _ePuffs = EPuffsFor[k];
-        ELives = ELivesFor[k];
+        ELives = (Coop ? ELivesAi : ELivesFor)[k];
         EDone = 0;
         EVape = 0f;
         foreach (var q in ECups) Array.Clear(q);
@@ -200,7 +200,7 @@ internal sealed partial class LessonMatch
         bool lift = EHas(i) && EOut[i] <= 0f && p.Has(Lifting) && !p.Has(Raised) && !p.Has(Ducked);
         _eLift[i] = lift ? _eLift[i] + dt : 0f;
         bool want = p.Has(Pouring);
-        if (_eLatch[i] && _eSay[i] < 0.02f) _eLatch[i] = false;
+        if (_eLatch[i] && _eSay[i] < 0.5f) _eLatch[i] = false;
         if (!cup.On || _eLatch[i]) { _eTail[i] = 0f; return; }
         bool pour = want && _eLift[i] > 0.2f && cup.T >= 1f;
         if (pour) { _eTail[i] = ETail; _eWantFill[i] = _eSay[i]; }

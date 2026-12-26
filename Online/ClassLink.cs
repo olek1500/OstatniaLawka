@@ -33,7 +33,7 @@ internal sealed partial class ClassLink : IDisposable
     public string Invite => _tunnel.Invite;
     public string ErrorText = "";
     public bool Occupied(int role) => _roles[role] != 0;
-    public bool CanStart => Host && Occupied(Lecturer) && Match.Count > 0;
+    public bool CanStart => Host && Occupied(Lecturer) && Match.Count > 0 && Match.Count <= Places;
     float _send, _opening;
     int _next = 2, _choice = -1;
     byte _round, _callSeq, _callSeat;
@@ -122,7 +122,7 @@ internal sealed partial class ClassLink : IDisposable
 
     void Move(int id, int role)
     {
-        if (Match.Coop && role == Lecturer) return;
+        if (Match.Coop && role == Lecturer || role >= Places && role != Lecturer) return;
         int old = Array.IndexOf(_roles, id);
         if (old < 0 || (Occupied(role) && id != 1)) return;
         (_roles[role], _roles[old]) = (id, _roles[role]);
@@ -131,6 +131,7 @@ internal sealed partial class ClassLink : IDisposable
 
     void Refresh()
     {
+        if (Match.Stage != LessonMatch.Phase.Playing) Squeeze();
         Seat = Array.IndexOf(_roles, 1);
         for (int i = 0; i < Lecturer; i++)
             if (_roles[i] != Match.Class[i].Peer) Match.Class[i] = new LessonMatch.Pupil { Peer = _roles[i] };
@@ -207,7 +208,7 @@ internal sealed partial class ClassLink : IDisposable
     static string Reason(int code) => (No)(code - CloseBase) switch
     {
         No.Code => "Kod jest nieprawidłowy. Skopiuj całe zaproszenie jeszcze raz.",
-        No.Full => "Pokój jest pełny. Gra najwyżej pięć osób.",
+        No.Full => "Pokój jest pełny. Mieści cztery osoby i prowadzącego.",
         No.Running => "Runda już trwa. Dołącz tym samym kodem, gdy się skończy.",
         No.Closed => "Gospodarz zamknął pokój.",
         No.Version => "Gospodarz ma inną wersję gry. Wszyscy muszą mieć tę samą.",
@@ -581,7 +582,7 @@ internal sealed partial class ClassLink : IDisposable
         m.SetLesson(b[35],b[36] != 0);
         m.EventMask = (byte)(b[38] & 15); m.EventRate = (byte)(b[38] >> 4 & 3); m.SnitchOn = (b[38] & 64) != 0;
         m.AloudMask = (byte)(b[AloudAt] & 15);
-        m.Rival = b[37] != 0 && !m.Coop && !m.Special;
+        m.Rival = b[37] != 0 && !m.Special;
         m.Aula = (b[29] & 2) != 0;
         m.Asked = Math.Min(Lecturer, (int)b[30]) - 1;
         m.QuestionId = b[31];

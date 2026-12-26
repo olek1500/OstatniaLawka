@@ -3,29 +3,31 @@
 1. Każdy rozpakowuje cały ZIP do osobnego folderu na swoim komputerze. Uruchom OstatniaLawka.exe. Zostaw cloudflared.exe i folder data obok gry.
 2. Gospodarz wybiera Multiplayer → Utwórz lobby. Gdy zaproszenie będzie gotowe, klika Kopiuj zaproszenie i wysyła kod na prywatnym czacie.
 3. Znajomi wybierają Multiplayer, wklejają cały kod (razem z #) i klikają Dołącz kodem. Nie otwieraj kodu w przeglądarce.
-4. Wybierz wolną ławkę lub prowadzącego. Gospodarz może kliknąć zajętą rolę, żeby zamienić się z graczem. Tylko gospodarz wybiera lekcję, wariant i mapę oraz uruchamia rundę i rewanż. Pozostali widzą jego wybór na bieżąco.
+4. Wybierz wolne miejsce. Gospodarz może kliknąć zajętą rolę, żeby zamienić się z graczem. Tylko gospodarz wybiera mapę i ustawienia oraz uruchamia rundę i rewanż. Pozostali widzą jego wybór na bieżąco.
 
 ## Lobby i wynik
 
-Wszyscy potrzebują tej samej wersji v4 (protokół 10). Gracz z inną wersją nie zajmie miejsca. Pod przyciskami lobby jest krótki opis celu i sterowania dla wybranej lekcji, wariantu i Twojej roli.
+Wszyscy potrzebują tej samej wersji gry. Gracz z inną wersją nie zajmie miejsca. W lobby jest krótki opis celu i sterowania dla wybranej mapy, ustawień i Twojej roli.
 
-| Lekcja | Tryb | Warianty | Mapa |
-| --- | --- | --- | --- |
-| 1. Analiza | Palenie | drużyny, każdy na siebie, wspólnie kontra AI | sala lub aula |
-| 2. Mechanika | Palenie z rzutnikiem | jak w Analizie | sala lub aula |
-| 3. Biblioteka | czytelnia | tylko drużyny | czytelnia |
-| 4. WF | bramkarze i trener | tylko drużyny | boisko |
-| 5. Termodynamika | Palenie z czajnikiem | jak w Analizie | sala lub aula |
-| 6. Automatyka | Palenie z detektorem | jak w Analizie | sala lub aula |
-| 7. Egzamin | Ściąganie | jak w Analizie | sala lub aula |
+| Mapa | Gracze | Kto prowadzi |
+| --- | --- | --- |
+| Sala | 1–4 studentów | gracz albo AI |
+| Biblioteka | 1–4 studentów | zawsze gracz |
+| WF | 1–2 bramkarzy | zawsze trener AI |
+| Wigilia | 1–4 uczniów | gracz albo AI |
 
-- **Drużyny:** prowadzący i 1–4 studentów. Studenci wygrywają, gdy zaliczy co najmniej połowa z nich.
-- **Każdy na siebie:** prowadzący i 2–4 studentów. Wygrywa pierwszy student, który zaliczy.
-- **Wspólnie kontra AI:** 1–4 studentów, prowadzącym steruje gra. Zaliczyć muszą wszyscy, więc jedna wpadka kończy rundę. Przy pięciu osobach ten wariant jest niedostępny.
+Ustawienia sali:
 
-Niedostępnych ustawień nie da się wybrać, a lobby podaje powód. Aula ma siedem poziomów i dwa przejścia ze schodami. Wolne miejsca uzupełniają statyści.
+- **Zadanie:** palenie albo test.
+- **Układ:** sala albo aula. Aula ma siedem poziomów i dwa przejścia ze schodami.
+- **Prowadzi:** gracz albo AI. AI zajmuje miejsce prowadzącego, więc w pokoju mogą być wtedy najwyżej cztery osoby.
+- **Więcej ustawień:** urządzenie (brak, rzutnik, czajnik albo detektor, przy teście zawsze brak), rywalizacja, kapuś, częstość wydarzeń i cztery wydarzenia włączane osobno.
 
-Lekcja trwa do 6 minut. W sali prowadzący wygrywa, gdy studenci nie mogą już zaliczyć albo gdy przed dzwonkiem zapisze całą tablicę. Jeśli nie zdąży, wygrywają studenci. Po rundzie gospodarz wybiera Rewanż albo Rewanż z zamianą ról, który oddaje prowadzenie kolejnej osobie. W lobby to samo robi przycisk Zamień role.
+Domyślnie jest palenie w sali z żywym prowadzącym, kapusiem i wszystkimi wydarzeniami, bez urządzenia i rywalizacji. Zmiana mapy i rewanż nie kasują ustawień. Gdy ustawienia nie da się wybrać, lobby podaje powód. Wolne miejsca uzupełniają statyści.
+
+Runda trwa do 6 minut, a na wigilii niecałe 3,5 minuty. W sali studenci wygrywają, gdy zaliczy co najmniej połowa z nich. Gdy prowadzi AI, muszą zaliczyć wszyscy. Przy rywalizacji potrzeba co najmniej dwóch studentów i wygrywa pierwszy, który zaliczy. Prowadzący wygrywa, gdy studenci nie mogą już zaliczyć albo gdy przed dzwonkiem zapisze całą tablicę. Jeśli nie zdąży, wygrywają studenci.
+
+Po rundzie gospodarz wybiera Rewanż albo Rewanż z zamianą ról, który oddaje prowadzenie kolejnej osobie. W lobby to samo robi przycisk Zamień role. Gdy AI zastąpi gracza, a potem gospodarz wróci do żywego prowadzącego, rolę odzyskuje ta sama osoba.
 
 Esc w trakcie rundy trzeba nacisnąć dwa razy. Wyjście gospodarza kończy sesję wszystkim.
 
@@ -39,7 +41,7 @@ Głos dobiega z miejsca gracza. Szept słychać na sąsiednich ławkach, mowę n
 
 - WASD i mysz służą do chodzenia i rozglądania się. Przy tablicy przytrzymaj LPM i prowadź kredę myszą po śladzie. Puść, żeby się odwrócić. Cała tablica to około 90 sekund pisania.
 - Zaczynasz z losowym kawałkiem kredy (50–100%), a tablica wymaga półtorej. Gdy kreda się skończy, weź nową z szuflady biurka klawiszem E.
-- W trakcie lekcji pojawiają się 3 lub 4 zadania w losowej kolejności: gość przy drzwiach, lista obecności, awaria rzutnika na laptopie i zgaszone światło. Pierwsze przychodzi po 45–60 sekundach, następne 50–90 sekund po zakończeniu poprzedniego. Podejdź do znacznika i naciśnij E. Pominięte zadanie samo mija.
+- W trakcie lekcji pojawiają się wybrane w lobby zadania w losowej kolejności: gość przy drzwiach, lista obecności, awaria rzutnika na laptopie i zgaszone światło. Przy zwykłej częstości pierwsze przychodzi po 45–60 sekundach, a następne 50–90 sekund po zakończeniu poprzedniego. Podejdź do znacznika i naciśnij E. Pominięte zadanie samo mija.
 - Laptop obsługuje się myszą, a hasło wpisuje z klawiatury. Esc pozwala odejść od niego bez utraty postępu.
 - Wyceluj w studenta i użyj PPM, aby go przyłapać. Potrzebujesz dowodu: telefonu albo urządzenia i dymu. Pod ławkę widać dopiero z bliska. Pomyłka blokuje wskazywanie na 4 sekundy.
 - Q odpytuje gracza pod celownikiem raz na 30 sekund. Ma 7 sekund na odpowiedź Z albo X. Błąd lub brak odpowiedzi przyspiesza pisanie na tablicy.
@@ -51,13 +53,13 @@ Głos dobiega z miejsca gracza. Szept słychać na sąsiednich ławkach, mowę n
 - Przytrzymaj 1, wyceluj spluwką i puść. Masz 3 kulki. Trafienie kapusia usypia go na 10 sekund.
 - W otwiera okno i przyspiesza usuwanie dymu do trzech razy.
 
-Trzy lekcje mają własne urządzenie pod klawiszem R:
+Urządzenie wybrane w lobby obsługuje klawisz R:
 
-- **Mechanika:** prowadzący przy biurku kieruje snop rzutnika na rząd ławek. Widać w nim każdy dym, ale ekran zasłania tablicę. Student w snopie może oślepić prowadzącego lusterkiem, a spoza niego krzyknąć „Nieostre!”.
-- **Termodynamika:** student nastawia czajnik, którego para zasłania ławki przy oknie. Wachlowanie pcha ją dalej. Prowadzący wyciąga wtyczkę przy czajniku.
-- **Automatyka:** prowadzący przy biurku uzbraja detektor hałasu, który podejrzewa najgłośniejszą ławkę. Może ją potem skontrolować. Student stuka długopisem, żeby ściągnąć podejrzenie na siebie.
+- **Rzutnik:** prowadzący przy biurku kieruje snop rzutnika na rząd ławek. Widać w nim każdy dym, ale ekran zasłania tablicę. Student w snopie może oślepić prowadzącego lusterkiem, a spoza niego krzyknąć „Nieostre!”.
+- **Czajnik:** student nastawia czajnik, którego para zasłania ławki przy oknie. Wachlowanie pcha ją dalej. Prowadzący wyciąga wtyczkę przy czajniku.
+- **Detektor:** prowadzący przy biurku uzbraja detektor hałasu, który podejrzewa najgłośniejszą ławkę. Może ją potem skontrolować. Student stuka długopisem, żeby ściągnąć podejrzenie na siebie.
 
-## Ściąganie
+## Test
 
 - Klucz jest wspólny, ale telefon każdego studenta ma tylko część odpowiedzi. Resztę trzeba sobie wyszeptać. Gdy ktoś wpadnie, wyjdzie albo odda arkusz, jego pytania przechodzą na pozostałych. Jedyny student ma w telefonie wszystko.
 - Bez mikrofonu: T wybiera osobę, a przytrzymane G i 1–4 pokazuje jej literę na palcach. Trwa to 2,5 sekundy i prowadzący może Cię za to złapać. Nikt nie sprawdza, czy litera jest prawdziwa.
@@ -66,8 +68,9 @@ Trzy lekcje mają własne urządzenie pod klawiszem R:
 
 ## Współpraca i donosy
 
-- **Drużyny i gra z AI:** T wybiera kolegę, G pomaga mu przez 5 sekund. Pomagającego można w tym czasie przyłapać.
-- **Każdy na siebie:** T wybiera rywala, N donosi na niego prowadzącemu. Sam donos nie wystarcza, prowadzący nadal potrzebuje dowodu. Trafny donos daje premię.
+- **Palenie bez rywalizacji:** T wybiera kolegę, G pomaga mu przez 3 sekundy. Pomagającego można w tym czasie przyłapać.
+- **Test:** szept albo litera na palcach, opisane wyżej. Gest widzi cała sala.
+- **Rywalizacja:** T wybiera rywala, N donosi na niego prowadzącemu. Sam donos nie wystarcza, prowadzący nadal potrzebuje dowodu. Trafny donos daje premię. AI po donosie spogląda na wskazaną ławkę.
 - **Gra z AI:** H zagaduje prowadzącego, Y ucisza kapusia, zanim doniesie na kolegę.
 
 ## Biblioteka
@@ -78,8 +81,17 @@ Trzy lekcje mają własne urządzenie pod klawiszem R:
 
 ## WF
 
-- Trener porusza się WASD. Przytrzymaj LPM i puść, żeby strzelić. PPM w trakcie zamachu to zwód. Q to gwizdek na bramkarza z e-papierosem. Do wygranej potrzeba 6 goli.
-- Bramkarze poruszają się A i D. LPM i PPM to rzut w lewo i w prawo, Spacja to wyskok, F to buch. Wygrywają po zebraniu 24 punktów za obrony i buchy albo gdy dotrwają do dzwonka.
+- Gra 1–2 bramkarzy przeciw trenerowi AI, który na zmianę strzela i notuje.
+- Wygrywacie, gdy przed dzwonkiem zrobicie komplet pełnych buchów: 17 w pojedynkę albo po 20 na głowę we dwóch. Osiem goli trenera albo dzwonek oznacza przegraną.
+- Trener, który zobaczy e-papierosa, daje kartkę: 6 sekund bez obrony i jeden buch mniej.
+- A i D ruch, LPM i PPM rzut w lewo i w prawo, Spacja wyskok, F buch. Z e-papierosem w ręce nie da się obronić strzału, więc we dwóch jeden kryje bramkę, a drugi robi buchy.
+
+## Wigilia
+
+- Uczniowie przed dzwonkiem napełniają kubeczki i robią wspólny cel z buchów, a na koniec pozbywają się dymu i odstawiają termos. Termos jest jeden na cały stół, a kubeczki stają przed różnymi osobami.
+- Przytrzymaj 1 i puść przy kresce, żeby nalać. Niedolany kubeczek można dolać, przelany trzeba napełnić od nowa. T podaje termos koledze, na którego patrzysz, R o niego prosi (bez odpowiedzi termos sam przyjedzie po 4 sekundach), H zagaduje opiekuna. LPM wdech, PPM wydech, Ctrl pod stół, F wachlowanie.
+- Wpadka zabiera klasie jedno upomnienie, a złapany przez 10 sekund trzyma ręce na stole. Dowodem jest termos w ręce, świeżo rozlana herbata, urządzenie albo dym. Głośna rozmowa ściąga uwagę AI, ale dowodem nie jest.
+- Opiekun wygrywa, gdy przed dzwonkiem rozda komplet opłatków albo wyczerpie zapas upomnień klasy. Przytrzymane LPM to rozmowa albo opłatek, a w czasie kolędy dyrygowanie z zamkniętymi oczami za dwa opłatki. PPM wskazuje ucznia. Pomyłka kosztuje opłatek i 5 sekund. Gdy prowadzi AI, dzwonek przed zrobieniem celu oznacza przegraną uczniów.
 
 ## Sieć
 

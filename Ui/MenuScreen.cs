@@ -15,7 +15,7 @@ public partial class MenuScreen : UiScreen
     Label _marks = null!, _hint = null!;
     WalletTag _wallet = null!;
     ModePick _mode = null!;
-    const float ListY = 74f, SideX = 62f, SideY = 508f, SideW = 268f, MainH = 62f, BtnH = 46f, Gap = 4f;
+    const float ListY = 74f, SideX = 62f, SideY = 502f, SideW = 268f, MainH = 56f, BtnH = 42f, Gap = 2f;
     float _askLeft;     // tyle jeszcze czeka pytanie „Na pewno?” na przycisku nowej gry
 
     public override void Build()
@@ -38,9 +38,9 @@ public partial class MenuScreen : UiScreen
         _options = Small("Ustawienia", OpenSettings);
         Small("Wyjdź", Bus.RaiseUiQuit);
         _fresh.FocusExited += Forget;
-        // portfel w tym samym wierszu co "Sklepik"
-        _wallet = UiKit.Place(new WalletTag(), 0f, 0f, SideX + SideW - WalletTag.W, SideY + MainH + 2f * BtnH + 3f * Gap, WalletTag.W, WalletTag.H);
-        book.AddChild(_wallet);
+        // portfel siedzi w przycisku "Sklepik", więc jest z nim w jednym wierszu niezależnie od czcionki
+        _wallet = UiKit.Place(new WalletTag(), 1f, 0.5f, -WalletTag.W, -WalletTag.H * 0.5f, WalletTag.W, WalletTag.H);
+        _shop.AddChild(_wallet);
 
         const float px = NotebookSpread.Spine + 34f, pw = 440f;
         _plan = UiKit.Place(new Control { MouseFilter = MouseFilterEnum.Ignore }, 0f, 0f, px, 20f, pw, 760f);
@@ -99,7 +99,7 @@ public partial class MenuScreen : UiScreen
 
     InkButton Small(string text, System.Action act)
     {
-        var b = AddBtn(_side, text, false, act);
+        var b = AddBtn(_side, text, false, act, 22);
         b.CustomMinimumSize = new Vector2(110f, BtnH);
         b.Alignment = HorizontalAlignment.Left;
         return b;
