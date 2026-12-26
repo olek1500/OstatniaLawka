@@ -28,6 +28,7 @@ public sealed class Dev
             if (a.StartsWith("--shots=")) shots = a[8..];
             if (a.StartsWith("--only=")) only = a[7..];
             if (a == "--final") final = true;
+            if (a == "--rytm=0") Bot.Mix = false;
             if (a.StartsWith("--poziom=")) Mode.Now = (Difficulty)Mathf.Clamp(int.Parse(a[9..], CultureInfo.InvariantCulture), 0, 2);
             if (a.StartsWith("--lekcja=")) lv = int.Parse(a[9..], CultureInfo.InvariantCulture) - 1;
             if (a.StartsWith("--bot=")) bot = int.Parse(a[6..], CultureInfo.InvariantCulture);
@@ -111,12 +112,33 @@ public sealed class Dev
         Keys();
     }
 
-    /// Automatyka od połowy, aż hospitant dojdzie do podanego kroku.
+    /// Automatyka od wejścia hospitacji, aż hospitant dojdzie do podanego kroku.
     void Visit(InspectStep step)
     {
         Play(Auto);
-        G.S.TimeLeft = 0.5f * G.Level.Duration + 0.1f;
-        for (int f = 0; f < 60 * 60 && G.H.Step != step; f++) { G.S.Suspicion = 0f; _g.Step(1f / 60f); }
+        G.S.TimeLeft = Inspection.Arrive * G.Level.Duration + 0.1f;
+        for (int f = 0; f < 60 * 60 && (G.H.Step != step || step == InspectStep.Tell && G.H.Feint); f++) { G.S.Suspicion = 0f; _g.Step(1f / 60f); }
+    }
+
+    /// Czeka na początek następnego pisania (zmyłka go nie kończy). Bez podejrzeń i końca czasu.
+    void Fresh()
+    {
+        bool left = false;
+        for (int f = 0; f < 60 * 60 && !(left && G.S.Teacher == TeacherState.Writing); f++) { left |= G.S.Teacher is not (TeacherState.Writing or TeacherState.Pausing); Calm(); }
+    }
+
+    void Calm() { G.S.Suspicion = G.S.Goal = 0f; G.S.GoalReached = false; G.S.TimeLeft = 100f; _g.Step(1f / 60f); }
+
+    /// Zaciąga się na początku tylu pisań z rzędu, a potem spokojnie wypuszcza.
+    void Learn(int n)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            Fresh();
+            Keys(inhale: true); for (int f = 0; f < 110; f++) Calm();
+            Keys(exhale: true); for (int f = 0; f < 240 && G.S.Lung > 0.01f; f++) Calm();
+            Keys();
+        }
     }
 
     /// Obraca głowę gracza o tyle stopni w prawo od tablicy.
@@ -177,7 +199,7 @@ public sealed class Dev
             _g.Step(1f / 60f);
             if (was == G.B.Phase) continue;
             if (G.B.Phase == PitchPhase.Saved) saves++; else if (G.B.Phase == PitchPhase.Goal) goals++; else if (G.B.Phase == PitchPhase.Miss) misses++;
-            else if (G.B.Phase == PitchPhase.OurRun) { ours++; watched |= G.S.Watch > 0.3f; }
+            else if (G.B.Phase == PitchPhase.OurRun) ours++;      // na starcie trener może jeszcze kończyć zerknięcie, liczy się reszta akcji
             if (was == PitchPhase.OurRun) watched |= G.S.Watch > 0.05f;
         }
         Check($"WF: w 400 s obrony={saves} (skoki {jumps}) gole={goals} obok={misses}", saves > 12 && goals < 4 && misses > 0 && jumps > 3);
@@ -193,18 +215,35 @@ public sealed class Dev
         Play(1); Check("po WF wraca sala", !G.B.On && _g.Room.Visible && _g.Students.Visible && _g.Teacher.Visible); _g.ToMenu();
 
         // hospitacja
-        Play(Auto); G.S.TimeLeft = 0.5f * G.Level.Duration + 1f;
-        Check("hospitacja: przed polowa nikogo nie ma", !G.H.Here);
-        int looks = 0; var step = G.H.Step;
-        for (int f = 0; f < 60 * 70 && G.S.Phase == GamePhase.Playing; f++)
+        Play(Auto); G.S.TimeLeft = Inspection.Arrive * G.Level.Duration + 1f;
+        Check("hospitacja: przed jedna trzecia nikogo nie ma", !G.H.Here);
+        int looks = 0, feints = 0, sly = 0; var step = G.H.Step;
+        for (int f = 0; f < 60 * 240 && G.S.Phase == GamePhase.Playing; f++)
         {
             G.S.Suspicion = 0f; Keys(); if (G.S.TimeLeft < 5f) G.S.TimeLeft = 5f; _g.Step(1f / 60f);
             if (G.H.Step == step) continue;
+            if (step == InspectStep.Tell && G.H.Step == InspectStep.Notes) feints++;
             step = G.H.Step;
-            if (step == InspectStep.Watch) looks++;
+            if (step != InspectStep.Watch) continue;
+            looks++;
+            if (G.S.Teacher == TeacherState.Writing) sly++;
         }
-        Check($"hospitacja: przyszedl, siedzi w {G.H.Pos}, zerknal {looks} razy", G.H.Here && looks >= 4 && G.H.Pos.DistanceTo(Inspection.Seat) < 0.01f); _g.ToMenu();
+        Check($"hospitacja: przyszedl, siedzi w {G.H.Pos}, zerknal {looks} razy, z tego {sly} w plecy prowadzacego, zmylek {feints}", G.H.Here && looks >= 12 && sly * 2 > looks && feints > 0 && feints < looks && G.H.Pos.DistanceTo(Inspection.Seat) < 0.01f); _g.ToMenu();
         Play(1); Check("hospitacja: tylko na Automatyce", !G.H.Here && G.H.Gaze == 0f); _g.ToMenu();
+
+        // prowadzący jak regulator
+        Play(Auto); Check("regulator: na starcie spokojny", G.R.On && G.R.Level == 0f && G.R.Write == 1f && G.R.Tell == 1f);
+        Learn(4); float hot = G.R.Level, write = G.R.Write;
+        Check($"regulator: cztery pisania z wdechem podnosza czujnosc ({hot:0.00}, pisze x{write:0.00})", hot > 0.5f && G.R.Streak >= 2 && write < 0.8f && G.R.Tell < 0.85f);
+        Keys(); Fresh(); G.R.Level = 0.9f; Fresh();
+        Check($"regulator: odpuszczone pisanie zbija ja ({G.R.Level:0.00}) i usypia go na nastepne", G.R.Level < 0.4f && G.R.Streak == 0 && G.R.Lull);
+        Fresh(); Check("regulator: uspiony tylko raz", !G.R.Lull && G.R.Level < 0.2f);
+        Play(Auto); Fresh(); Keys(inhale: true); for (int f = 0; f < 60; f++) Calm();
+        _g.Teacher.DebugForce(TeacherState.Pausing); for (int f = 0; f < 15; f++) Calm();
+        Keys(); for (int f = 0; f < 5; f++) Calm();
+        Check($"regulator: wdech puszczony dopiero po ostrzezeniu tez sie liczy ({G.R.Level:0.00})", G.S.Teacher == TeacherState.Pausing && G.R.Level > 0.05f && G.R.Streak == 1);
+        Play(Auto); Check("regulator: nowa lekcja zaczyna od zera", G.R.Level == 0f && G.R.Count < 10); _g.ToMenu();
+        Play(3); Learn(2); Check("regulator: tylko na Automatyce", !G.R.On && G.R.Level == 0f && G.R.Write == 1f && G.R.Tell == 1f && G.R.Sharp == 1f); _g.ToMenu();
     }
 
     /// Przechodzi wszystkie zakończenia do menu i drukuje, czy każde się domyka.
@@ -391,6 +430,7 @@ public sealed class Dev
         _list.Add(("9_wchodzi", () => { Visit(InspectStep.Enter); Aim(60f); }, 1.6f));
         _list.Add(("9_notuje", () => { Visit(InspectStep.Notes); Aim(88f); }, 0.8f));
         _list.Add(("9_patrzy", () => { Visit(InspectStep.Watch); Aim(88f); }, 0.6f));
+        _list.Add(("9_regulator", () => { Play(Auto); Learn(4); }, 0.1f));
         _list.Add(("9_przod", () => Visit(InspectStep.Tell), 0.5f));
         _list.Add(("7_intro", () => { Keys(); _g.StartLevel(Last); }, 1.8f));
         _list.Add(("7_lawka", () => Play(Last), 1f));
@@ -431,12 +471,17 @@ public sealed class Dev
     sealed class Bot
     {
         public float Skill;
+        public static bool Mix = true;      // --rytm=0 wyłącza odpuszczanie: bot zaciąga się przy każdym pisaniu
         float _react, _hold, _target, _think;
-        bool _danger;
+        bool _danger, _rest, _wrote;
         public void Think(float dt)
         {
             var s = G.S;
             Keys();
+            // Na Automatyce lepszy gracz odpuszcza całe pisanie, gdy prowadzący zna już jego rytm.
+            bool writes = s.Teacher is TeacherState.Writing or TeacherState.Pausing;
+            if (writes && !_wrote) _rest = Mix && G.R.On && G.R.Level > Mathf.Lerp(0.8f, 0.52f, Skill) && s.TimeLeft > 12f;
+            _wrote = writes;
             bool away = s.Teacher == TeacherState.Distracted && s.Watch < 0.1f;
             bool dangerNow = (s.Teacher != TeacherState.Writing && !away) || s.SnitchWatching || G.H.Step is InspectStep.Tell or InspectStep.Watch || s.Mod.Crowd > 0f || (G.Event is { Good: false } && G.EventWarn < 1.2f);
             if (s.Teacher == TeacherState.Asking && G.Event is AnswerEvent && s.Lung < 0.05f && !s.Exhaling) { _think += dt; if (_think > 2f) { _think = 0; G.In.Answer = G.Rng.Next(1, 3); } }
@@ -452,7 +497,7 @@ public sealed class Dev
             if (s.Exhaling && s.Lung > 0.01f) { G.In.Exhale = true; return; }
             if (s.Lung > 0.05f && !s.Inhaling && s.VapeRaise < 0.5f) { G.In.Exhale = s.BreathHeld >= _hold; return; }
             if (s.Smoke > Mathf.Lerp(0.5f, 0.28f, Skill)) { G.In.Fan = true; if (Skill > 0.5f && s.WindowCooldown <= 0 && s.WindowOpen < 0.01f && s.Smoke > 0.45f) G.In.WindowPressed = true; return; }
-            if (!s.GoalReached && s.Lung < _target) G.In.Inhale = true;
+            if (!s.GoalReached && s.Lung < _target && !_rest) G.In.Inhale = true;
         }
     }
 
@@ -547,9 +592,11 @@ public sealed class Dev
             _g.Step(1f / 60f);
             var s = G.S;
             peak = Mathf.Max(peak, s.Suspicion);
+            if (G.R.On && s.Phase == GamePhase.Playing) Watch(s);
             if (float.IsNaN(s.Smoke + s.Suspicion + s.Gaze + s.Lung) || s.Lung < -0.001f || s.Lung > 1.001f || s.Gaze is < 0 or > 1.001f || s.Smoke is < 0 or > 1.001f)
                 throw new Exception($"Zły stan: poziom {_lv} próba {_n} lung={s.Lung} gaze={s.Gaze} dym={s.Smoke}");
         }
+        if (G.R.On && G.S.Phase == GamePhase.Caught) _endLevel += G.R.Level;
         _susp += peak; _puffs += G.X.On ? G.X.Right : G.S.Puffs;
         if (G.S.Phase == GamePhase.Won) { _won++; _left += G.S.TimeLeft; _stars += Results.Stars; }
         else if (G.S.Phase == GamePhase.Caught) { _caught++; _why[G.S.CaughtReason] = _why.GetValueOrDefault(G.S.CaughtReason) + 1; }
@@ -558,10 +605,36 @@ public sealed class Dev
         if (++_n < _bot) return;
         string why = "";
         foreach (var (r, c) in _why) why += $" [{c}x {r}]";
-        _log.Add($"skill={_skills[_si]:0.0} poziom={_lv + 1}  wygrane={100f * _won / _bot:0}%  zlapany={100f * _caught / _bot:0}%  czas={100f * _time / _bot:0}%  {(G.X.On ? "dobrych" : "buchy")}={(float)_puffs / _bot:0.0}  zapas={(_won > 0 ? _left / _won : 0):0}s  szczyt={_susp / _bot:0.00}  gwiazdki={(_won > 0 ? _stars / _won : 0):0.0}{why}");
+        _log.Add($"skill={_skills[_si]:0.0} poziom={_lv + 1}  wygrane={100f * _won / _bot:0}%  zlapany={100f * _caught / _bot:0}%  czas={100f * _time / _bot:0}%  {(G.X.On ? "dobrych" : "buchy")}={(float)_puffs / _bot:0.0}  zapas={(_won > 0 ? _left / _won : 0):0}s  szczyt={_susp / _bot:0.00}  gwiazdki={(_won > 0 ? _stars / _won : 0):0.0}{Tuning()}{why}");
         _n = _won = _caught = _time = _puffs = 0; _left = _susp = _stars = 0; _why.Clear();
         if (_just < 0 && ++_lv < Levels.All.Length) return;
         _lv = Math.Max(0, _just); _si++;
+    }
+
+    // Automatyka: jak regulator zachowuje się pod botem
+    float _lvSum, _lvTime, _hotTime, _hotSusp, _coldSusp, _suspWas, _endLevel;
+    int _bouts, _skips;
+    bool _wroteWas, _usedNow;
+
+    void Watch(GameState s)
+    {
+        float d = Mathf.Max(0f, s.Suspicion - _suspWas);
+        bool hot = G.R.Level > RegulatorState.Known, writes = s.Teacher is TeacherState.Writing or TeacherState.Pausing;
+        _suspWas = s.Suspicion;
+        if (d < 0.2f) { if (hot) _hotSusp += d; else _coldSusp += d; }
+        _lvSum += G.R.Level; _lvTime++; if (hot) _hotTime++;
+        if (writes && !_wroteWas) { _bouts++; _usedNow = false; }
+        _usedNow |= writes && s.Inhaling;
+        if (!writes && _wroteWas && !_usedNow) _skips++;
+        _wroteWas = writes;
+    }
+
+    string Tuning()
+    {
+        if (_lvTime == 0f) return "";
+        string t = $"  czujnosc={_lvSum / _lvTime:0.00} powyzej progu={100f * _hotTime / _lvTime:0}% czasu, podejrzenia/min: nad={3600f * _hotSusp / Mathf.Max(1f, _hotTime):0.00} pod={3600f * _coldSusp / Mathf.Max(1f, _lvTime - _hotTime):0.00}, pisan={(float)_bouts / _bot:0.0} bez wdechu={(float)_skips / _bot:0.0}, przy wpadce={_endLevel / Mathf.Max(1, _caught):0.00}";
+        _lvSum = _lvTime = _hotTime = _hotSusp = _coldSusp = _endLevel = 0f; _bouts = _skips = 0;
+        return t;
     }
 
     readonly Dictionary<string, int> _why = new();

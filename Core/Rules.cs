@@ -140,12 +140,13 @@ public sealed class Rules
         s.SensorHeat = s.Mod.Sensor ? Mathf.Clamp(s.SensorHeat + (s.Smoke > 0.35f ? dt / 0.6f : -1.5f * dt), 0f, 1f) : 0f;
 
         _emptySeat = s.Duck > 0.6f && s.Watch > 0.1f ? _emptySeat + dt : Mathf.Max(0f, _emptySeat - 2f * dt);
-        float heat = Heat(s) * s.Watch * G.Level.SuspicionMul;
+        float sharp = G.H.Gaze > teacher ? 1f : G.R.Sharp;
+        float heat = Heat(s) * s.Watch * G.Level.SuspicionMul * sharp;
         if (heat > 0.02f)
         {
             s.Suspicion += heat * dt;
             if (G.H.Gaze > teacher) _blame[Hosp] += heat * dt;
-            else for (int i = 0; i < _heat.Length; i++) _blame[i] += _heat[i] * s.Watch * G.Level.SuspicionMul * dt;
+            else for (int i = 0; i < _heat.Length; i++) _blame[i] += _heat[i] * s.Watch * G.Level.SuspicionMul * sharp * dt;
             _blame[TubeSeen] += _tube * s.Watch * G.Level.SuspicionMul * dt;
             _blame[PhoneSeen] += _phone * s.Watch * G.Level.SuspicionMul * dt;
             _calm = 0;

@@ -19,6 +19,7 @@ public partial class Game : Node3D
     public readonly Exam Exam_ = new();
     public Inspection Inspect = null!;
     public Inspector Inspector = null!;
+    public readonly Regulator Regulator = new();
     public Football Match = null!;
     public Pitch Pitch = null!;
     public Footballers Players = null!;
@@ -62,7 +63,7 @@ public partial class Game : Node3D
         Players = new Footballers { Name = "Zawodnicy" };
         Coach = new Coach { Name = "Trener" };
         Pub = new PubRoom { Name = "Knajpa" };
-        _modules = new IModule[] { Events, Exam_, Player, Smoke, Room, Students, Teacher, Inspect, Inspector, Match, Pitch, Players, Coach, Shop, Pub, Finale, Hud, Sound };
+        _modules = new IModule[] { Events, Exam_, Player, Smoke, Room, Students, Teacher, Regulator, Inspect, Inspector, Match, Pitch, Players, Coach, Shop, Pub, Finale, Hud, Sound };
         foreach (var m in _modules) if (m is Node n) AddChild(n);
         foreach (var m in _modules) m.Build();
         Teacher.ChalkTip = Room.ChalkTip;
@@ -262,6 +263,7 @@ public partial class Game : Node3D
             Room.Tick(dt);
             Students.Tick(dt);
             Teacher.Tick(dt);
+            Regulator.Tick(dt);
         }
         Inspect.Tick(dt);
         Inspector.Tick(dt);

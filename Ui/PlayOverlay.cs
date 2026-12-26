@@ -4,7 +4,7 @@ namespace OstatniaLawka;
 
 /// Wszystko, co widać w trakcie lekcji. Elementy stoją przy krawędziach, środek kadru zostaje wolny.
 /// Układ zależy od lekcji: w sali cel, okno i płuca, na egzaminie karta odpowiedzi zamiast celu i płuca bliżej rogu (środek zajmuje telefon),
-/// na WF podgląd boiska zamiast okna i zeszytu.
+/// na WF podgląd boiska zamiast okna i zeszytu, na Automatyce pod celem wykres czujności prowadzącego.
 public partial class PlayOverlay : Control
 {
     readonly ToastNote[] _toasts = new ToastNote[2];
@@ -19,6 +19,7 @@ public partial class PlayOverlay : Control
     ShotArrow _arrow = null!;
     SnitchMark _snitch = null!;
     InspectorMark _inspector = null!;
+    RegulatorCard _regulator = null!;
     SubtitleStrip _subs = null!;
     ItemCard _tube = null!, _pouches = null!;
     SensorCard _sensor = null!;
@@ -51,6 +52,7 @@ public partial class PlayOverlay : Control
         _snitch = UiKit.Place(new SnitchMark(), 1f, 0f, -SnitchMark.W - 18f, 164f, SnitchMark.W, SnitchMark.H);
         _sensor = UiKit.Place(new SensorCard(), 1f, 0f, -SensorCard.W - 18f, 278f, SensorCard.W, SensorCard.H);
         _inspector = UiKit.Place(new InspectorMark(), 1f, 0f, -InspectorMark.W - 18f, 414f, InspectorMark.W, InspectorMark.H);
+        _regulator = UiKit.Place(new RegulatorCard(), 0f, 0f, 26f, 26f + GoalCard.H + 18f, RegulatorCard.W, RegulatorCard.H);
         _tube = new ItemCard { Kind = ItemId.Tube };
         _pouches = UiKit.Place(new ItemCard { Kind = ItemId.Pouches }, 1f, 1f, -ItemCard.W - 26f, -ItemCard.H - 26f, ItemCard.W, ItemCard.H);
         _aim = UiKit.Place(new AimMark(), 0.5f, 0.5f, -AimMark.Box * 0.5f, -AimMark.Box * 0.5f, AimMark.Box, AimMark.Box);
@@ -58,7 +60,7 @@ public partial class PlayOverlay : Control
         _question = new QuestionCard();
         _paper = UiKit.Place(new ExamCard(), 0f, 0f, 26f, 26f, ExamCard.W, ExamCard.H);
         _hint = UiKit.Place(new ExamHint(), 0.5f, 1f, -ExamHint.W * 0.5f, -ExamHint.H - 14f, ExamHint.W, ExamHint.H);
-        foreach (var c in new Control[] { _aim, _arrow, _paper, _hint, _goal, _bell, _lung, _window, _ball, _snitch, _sensor, _inspector, _tube, _pouches, _banner, _question }) _live.AddChild(c);
+        foreach (var c in new Control[] { _aim, _arrow, _paper, _hint, _goal, _bell, _lung, _window, _ball, _snitch, _sensor, _inspector, _regulator, _tube, _pouches, _banner, _question }) _live.AddChild(c);
         StackItems();
 
         _eyes = UiKit.Place(new TeacherEyes(), 0.5f, 0f, -TeacherEyes.W * 0.5f, 0f, TeacherEyes.W, TeacherEyes.H);
@@ -146,6 +148,7 @@ public partial class PlayOverlay : Control
         _ball.Reset();
         _arrow.Reset();
         _inspector.Reset();
+        _regulator.Reset();
         _hint.Reset(cfg);
         _goal.Reset(cfg);
         _bell.Reset(cfg);
@@ -228,6 +231,7 @@ public partial class PlayOverlay : Control
             _sensor.Tick(dt);
             _snitch.Tick();
             _inspector.Tick();
+            _regulator.Tick();
             _aim.Tick(dt);
         }
         _lung.Tick(dt);

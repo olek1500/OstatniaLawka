@@ -11,7 +11,8 @@ public sealed record LevelConfig
     public int Index;                           // kolejność lekcji, od 0
     public int Set;                             // wystrój sali, głos i pula pytań, 0..4
     public Place Where;                         // sala albo boisko
-    public bool Inspector;                      // w połowie przychodzi hospitant
+    public bool Inspector;                      // po jednej trzeciej lekcji przychodzi hospitant
+    public bool Adaptive;                       // prowadzący uczy się rytmu gracza (Regulator)
     public string Subject = "", Tagline = "";
     public float Duration = 90;                 // sekundy lekcji
     public float GainPerPuff = 0.2f;            // przyrost celu za pełny buch
@@ -96,9 +97,9 @@ public static class Levels
             Talks = new[] { ("Panie doktorze, a gdzie jest slajd ósmy?", "A był siódmy?"), ("Czy to się zawsze zgadza?", "Na papierze tak."), ("Pan ma dwa różne buty.", "Układ niejednorodny. Dalej.") },
             Says = new[] { ("spozniony", "O, dzień dobry. To ja się spóźniłem?"), ("kartkowka", "Karteczki! Mam pytania... gdzieś.") },
             Voice = "entropia", CaughtLines = new[] { "To nie jest para wodna. Znam się na parze.", "Aha! Czyli to nie ja przypaliłem.", "Proces nieodwracalny, proszę pana." } },
-        new() { Index = 4, Set = 3, Subject = "Automatyka", Tagline = "Na suficie czujnik dymu, a w połowie przyjdzie hospitacja.", Inspector = true,
-            Duration = 105, GainPerPuff = 0.15f, WriteMin = 4.3f, WriteMax = 7.2f, TellTime = 0.8f, TurnTime = 0.45f, ScanMin = 1.8f, ScanMax = 3.2f,
-            FakeChance = 0.35f, WalkChance = 0.28f, WalkSpeed = 1.45f, SuspicionMul = 0.8f, SmokeDecayMul = 1.15f, Snitch = true,
+        new() { Index = 4, Set = 3, Subject = "Automatyka", Tagline = "Prowadzący uczy się twojego rytmu, a z tyłu siada hospitacja.", Inspector = true, Adaptive = true,
+            Duration = 110, GainPerPuff = 0.165f, WriteMin = 5.4f, WriteMax = 8.4f, TellTime = 1f, TurnTime = 0.45f, ScanMin = 1.5f, ScanMax = 2.7f,
+            FakeChance = 0.3f, WalkChance = 0.22f, WalkSpeed = 1.45f, Snitch = true,
             Signature = "czujnik", Events = new[] { ("prad", 1f), ("telefon", 0.8f), ("radiowezel", 0.8f), ("odpowiedz", 0.8f), ("golab", 0.6f), ("pytanie", 0.6f) },
             Look = new("dr hab. Sprzężenie", C("2f5d50"), C("dfe7df"), C("26332e"), C("1f1a17"), HairStyle.Side, true, true, true, false),
             Board = new[] { "G(s) = k / (T·s + 1)", "u = Kp·e + Ki·∫e dt + Kd·ė", "1 + G(s)·H(s) = 0", "Re(s) < 0  ⇒  stabilny" },

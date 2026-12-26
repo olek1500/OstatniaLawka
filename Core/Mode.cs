@@ -27,6 +27,10 @@ public static class Mode
     public static float Flight => Pick(1.2f, 1f, 0.88f);        // WF: jak długo leci strzał
     public static float High => Pick(0.12f, 0.28f, 0.42f);      // WF: część strzałów pod poprzeczkę, do których trzeba skoczyć
 
+    public static float Learn => Pick(0.65f, 1f, 1.2f);         // Automatyka: jak szybko prowadzący łapie rytm gracza
+    public static float Sly => Pick(0.35f, 0.6f, 0.7f);         // hospitacja: jak często zerka akurat, gdy prowadzący wraca do tablicy
+    public static float Nod => Pick(1.2f, 1f, 0.88f);           // hospitacja: jak długo ostrzega przed spojrzeniem
+
     /// Lekcja przeliczona na wybrany tryb. Zawsze od oryginału z Levels.All, więc podanie już przeliczonej niczego nie psuje.
     /// Sceny spoza planu zajęć (napisy, "pięć lat później") wracają bez zmian.
     public static LevelConfig Apply(LevelConfig c)

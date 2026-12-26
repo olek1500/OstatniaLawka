@@ -114,8 +114,8 @@ public sealed class EventDirector : IModule
             return;
         }
 
-        // Hospitacja nie jest losowa: przychodzi w połowie lekcji, gdy tylko nic innego nie trwa.
-        if (G.Level.Inspector && !_inspected && s.TimeLeft < 0.5f * G.Level.Duration)
+        // Hospitacja nie jest losowa: przychodzi po jednej trzeciej lekcji, gdy tylko nic innego nie trwa.
+        if (G.Level.Inspector && !_inspected && s.TimeLeft < Inspection.Arrive * G.Level.Duration)
         {
             _inspected = true;
             Announce(_all["hospitacja"]);

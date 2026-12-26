@@ -63,6 +63,8 @@ public partial class Teacher : Node3D, IModule
     float _talk, _sayAt = -1f;
     const float SuspectFrom = 0.45f;   // od tylu podejrzeń mówi już o ostatniej ławce
     string _lastLine = "";
+    const string TunedLine = "Zwiększam częstotliwość próbkowania pana.";
+    bool _tuned;                       // Automatyka: powiedział już, że zna rytm gracza
     float _lineIn = -1f;               // za ile powie kwestię lekcji, gdy najpierw prosił o telefon
     bool _said;
 
@@ -133,6 +135,7 @@ public partial class Teacher : Node3D, IModule
         CollectCards();
         _lastLine = "";
         _lineIn = -1f;
+        _tuned = false;
         _yaw = _headYaw = _headAim = _headPitch = 0f;
         Vector3 tip = Chalk();
         _pos = new Vector3(WantX(tip), 0f, Layout.TeacherWriteZ);
@@ -342,7 +345,7 @@ public partial class Teacher : Node3D, IModule
 
     void BeginWriting(float scratch)
     {
-        _writeLeft = G.Rand(_cfg.WriteMin, _cfg.WriteMax);
+        _writeLeft = G.R.WriteTime(_cfg, _st is TeacherState.TurningBack or TeacherState.Walking);
         if (_alert) { _writeLeft = 0.35f; }
         _scratch = scratch;
         _stepping = false;
@@ -407,7 +410,7 @@ public partial class Teacher : Node3D, IModule
             if (_writeLeft <= 0f)
             {
                 bool fake = !_alert && G.Chance(_cfg.FakeChance);
-                BeginPausing(_alert ? 0.45f * _cfg.TellTime : _cfg.TellTime, fake);
+                BeginPausing(_alert ? 0.45f * _cfg.TellTime : _cfg.TellTime * G.R.Tell, fake);
             }
         }
     }
@@ -486,8 +489,9 @@ public partial class Teacher : Node3D, IModule
     {
         _extended = 0f;
         _scanLeft = G.Rand(_cfg.ScanMin, _cfg.ScanMax);
-        PlanScan(_scanLeft, _alert);
-        if (_alert) _attn = _cfg.TurnTime + 1.2f;
+        bool knows = G.R.On && G.R.Level > RegulatorState.Known;      // zna rytm: patrzy od razu na ostatnią ławkę
+        PlanScan(_scanLeft, _alert || knows);
+        if (_alert || knows) _attn = _cfg.TurnTime + (_alert ? 1.2f : 1.8f * G.R.Level);
         _alert = false;
         _yaw0 = _yaw;
         _yaw1 = _yaw0 + Mathf.PosMod(FacingClass() - _yaw0, Tau);
@@ -525,7 +529,7 @@ public partial class Teacher : Node3D, IModule
     void BeginScanning()
     {
         if (_struck > 0f) { _sayAt = -1f; Say(StruckLines[G.Rng.Next(StruckLines.Length)]); }
-        else _sayAt = _phase == GamePhase.Playing && _cfg.ScanLines.Length > 0 && G.Chance(0.5f) ? G.Rand(0.2f, 0.45f) * _scanLeft : -1f;
+        else _sayAt = _phase == GamePhase.Playing && _cfg.ScanLines.Length > 0 && (Tuned || G.Chance(0.5f)) ? G.Rand(0.2f, 0.45f) * _scanLeft : -1f;
         Go(TeacherState.Scanning);
         _dur = _scanLeft;
     }
@@ -1938,9 +1942,13 @@ public partial class Teacher : Node3D, IModule
     /// Usta ruszają się przy każdej kwestii, także rzuconej przez zdarzenie.
     void OnSaid(string line) => _talk = Mathf.Max(Voices.Length(Voices.Teacher(line)), Mathf.Clamp(0.35f + line.Length * 0.045f, 0.4f, 3.4f));
 
+    /// Właśnie rozgryzł rytm gracza i jeszcze się tym nie pochwalił.
+    bool Tuned => !_tuned && G.R.On && G.R.Level > RegulatorState.Known;
+
     void SayScanLine()
     {
         if (_talk > 0.1f) return;                 // nie wchodzi sam sobie w słowo
+        if (Tuned) { _tuned = true; _lastLine = TunedLine; Say(TunedLine); return; }
         var lines = G.S.Suspicion > SuspectFrom && _cfg.SuspectLines.Length > 0 ? _cfg.SuspectLines : _cfg.ScanLines;
         int n = lines.Length;
         int i = G.Rng.Next(n);

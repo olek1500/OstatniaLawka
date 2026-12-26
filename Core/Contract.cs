@@ -265,6 +265,7 @@ public static class G
     public static readonly ExamState X = new();
     public static readonly PitchState B = new();
     public static readonly InspectState H = new();
+    public static readonly RegulatorState R = new();
     public static Random Rng = new(1);
     /// Trwające albo zapowiedziane zdarzenie losowe (null = nic). EventWarn > 0 oznacza, że dopiero nadchodzi.
     public static GameEvent? Event;
