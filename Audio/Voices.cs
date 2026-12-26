@@ -19,6 +19,11 @@ public static class Voices
     public static AudioStream? Shop(string line) => Find("krysia", line);
     public static AudioStream? Radio(string line) => Find("radio", line);
 
+    /// Szept kumpla z ławki obok.
+    public static AudioStream? Buddy(string line) => Find("kumpel", line);
+    /// Gracz. Odzywa się tylko w zakończeniach.
+    public static AudioStream? You(string line) => Find("ty", line);
+
     public static AudioStream? Student(string line)
     {
         foreach (var who in Pupils) if (Find(who, line) is { } w) return w;

@@ -314,8 +314,9 @@ public sealed class Library : IModule
     void Say(string[] lines)
     {
         if (_sayCd > 0f || lines.Length == 0) return;
-        _sayCd = 2.2f;
-        Bus.RaiseTeacherSaid(lines[_line++ % lines.Length]);
+        string line = lines[_line++ % lines.Length];
+        _sayCd = Mathf.Max(2.2f, Voices.Length(Voices.Teacher(line)) + 0.4f);     // nie wchodzi sama sobie w słowo
+        Bus.RaiseTeacherSaid(line);
     }
 
     /// Odkłada zwroty: bierze książki spod lady i idzie między regały.

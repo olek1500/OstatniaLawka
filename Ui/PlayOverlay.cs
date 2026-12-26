@@ -258,6 +258,11 @@ public partial class PlayOverlay : Control
         if (Visible) _subs.Student(text, Mathf.Max(SubtitleStrip.Hold, Voices.Length(Voices.Student(text)) + 0.8f));
     }
 
+    public void BuddyLine(string text)
+    {
+        if (Visible) _subs.Student(text, Mathf.Max(SubtitleStrip.Hold, Voices.Length(Voices.Buddy(text)) + 0.8f), "Kumpel:");
+    }
+
     public void RadioLine(string text)
     {
         if (Visible) _subs.Radio(text, Mathf.Max(Mathf.Max(SubtitleStrip.Hold, text.Length / 14f), Voices.Length(Voices.Radio(text)) + 2.3f));

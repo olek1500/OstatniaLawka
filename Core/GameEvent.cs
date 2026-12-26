@@ -167,7 +167,7 @@ public sealed class DraughtEvent : GameEvent
     {
         G_.Room.Draught();
         G_.Smoke.Gust(1f);
-        G_.Teacher.Focus(Layout.DoorPos, 3f, "Proszę zamknąć te drzwi.");
+        G_.Teacher.Focus(Layout.DoorPos, 3f, G.Level.Say(Id, "Proszę zamknąć te drzwi."));
     }
     public override void Tick(float dt) => G.S.Mod.SmokeDecay = 5f;
     public override void End() { G_.Room.SetDoor(false); G_.Teacher.EndFocus(); }
