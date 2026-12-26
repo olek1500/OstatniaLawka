@@ -443,7 +443,9 @@ internal sealed partial class LessonMatch
     void EveTutorRead(byte[] b, int at)
     {
         EWafers = b[at]; EQuota = b[at + 1]; EFalse = b[at + 2];
-        ETalkTo = b[at + 3] - 1; ETalk = b[at + 4] / 255f; ETurn = b[at + 5] / 100f;
+        int to = b[at + 3] - 1;
+        ETalkTo = to is >= 0 and < PartyPlan.Guests or >= EStudentAt and < EStudentAt + Seats or ECarolAt ? to : -1;     // zepsuty pakiet nie może wskazać nieistniejącej osoby
+        ETalk = b[at + 4] / 255f; ETurn = b[at + 5] / 100f;
         ECarol = b[at + 6] / 20f; ECarolIn = b[at + 7] / 50f;
         ETask = (PartyTask)Math.Min(b[at + 8], (byte)PartyTask.Rest);
         ESpot = Math.Min(b[at + 9] & 15, PartyPlan.Spots.Length - 1); EFocus = b[at + 9] >> 4 & 3;
