@@ -47,7 +47,7 @@ public sealed partial class Dev
 
     public void Frame(float dt)
     {
-        if (_final) { RunSave(); RunExam(); RunParty(); RunTerm(); RunFinales(); RunGufer(); RunArrival(); _g.GetTree().Quit(); _final = false; return; }
+        if (_final) { RunSave(); RunExam(); RunParty(); RunTerm(); RunFinales(); RunGufer(); RunArrival(); RunFieldSmoke(); _g.GetTree().Quit(); _final = false; return; }
         if (_shots != null) ShotFrame();
         else if (_bot > 0) BotFrame();
     }
@@ -64,6 +64,34 @@ public sealed partial class Dev
 
     /// Numery lekcji w testach: 0 Analiza, 1 Mechanika, 2 Biblioteka, 3 WF, 4 Termodynamika, 5 Automatyka, 6 Wigilia, 7 Egzamin.
     const int Lib = 2, Wf = 3, Auto = 5, Xmas = 6, Last = 7;
+
+    // WF online: mierzymy tempo zaniku masy dymu. Widoczność chmury (tanh)
+    // nie jest proporcjonalna do masy, więc próg 50% po sekundzie był mylący.
+    static void RunFieldSmoke()
+    {
+        foreach (var seats in new[] { new[] { 0, 1 }, new[] { 1, 3 } })
+        foreach (int seat in seats)
+        {
+            (float mass, float cloud) Smoke(bool fan)
+            {
+                var match = new LessonMatch();
+                foreach (int i in seats) match.Class[i].Peer = i + 2;
+                match.SetLesson(Wf, true);
+                match.Start();
+                var pupil = match.Class[seat];
+                pupil.High = 1f;
+                match.FieldFeed(seat, new ClassPad { Flags = fan ? LessonMatch.Fanning : (byte)0 });
+                for (int frame = 0; frame < 60; frame++) match.Step(1f / 60f);
+                return (pupil.High, pupil.Cloud);
+            }
+
+            var still = Smoke(false);
+            var waved = Smoke(true);
+            float ratio = MathF.Log(waved.mass) / MathF.Log(still.mass);
+            bool ok = still.mass < 1f && waved.mass > 0f && waved.cloud < still.cloud && MathF.Abs(ratio - 3f) < 0.01f;
+            GD.Print($"{(ok ? "OK  " : "BLAD")} WF online: bramka {(seat == seats[0] ? 1 : 2)}, miejsce {seat + 1}, tempo rozwiewania dymu x{ratio:0.00}");
+        }
+    }
 
     // ---------- egzamin ----------
     /// Trzyma telefon, aż przyjdzie odpowiedź na bieżące pytanie.
