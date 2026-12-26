@@ -456,8 +456,7 @@ public partial class OnlineRoom : Node3D
             return (teacher ? "Podstempluj wszystkie karty do dzwonka albo rozdaj sali komplet upomnień. Słuchaj, skąd bulgocze.\nWASD ruch · LPM stempluj za ladą · PPM przyłap z bliska · E podnieś książkę"
                 : "Zbierzcie wspólny cel z buchów, zanim skończą się upomnienia. Rzucona książka odciąga bibliotekarza od lady.\nLPM wdech · PPM wydech · Ctrl pod ławkę · F wachluj · 1 przytrzymaj i puść, by rzucić książką") + "\n" + voice;
         if (m.Level == 3)
-            return (teacher ? $"Strzel {LessonMatch.FGoalsNeed} goli przed dzwonkiem. Gwizdek karze bramkarza z e-papierosem.\nWASD ruch · LPM przytrzymaj i puść, by strzelić · PPM w zamachu to zwód · Q gwizdek"
-                : $"Zbierzcie {LessonMatch.FPtsNeed} punktów za obrony i buchy albo dotrwajcie do dzwonka. {LessonMatch.FGoalsNeed} goli kończy mecz.\nA / D ruch · LPM / PPM rzut w lewo / w prawo · Spacja wyskok · F buch") + "\n" + voice;
+            return LessonMatch.FieldBrief + "\n" + voice;
 
         string aim = teacher
             ? m.ExamMode ? "Zapisz tablicę pytaniami przed dzwonkiem i łap ściągających." : "Zapisz całą tablicę przed dzwonkiem i łap palących na gorącym uczynku."
@@ -486,7 +485,7 @@ public partial class OnlineRoom : Node3D
     {
         if (m.Level == 2) return m.StacksResult();
         if (m.Level == 3)
-            return (m.TeacherWon ? "Trener strzelił komplet goli." : m.Left <= 0f ? "Bramka wytrzymała do dzwonka." : "Bramkarze zebrali komplet punktów.") + "\n" + m.FieldResult();
+            return m.FieldResult();
         string why = m.End switch
         {
             LessonMatch.Ending.Bell => m.TeacherWon ? "Dzwonek. Tablica zapisana, a zaliczeń za mało." : "Dzwonek. Prowadzący nie zdążył zapisać tablicy.",
