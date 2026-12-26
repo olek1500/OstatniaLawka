@@ -46,7 +46,7 @@ public partial class OnlineRoom
 
         _guSay = new Label3D
         {
-            Text = "Psst! Masz dziennik 3B?", FontSize = 44, PixelSize = 0.004f, OutlineSize = 12, Visible = false,
+            Text = "Psst! Masz listę obecności?", FontSize = 44, PixelSize = 0.004f, OutlineSize = 12, Visible = false,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Modulate = new Color("fff3b0"),
         };
         root.AddChild(_guSay);

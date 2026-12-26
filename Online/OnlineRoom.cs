@@ -164,7 +164,7 @@ public partial class OnlineRoom : Node3D
         _playing = true;
         _round = link.Round;
         // Sala z wybranej lekcji, z kapusiem i bez prowadzącego AI.
-        var cfg = Levels.All[link.Match.ExamMode ? 5 : 0] with { Board = Array.Empty<string>(), Duration = LessonMatch.Duration, GainPerPuff = LessonMatch.Gain, Snitch = true };
+        var cfg = Levels.All[link.Match.ExamMode ? 6 : 0] with { Board = Array.Empty<string>(), Duration = LessonMatch.Duration, GainPerPuff = LessonMatch.Gain, Snitch = true };
         _game.ResetFor(cfg);
         _game.Teacher.Visible = false;
         SeatClass(link);

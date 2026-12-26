@@ -67,7 +67,8 @@ public partial class AudioDirector : Node3D, IModule
     AudioStreamWav[] _cloth = null!, _type = null!;                                   // egzamin
     AudioStreamWav _buzz = null!, _cross = null!, _paperIn = null!, _focus = null!;
     AudioStreamWav[] _kick = null!, _shout = null!, _whistle = null!, _turf = null!;  // boisko
-    AudioStreamWav _gloves = null!, _applause = null!, _net = null!, _groan = null!, _fence = null!;
+    AudioStreamWav _gloves = null!, _applause = null!, _net = null!, _groan = null!, _fence = null!, _leap = null!;
+    AudioStreamWav[] _flop = null!;                                                   // lądowanie bramkarza: 0 na nogi, 1 na bok
     AudioStreamWav[] _heel = null!, _scrib = null!;                                   // hospitant
     AudioStreamWav _sit = null!, _penDown = null!, _mugs = null!;
     readonly ConcurrentQueue<(byte[] pcm, bool loop, Action<AudioStreamWav> set)> _fresh = new();
@@ -75,7 +76,7 @@ public partial class AudioDirector : Node3D, IModule
 
     AudioStreamPlayer[] _flatPool = null!;
     AudioStreamPlayer3D[] _spacePool = null!;
-    AudioStreamPlayer _ui = null!;
+    AudioStreamPlayer _ui = null!, _krysia = null!;
     Loop _rookIn = null!, _rookOut = null!, _inhale = null!, _exhale = null!, _windIn = null!, _windOut = null!, _room = null!, _hum = null!, _drone = null!, _bass = null!, _brush = null!;
     Loop _phone = null!, _crackle = null!, _gale = null!, _murmur = null!, _fan = null!, _hiss = null!, _boil = null!, _snore = null!, _purr = null!, _cafe = null!;
     Loop _city = null!, _run = null!, _whiz = null!, _pub = null!, _pubTune = null!;
@@ -96,7 +97,7 @@ public partial class AudioDirector : Node3D, IModule
     int _clockN, _clockDiv, _flapIdx, _seatRow;
     bool _tock, _armed5, _armed8, _puffed, _goalDone;
 
-    /// Dźwięk na później. Pos == null: płasko, bez kierunku. OfEvent: przepada razem ze zdarzeniem.
+    /// Dźwięk na później. Pos == null: płasko, bez kierunku. OfEvent: przepada razem ze zdarzeniem albo z końcem lekcji.
     readonly record struct Cue(double Due, AudioStreamWav? Snd, Vector3? Pos, float Db, float Pitch, float Unit, bool OfEvent);
     readonly List<Cue> _cues = new();
     double _now, _hurtAt = -1;
@@ -114,7 +115,7 @@ public partial class AudioDirector : Node3D, IModule
     ItemId? _hover;
     float _lap, _lapGap, _loadWas, _typeT;          // egzamin: telefon na kolanach
     bool _lapOut;
-    float _rush, _shoutT;                           // boisko: 0..1 jak bardzo biegną na nas; kiedy ktoś znów krzyknie
+    float _rush, _ours, _shoutT;                    // boisko: 0..1 jak bardzo biegną na nas; 0..1 atak naszych; kiedy ktoś znów krzyknie
     float _guestPath, _guestT;                      // hospitant: droga od ostatniego kroku, chwila do notatki
     Vector3 _guestAt;
     bool _guestFoot, _pubOn;
@@ -152,17 +153,21 @@ public partial class AudioDirector : Node3D, IModule
         Bus.PouchTaken += OnPouch;
         Bus.BuyResult += OnBuyResult;
         Bus.UiShopHover += OnShopHover;
+        Bus.ShopSaid += OnShopSaid;
         Bus.ExamAnswer += OnExamAnswer;
         Bus.ExamWriting += OnExamWriting;
         Bus.ExamMarked += OnExamMarked;
         Bus.BallKicked += OnBallKicked;
         Bus.Pitch += OnPitch;
+        Bus.KeeperJumped += OnKeeperJumped;
         Bus.Inspector += OnInspector;
+        HookLibrary();
     }
 
     public override void _ExitTree()
     {
         System.Threading.Volatile.Write(ref _quit, true);
+        Voices.Unload();
         Bus.PhaseChanged -= OnPhase;
         Bus.TeacherChanged -= OnTeacher;
         Bus.TeacherSaid -= OnTeacherSaid;
@@ -187,12 +192,15 @@ public partial class AudioDirector : Node3D, IModule
         Bus.PouchTaken -= OnPouch;
         Bus.BuyResult -= OnBuyResult;
         Bus.UiShopHover -= OnShopHover;
+        Bus.ShopSaid -= OnShopSaid;
         Bus.ExamAnswer -= OnExamAnswer;
         Bus.ExamWriting -= OnExamWriting;
         Bus.ExamMarked -= OnExamMarked;
         Bus.BallKicked -= OnBallKicked;
         Bus.Pitch -= OnPitch;
+        Bus.KeeperJumped -= OnKeeperJumped;
         Bus.Inspector -= OnInspector;
+        UnhookLibrary();
     }
 
     static void BuildBuses()
@@ -300,6 +308,7 @@ public partial class AudioDirector : Node3D, IModule
         for (int i = 0; i < _spacePool.Length; i++) _spacePool[i] = NewSpace(SfxBus, 5f);
         _ui = new AudioStreamPlayer { Bus = SfxBus, Stream = _pen, VolumeDb = -6f };   // poza listą pauzy: klika też w menu pauzy
         AddChild(_ui);
+        _krysia = NewFlat(SfxBus);
 
         _inhale = NewLoop(inhale, NewFlat(SfxBus), 22f, 28f);
         _rookIn = NewLoop(inhale, NewSpace(SfxBus, 11f), 16f, 24f);
@@ -332,7 +341,8 @@ public partial class AudioDirector : Node3D, IModule
         _whiz = NewLoop(null, NewSpace(AmbientBus, 2.5f), 16f, 20f);
         _pub = NewLoop(null, NewFlat(AmbientBus), 1.3f, 1.8f);
         _pubTune = NewLoop(null, NewFlat(MusicBus), 1f, 1.8f);
-        _evLoops = new[] { _phone, _crackle, _gale, _murmur, _fan, _hiss, _boil };
+        LibraryLoops();
+        _evLoops = new[] { _phone, _crackle, _gale, _murmur, _fan, _hiss, _boil, _copier };
         _phone.Position = PhonePos;
         _crackle.Position = Layout.SpeakerPos;
         _gale.Position = Layout.PlayerWindow;
@@ -423,6 +433,8 @@ public partial class AudioDirector : Node3D, IModule
         One(SynthPitch.Net, w => _net = w);
         One(SynthPitch.Groan, w => _groan = w);
         One(SynthPitch.Fence, w => _fence = w);
+        One(SynthPitch.Leap, w => _leap = w);
+        _flop = Bank(2, SynthPitch.Flop);
         _heel = Bank(2, SynthPitch.Heel);
         _scrib = Bank(2, SynthPitch.Scribble);
         One(SynthPitch.ChairSit, w => _sit = w);
@@ -430,6 +442,7 @@ public partial class AudioDirector : Node3D, IModule
         Long(SynthPitch.PubLoop, _pub);
         Long(SynthPitch.PubTune, _pubTune);
         One(SynthPitch.Mugs, w => _mugs = w);
+        RenderLibrary(Long, (make, set) => One(make, set), (n, make) => Bank(n, make));
 
         int next = -1;
         void Work()
@@ -558,6 +571,7 @@ public partial class AudioDirector : Node3D, IModule
     {
         if (to == GamePhase.Paused) { Hold(true); return; }
         if (from == GamePhase.Paused) Hold(false);
+        if (from == GamePhase.Shop) _krysia.Stop();
         if (to is GamePhase.Caught or GamePhase.TimeUp or GamePhase.Won) CloseEvent();
         _pubOn = false;
         Outdoors(Field);
@@ -612,10 +626,12 @@ public partial class AudioDirector : Node3D, IModule
     void OnTeacherSaid(string text)
     {
         if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
-        _teacherVoice.Say(text, BossPitch, Field ? 1f : -3f, G.S.Phase == GamePhase.Caught ? 0.55f : 0f);   // trener woła przez pół boiska
+        if (Voices.Teacher(text) is { } spoken) { _teacherVoice.Play(spoken, Field ? 6f : 4f, 0.15f); return; }
+        if (Hushed(text)) return;
+        _teacherVoice.Say(text, BossPitch, Field ? 1f : Reading && G.S.Phase != GamePhase.Caught ? LibrarianDb : -3f, G.S.Phase == GamePhase.Caught ? 0.55f : 0f);   // trener woła przez pół boiska
     }
 
-    static float BossPitch => Field ? CoachVoice : VoicePitch[Mathf.Clamp(G.Level.Set, 0, VoicePitch.Length - 1)];
+    static float BossPitch => Field ? CoachVoice : Reading ? LibrarianVoice : VoicePitch[Mathf.Clamp(G.Level.Set, 0, VoicePitch.Length - 1)];
 
     /// Skąd mówi młodzież w scenach końcowych: następca ze swojej ławki, a znajomi (przy drzwiach, w knajpie) stamtąd, gdzie patrzy kamera.
     static Vector3 StageVoice()
@@ -630,6 +646,7 @@ public partial class AudioDirector : Node3D, IModule
         if (_hurtAt == _now) return;                           // "Ała!" zagrało już przy trafieniu
         // Pytanie pada w Begin(), czyli przed EventStarted; wszystko inne mówi kapuś.
         _studentAt = _ev == "pytanie" && !_evOn ? AskerPos : Phases.Away(G.S.Phase) ? StageVoice() : SnitchPos;
+        if (Voices.Student(text) is { } spoken) { _studentVoice.Play(spoken, 1f, 0f); return; }
         _studentVoice.Say(text, 1.62f, -5f, 0f);
     }
 
@@ -663,6 +680,7 @@ public partial class AudioDirector : Node3D, IModule
 
     Vector3 RandomSeat()
     {
+        if (Reading) return ReaderSeat();
         int col = _rng.Next(3);
         _seatRow = (_seatRow + 1 + _rng.Next(3)) % 4;
         if (col == Layout.PlayerCol && _seatRow == Layout.PlayerRow) col = 1;
@@ -729,6 +747,10 @@ public partial class AudioDirector : Node3D, IModule
                 _evNext = 1.14f;                                                                          // lampa zapala się, gdy ekran zjedzie
                 At(_slide, RoomFx.BeamFrom, -8f, 0.85f, 4f);                                          // rzutnik startuje
                 break;
+            case "ksero":
+                _copier.Target = 0.75f;
+                At(_slide, LibraryPlan.Copier, -3f, 0.7f, 5f);
+                break;
         }
     }
 
@@ -746,6 +768,7 @@ public partial class AudioDirector : Node3D, IModule
             case "prad": At(_powerUp, CeilingPos, -7f, 1f, 6f); break;
             case "golab": At(_wings, Layout.PigeonPos + new Vector3(-0.6f, 0.4f, 0f), -8f, R(1.05f, 1.15f), 2.2f); break;
             case "slajdy": At(_slide, RoomFx.BeamFrom, -8f, 0.8f, 4f); break;
+            case "ksero": At(_slide, LibraryPlan.Copier, -4f, 0.62f, 5f); break;
             case "czajnik": At(_kettleOff, Layout.KettlePos, -5f, R(0.97f, 1.03f), 2f); break;
         }
     }
@@ -800,6 +823,7 @@ public partial class AudioDirector : Node3D, IModule
         {
             case "pytanie":
                 // student brnie dalej, prowadzący co chwilę potakuje
+                if (G.Event is StudentQuestionEvent { Voiced: true }) break;                              // prawdziwe głosy same prowadzą rozmowę
                 if (_studentVoice.Busy || _evT > 7f) { _evNext = 0.18f; break; }
                 if (_evNext > 0f) break;
                 if (_evN++ % 2 == 0)
@@ -865,6 +889,7 @@ public partial class AudioDirector : Node3D, IModule
     void OnAnnounced(string text)
     {
         if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
+        if (Voices.Radio(text) is { } spoken) { _radioVoice.Play(spoken, 7f, 1.5f); return; }
         _radioVoice.Say(text, 0.95f, 0f, 1.5f, 48);                                                        // po gongu
     }
 
@@ -995,12 +1020,12 @@ public partial class AudioDirector : Node3D, IModule
         return sum / 4f;
     }
 
-    /// Okrzyk zawodnika. word: numer z SynthPitch.Shout, 0-3 wołają atakujący, 4-5 obrona.
+    /// Okrzyk zawodnika. word: numer z SynthPitch.Shout, 0-3 wołają atakujący, 4-5 obrona. Opóźniony przepada, gdy lekcja się skończy.
     void Shout(int man, int word, float db, float delay = 0f)
     {
         var at = G.B.Men[man].Pos + ManMouth;
         float pitch = ManPitch[man] * R(0.97f, 1.04f);
-        if (delay > 0f) Later(delay, _shout[word], at, db, pitch, 9f, false);
+        if (delay > 0f) Later(delay, _shout[word], at, db, pitch, 9f);
         else At(_shout[word], at, db, pitch, 9f);
     }
 
@@ -1014,20 +1039,22 @@ public partial class AudioDirector : Node3D, IModule
     }
 
     /// Tło boiska. Gracz z vape'em przy ustach ma usłyszeć akcję, zanim ją zobaczy: rośnie tupot, a okrzyki gęstnieją i zbliżają się.
+    /// Atak naszych brzmi podobnie, ale zostaje daleko: tupot ledwo głośniejszy niż w spokojnej grze, wołają tylko nasi i ciszej.
     void TickField(GameState s, float dt)
     {
         if (!Field) { _city.Target = _run.Target = _whiz.Target = 0f; return; }
         var b = G.B;
         bool play = s.Phase == GamePhase.Playing, live = s.Phase != GamePhase.Caught;                      // po złapaniu wszyscy stoją i patrzą
-        bool attack = play && b.Phase == PitchPhase.Attack, shot = play && b.Phase == PitchPhase.Shot;
+        bool attack = play && b.Phase == PitchPhase.Attack, shot = play && b.Phase == PitchPhase.Shot, away = play && b.Phase == PitchPhase.OurRun;
         float k = Mathf.Clamp(b.Time / Mathf.Max(0.1f, b.Length), 0f, 1f);
         float rush = shot ? 1f : attack ? Mathf.Lerp(0.55f, 1f, k) : 0f;
         _rush = MeshKit.Damp(_rush, rush, rush > _rush ? 4f : 1.5f, dt);
+        _ours = MeshKit.Damp(_ours, play && b.Phase is PitchPhase.OurRun or PitchPhase.OurShot or PitchPhase.OurGoal ? 1f : 0f, 1.5f, dt);
 
         _city.Target = 0.15f;
-        _run.Position = Middle(0);
-        _run.Target = live ? Mathf.Lerp(0.28f, 0.95f, _rush) : 0f;
-        _run.Pitch = 0.92f + 0.22f * _rush;
+        _run.Position = Middle(0).Lerp(Middle(1), _ours);
+        _run.Target = live ? Mathf.Max(Mathf.Lerp(0.28f, 0.95f, _rush), Mathf.Lerp(0.28f, 0.42f, _ours)) : 0f;
+        _run.Pitch = 0.92f + 0.22f * _rush + 0.06f * _ours;
         _whiz.Position = b.Ball;                               // świst idzie za piłką, więc słychać, w który róg
         _whiz.Target = shot ? 0.15f + 0.75f * k * k : 0f;
         _whiz.Pitch = 0.85f + 0.5f * k;
@@ -1040,6 +1067,11 @@ public partial class AudioDirector : Node3D, IModule
             bool ours = _rng.Next(4) == 0;
             Shout((ours ? 4 : 0) + _rng.Next(4), ours ? 4 + _rng.Next(2) : _rng.Next(4), Mathf.Lerp(-5f, 0f, _rush));
             _shoutT = Mathf.Lerp(0.62f, 0.34f, _rush) * R(0.8f, 1.2f);
+        }
+        else if (away)
+        {
+            Shout(4 + _rng.Next(4), k > 0.6f && _rng.Next(2) == 0 ? 9 : _rng.Next(4), Mathf.Lerp(-7f, -4f, k));
+            _shoutT = Mathf.Lerp(0.85f, 0.45f, k) * R(0.85f, 1.15f);
         }
         else
         {
@@ -1070,7 +1102,7 @@ public partial class AudioDirector : Node3D, IModule
                 break;
             case PitchPhase.Saved:
                 Flat(_gloves, 1f, R(0.95f, 1.05f));
-                Later(0.28f, _applause, Middle(1) + ManMouth, 2f, R(0.97f, 1.04f), 10f, false);
+                Later(0.28f, _applause, Middle(1) + ManMouth, 2f, R(0.97f, 1.04f), 10f);
                 Shout(4 + _rng.Next(4), 7, -3f, 0.42f);
                 _shoutT = 2.6f;
                 break;
@@ -1085,7 +1117,42 @@ public partial class AudioDirector : Node3D, IModule
                 Later(0.22f, _fence, new Vector3(1.1f * b.Target.X, Mathf.Max(0.3f, b.Target.Y), PitchState.LineZ + 3f), 0f, R(0.94f, 1.06f), 4f, false);
                 _shoutT = 2.2f;
                 break;
+            case PitchPhase.OurRun:
+                // Jeden długi głos i żadnego gwizdka. Atak na nas zaczyna się gwizdkiem i dwoma krótkimi głosami naraz.
+                Shout(4 + _rng.Next(4), 8, -5f);
+                _shoutT = 0.95f;
+                break;
+            case PitchPhase.OurShot:
+                _shoutT = 1.5f;                                // wszyscy patrzą za piłką
+                break;
+            case PitchPhase.OurGoal:
+                // Radość dolatuje z drugiego końca boiska: przy uchu jest o jakieś 8 dB cichsza niż akcja pod naszą bramką.
+                int star = Mathf.Max(4, b.Shooter);
+                At(_net, b.Target + new Vector3(0f, 0f, -0.9f), 0f, R(0.92f, 1f), 9f);
+                Shout(star, 6, 0f, 0.12f);
+                Shout(4 + (star + 1) % 4, 6, -1f, 0.34f);
+                Shout(4 + (star + 2) % 4, 6, -2f, 0.55f);
+                Shout(4 + (star + 3) % 4, 7, -1f, 1.1f);
+                Later(0.45f, _applause, Middle(1) + ManMouth, 2f, R(0.97f, 1.04f), 10f);
+                Later(0.7f, _whistle[2], G.S.TeacherHead, -7f, 1f, 9f);
+                _shoutT = 3.6f;
+                break;
+            case PitchPhase.OurMiss:
+                if (b.HeldFar) At(_gloves, b.Target, 1f, R(0.78f, 0.84f), 9f);
+                Later(b.HeldFar ? 0.3f : 0.12f, _groan, Middle(1) + ManMouth, -1f, R(1.02f, 1.1f), 10f);
+                _shoutT = 2.4f;
+                break;
         }
+    }
+
+    /// Skok bramkarza, czyli gracza. Źródło stoi metr od głowy, przy murawie, po stronie skoku: w położonym kadrze samo przechodzi do dolnego ucha.
+    void OnKeeperJumped(int side, bool landed)
+    {
+        if (!Field) return;
+        var at = G.S.CameraPos + new Vector3(0.45f * side, -0.87f, -0.2f);
+        if (!landed) At(_leap, at, side == 0 ? -10f : -8f, (side == 0 ? 1.08f : 1f) * R(0.96f, 1.04f), 1f);
+        else if (side == 0) At(_flop[0], at, -9f, R(0.94f, 1.06f), 1f);
+        else At(_flop[1], at, -1f, R(0.94f, 1.04f), 1f);
     }
 
     // ---------- hospitacja ----------
@@ -1217,12 +1284,25 @@ public partial class AudioDirector : Node3D, IModule
         else Flat(_knock, -4f, R(0.96f, 1.03f));
     }
 
+    bool _krysiaSpeaks;
+
+    void OnShopSaid(string text)
+    {
+        _krysiaSpeaks = false;
+        if (_burst > BurstLimit || Voices.Shop(text) is not { } spoken) return;
+        _krysiaSpeaks = true;
+        _krysia.Stream = spoken;
+        _krysia.VolumeDb = -3f;
+        _krysia.Play();
+    }
+
     void OnShopHover(ItemId? id)
     {
         if (id == _hover) return;
         _hover = id;
         if (id == null || _hoverT > 0f || G.S.Phase != GamePhase.Shop) return;
         _hoverT = 0.8f;
+        if (_krysiaSpeaks) return;                         // ma prawdziwy głos, "mhm" z syntezy by gryzło
         Flat(Pick(_mhm), -15f, R(1.62f, 1.82f));
     }
 
@@ -1244,7 +1324,7 @@ public partial class AudioDirector : Node3D, IModule
         _clockT = 0.5f; _clockN = -1; _clockDiv = 1;
         _armed5 = _armed8 = true;
         _puffed = _goalDone = false;
-        _rush = _guestPath = 0f;
+        _rush = _ours = _guestPath = 0f;
         _shoutT = R(1f, 2.5f);
         _guestT = 1f;
         _guestAt = G.H.Pos;
@@ -1264,6 +1344,7 @@ public partial class AudioDirector : Node3D, IModule
         TickRoom(s, dt);
         TickField(s, dt);
         TickGuest(s, dt);
+        TickLibrary(s);
         TickTension(s, dt);
         TickEvent(s, dt);
         TickItems(s, dt);
@@ -1583,6 +1664,7 @@ public partial class AudioDirector : Node3D, IModule
         readonly AudioStreamPlayer3D[] _mouth;
         readonly Random _rng;
         readonly List<(int snd, float gap, float pitch)> _line = new();
+        AudioStream? _clip;                                 // nagranie, które czeka na swoją kolej
         int _i, _flip;
         float _t, _db;
 
@@ -1594,7 +1676,17 @@ public partial class AudioDirector : Node3D, IModule
         {
             _line.Clear();
             _i = 0;
+            _clip = null;
             foreach (var p in _mouth) p.Stop();
+        }
+
+        /// Prawdziwe nagranie zamiast sylab.
+        public void Play(AudioStream clip, float db, float delay)
+        {
+            Stop();
+            _clip = clip;
+            _db = db;
+            _t = delay;
         }
 
         static int Vowel(char c) => c switch
@@ -1652,6 +1744,17 @@ public partial class AudioDirector : Node3D, IModule
         public void Tick(float dt, Vector3 pos)
         {
             foreach (var p in _mouth) p.Position = pos;
+            if (_clip != null)
+            {
+                if ((_t -= dt) > 0f) return;
+                var one = _mouth[0];
+                one.Stream = _clip;
+                one.PitchScale = 1f;
+                one.VolumeDb = _db;
+                one.Play();
+                _clip = null;
+                return;
+            }
             if (_i >= _line.Count) return;
             _t -= dt;
             if (_t > 0f) return;

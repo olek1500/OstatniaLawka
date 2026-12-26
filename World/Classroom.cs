@@ -28,20 +28,24 @@ public partial class Classroom : Node3D, IModule
     static readonly float[] LitWindows = { 0.12f, 0.2f, 0.4f, 0.75f, 1f };
 
     readonly System.Random _vis = new(77);
+    Node3D _lesson = null!;
     int _lvl;
     float _time;
 
     public void Build()
     {
         var b = new ClassroomProps.Batch();
+        var l = new ClassroomProps.Batch();                    // to, co znika, gdy lekcja jest w czytelni
+        _lesson = MeshKit.Pivot(this, Vector3.Zero, "Lekcja");
         BuildLight();
         BuildShell(b);
         BuildWindows(b);
-        BuildFurniture(b);
-        BuildBoard(b);
+        BuildFurniture(b, l);
+        BuildBoard(l);
         BuildClock(b);
-        BuildEvents(b);
+        BuildEvents(l);
         b.Flush(this);
+        l.Flush(_lesson);
         BuildOutside();
         Bus.WindowRequested += OnWindowRequested;
         Bus.SensorAlarm += OnSensorAlarm;
@@ -58,6 +62,7 @@ public partial class Classroom : Node3D, IModule
     {
         _lvl = Mathf.Clamp(cfg.Set, 0, SunY.Length - 1);
         if (_snowfall != null) _snowfall.Visible = true;
+        _lesson.Visible = cfg.Where != Place.Library;
         ResetEvents(cfg);
         ResetWindow();
         SetupBoardText(cfg);
@@ -196,7 +201,8 @@ public partial class Classroom : Node3D, IModule
 
     // ================= meble =================
 
-    void BuildFurniture(ClassroomProps.Batch b)
+    /// Ławki po lewej i na środku stoją też w czytelni (b), reszta tylko na lekcji (l).
+    void BuildFurniture(ClassroomProps.Batch b, ClassroomProps.Batch l)
     {
         var r = new System.Random(21);
         var top = ClassroomProps.DeskTopMaterial();
@@ -205,14 +211,15 @@ public partial class Classroom : Node3D, IModule
             {
                 float x = Layout.DeskX[c], z = Layout.DeskZ[k];
                 bool mine = c == Layout.PlayerCol && k == Layout.PlayerRow;
-                ClassroomProps.Desk(b, x, z, top, !mine && r.Next(2) == 0, !mine);
+                var to = c == 2 || (c, k) == (0, 0) ? l : b;
+                ClassroomProps.Desk(to, x, z, top, !mine && r.Next(2) == 0, !mine);
                 float yaw = mine ? 0f : -5f + 10f * (float)r.NextDouble();
-                ClassroomProps.Chair(b, V(x, 0f, z + Layout.SeatBehindDesk), yaw);
+                ClassroomProps.Chair(to, V(x, 0f, z + Layout.SeatBehindDesk), yaw);
                 if (mine) ClassroomProps.PlayerDeskDetails(b, this);
-                else ClassroomProps.DeskClutter(b, x, z, !((c, k) is (0, 0) or (1, 0) or (2, 3)), r);
+                else ClassroomProps.DeskClutter(to, x, z, !((c, k) is (0, 0) or (1, 0) or (2, 3)), r);
             }
-        ClassroomProps.TeacherDesk(b, top);
-        ClassroomProps.Chair(b, V(Layout.TeacherDesk.X + 0.2f, 0f, Layout.TeacherDesk.Z - 0.47f), 172f); // poza zasięgiem skrzydła drzwi
+        ClassroomProps.TeacherDesk(l, top);
+        ClassroomProps.Chair(l, V(Layout.TeacherDesk.X + 0.2f, 0f, Layout.TeacherDesk.Z - 0.47f), 172f); // poza zasięgiem skrzydła drzwi
     }
 
     // ================= tablica =================
@@ -238,7 +245,7 @@ public partial class Classroom : Node3D, IModule
     void BuildBoard(ClassroomProps.Batch b)
     {
         var size = Layout.BoardSize;
-        _board = MeshKit.Pivot(this, Layout.BoardCenter, "Tablica");
+        _board = MeshKit.Pivot(_lesson, Layout.BoardCenter, "Tablica");
         MeshKit.Add(_board, new QuadMesh { Size = size }, ClassroomProps.BoardMaterial(), Vector3.Zero);
 
         const float f = 0.07f, d = 0.075f;

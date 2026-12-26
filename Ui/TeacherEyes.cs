@@ -7,7 +7,7 @@ namespace OstatniaLawka;
 /// Gdy coś odwróci jego uwagę, oczy uciekają w bok, a gdy gapi się cała sala, obok wyskakują małe pary oczu.
 /// Obok kreda, która skrobie tylko wtedy, gdy prowadzący naprawdę pisze.
 /// Na egzaminie i na WF (Loud) gracz patrzy gdzie indziej, więc stan widać też kątem oka: żółta kartka = przestał pisać, czerwona = patrzy.
-/// Na WF zamiast kredy skacze piłka: trener ogląda grę, a nie bramkę.
+/// Na WF zamiast kredy skacze piłka: trener ogląda grę, a nie bramkę. W bibliotece stuka pieczątka albo książki idą na półkę.
 public partial class TeacherEyes : Control
 {
     public const float W = 356f, H = 140f;
@@ -83,6 +83,8 @@ public partial class TeacherEyes : Control
         DrawEye(new Vector2(112f, 55f) + shake, -1f);
         DrawEye(new Vector2(220f, 55f) + shake, 1f);
         if (_chalk > 0.05f && G.B.On) DrawBall(new Vector2(311f, 52f));
+        else if (_chalk > 0.05f && G.L.On && G.L.Carried > 0) DrawShelf(new Vector2(311f, 52f));
+        else if (_chalk > 0.05f && G.L.On) DrawStamp(new Vector2(311f, 52f));
         else if (_chalk > 0.05f) DrawChalk(new Vector2(311f, 52f));
         else if (_idle > 0.05f) DrawSign(new Vector2(311f, 52f));
 
@@ -191,6 +193,47 @@ public partial class TeacherEyes : Control
         float t = _frame % 6 / 6f, hop = 4f * t * (1f - t);
         DrawLine(c + new Vector2(-9f - 9f * hop, 27f), c + new Vector2(9f + 9f * hop, 27f), new Color(UiKit.InkSoft, 0.6f * _chalk), 3f, true);
         UiKit.Football(this, c + new Vector2(0f, 8f - 24f * hop), 17f, _frame * 0.35f, ink);
+    }
+
+    /// Pieczątka podnosi się i uderza w kartę.
+    void DrawStamp(Vector2 c)
+    {
+        var ink = new Color(UiKit.Ink, _chalk);
+        float t = Mathf.Clamp(G.L.Stamp / 0.95f, 0f, 1f), up = 20f * Mathf.Sin(Mathf.Pi * t);
+        var card = new[] { c + new Vector2(-25f, 26f), c + new Vector2(25f, 26f), c + new Vector2(21f, 15f), c + new Vector2(-21f, 15f) };
+        DrawColoredPolygon(card, new Color(UiKit.PaperWhite, _chalk));
+        UiKit.Outline(this, card, ink, 2f);
+        var o = c + new Vector2(0f, 17f - up);
+        DrawLine(c + new Vector2(-9f, 20f), c + new Vector2(9f, 20f), new Color(UiKit.RedPen, _chalk), 3f, true);
+        var foot = new[] { o + new Vector2(-14f, 0f), o + new Vector2(14f, 0f), o + new Vector2(14f, -8f), o + new Vector2(-14f, -8f) };
+        var neck = new[] { o + new Vector2(-4f, -8f), o + new Vector2(4f, -8f), o + new Vector2(5f, -20f), o + new Vector2(-5f, -20f) };
+        foreach (var (p, col) in new[] { (neck, new Color("c98a4b")), (foot, new Color("8c5a36")) })
+        {
+            DrawColoredPolygon(p, new Color(col, _chalk));
+            UiKit.Outline(this, p, ink, 2f);
+        }
+        DrawCircle(o + new Vector2(0f, -25f), 8f, new Color(new Color("c9584c"), _chalk));
+        DrawArc(o + new Vector2(0f, -25f), 8f, 0f, Mathf.Tau, 18, ink, 2.2f, true);
+        if (t > 0.16f) return;
+        foreach (float s in new[] { -1f, 1f }) DrawLine(c + new Vector2(s * 20f, 8f), c + new Vector2(s * 28f, 2f), ink, 2.2f, true);
+    }
+
+    /// Książki stoją na półce, a jedna właśnie się wsuwa.
+    void DrawShelf(Vector2 c)
+    {
+        var ink = new Color(UiKit.Ink, _chalk);
+        DrawLine(c + new Vector2(-28f, 24f), c + new Vector2(28f, 24f), ink, 3.4f, true);
+        float push = Mathf.Max(0f, 1f - _frame % 12 / 7f);
+        Color[] cover = { new("5fa39a"), new("e0a83c"), new("c9584c"), new("6f86b8") };
+        for (int i = 0; i < cover.Length; i++)
+        {
+            float h = 30f + 5f * (i * 3 % 4), x = -26f + i * 13f;
+            float lift = i == 2 ? 22f * push : 0f;
+            var p = new[] { c + new Vector2(x, 23f - lift), c + new Vector2(x + 11f, 23f - lift), c + new Vector2(x + 11f, 23f - h - lift), c + new Vector2(x, 23f - h - lift) };
+            DrawColoredPolygon(p, new Color(cover[i], _chalk));
+            UiKit.Outline(this, p, ink, 2f);
+            DrawLine(p[3] + new Vector2(2.5f, 7f), p[2] + new Vector2(-2.5f, 7f), ink, 1.8f, true);
+        }
     }
 
     void DrawChalk(Vector2 c)

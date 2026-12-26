@@ -19,16 +19,20 @@ public partial class Game : Node3D
     public readonly Exam Exam_ = new();
     public Inspection Inspect = null!;
     public Inspector Inspector = null!;
+    public readonly Regulator Regulator = new();
     public Football Match = null!;
     public Pitch Pitch = null!;
     public Footballers Players = null!;
     public Coach Coach = null!;
+    public Library Desk = null!;
+    public ReadingRoom Reading = null!;
+    public Librarian Librarian = null!;
     public PubRoom Pub = null!;
     public readonly Rules Rules = new();
 
     IModule[] _modules = Array.Empty<IModule>();
     Vector2 _look;
-    bool _windowPressed, _pouchPressed;
+    bool _windowPressed, _pouchPressed, _jumpPressed;
     int _answer, _mark;
     int _pending = -1; // lekcja, na którą idziemy po wyjściu ze sklepiku; -1 = menu
     float _phaseTime;
@@ -58,9 +62,10 @@ public partial class Game : Node3D
         Player.Cam.Current = true;
         ToMenu();
     }
+    TestMode? _test;    // tylko z testuj.bat
 
     /// Na pierwszej lekcji dłużej, bo gracz czyta sterowanie. Spacja lub Enter pomija.
-    static float IntroTime => G.Level.Index == 0 ? 7f : 4.5f;
+    static float IntroTime => G.Level.Index == 0 || G.Level.Where == Place.Library ? 7f : 4.5f;
 
     public override void _Ready()
     {
@@ -68,6 +73,7 @@ public partial class Game : Node3D
         _dev = Dev.FromArgs(this);
         SaveData.ReadOnly = _dev != null;
         if (_dev == null) SaveData.Load();
+        if (_dev == null && TestMode.Wanted) _test = new TestMode(this);
         G.Rng = new Random(_dev?.Seed ?? System.Environment.TickCount);
 
         Player = new PlayerRig { Name = "Gracz" };
@@ -86,11 +92,15 @@ public partial class Game : Node3D
         Pitch = new Pitch { Name = "Boisko" };
         Players = new Footballers { Name = "Zawodnicy" };
         Coach = new Coach { Name = "Trener" };
+        Desk = new Library(this);
+        Reading = new ReadingRoom { Name = "Czytelnia" };
+        Librarian = new Librarian { Name = "Bibliotekarka" };
         Pub = new PubRoom { Name = "Knajpa" };
-        _modules = new IModule[] { Events, Exam_, Player, Smoke, Room, Students, Teacher, Inspect, Inspector, Match, Pitch, Players, Coach, Shop, Pub, Finale, Hud, Sound };
+        _modules = new IModule[] { Events, Exam_, Player, Smoke, Room, Students, Teacher, Regulator, Inspect, Inspector, Match, Pitch, Players, Coach, Desk, Reading, Librarian, Shop, Pub, Finale, Hud, Sound };
         foreach (var m in _modules) if (m is Node n) AddChild(n);
         foreach (var m in _modules) m.Build();
         Teacher.ChalkTip = Room.ChalkTip;
+        Teacher.Desk = Desk;
         Player.Students = Students;
         Player.Teacher = Teacher;
         Shop.ReturnCam = Player.Cam;
@@ -112,6 +122,7 @@ public partial class Game : Node3D
         Bus.UiMenu += ToMenu;
         Bus.UiQuit += () => { SaveData.Save(); GetTree().Quit(); };
 
+        _test?.Build();
         ApplySettings();
         ToMenu();
         _dev?.Start();
@@ -150,12 +161,13 @@ public partial class Game : Node3D
 
     void ResetAll(LevelConfig cfg)
     {
-        G.Level = cfg;
+        G.Level = cfg = Mode.Apply(cfg);
         var s = G.S;
         s.TimeLeft = cfg.Duration;
         s.Suspicion = s.Goal = 0;
         s.Score = s.Combo = s.Puffs = 0;
         s.CaughtReason = "";
+        s.CaughtLine = cfg.CaughtLines.Length > 0 ? cfg.CaughtLines[0] : "";
         s.GoalReached = false;
         s.Watch = s.SensorHeat = 0;
         Rules.Reset();
@@ -163,7 +175,7 @@ public partial class Game : Node3D
         // Boisko stoi w tym samym miejscu co sala, więc naraz widać tylko jedno.
         bool pitch = cfg.Where == Place.Pitch;
         Room.Visible = Students.Visible = !pitch;
-        if (pitch) Teacher.Visible = false;
+        if (cfg.Where != Place.Room) Teacher.Visible = false;
         Player.Cam.Environment = Pitch.Env;
     }
 
@@ -190,12 +202,15 @@ public partial class Game : Node3D
         SetPhase(GamePhase.Intro);
     }
 
+    int _caughtN = (int)(Time.GetTicksUsec() % 3);     // kolejne wpadki dostają kolejne kwestie
+
     public void SetPhase(GamePhase p)
     {
         var old = G.S.Phase;
         G.S.Phase = p;
+        if (p == GamePhase.Caught && G.Level.CaughtLines.Length > 0) G.S.CaughtLine = G.Level.CaughtLines[_caughtN++ % G.Level.CaughtLines.Length];
         if (!(old == GamePhase.Paused && p == GamePhase.Playing)) _phaseTime = 0;
-        _windowPressed = _pouchPressed = false;
+        _windowPressed = _pouchPressed = _jumpPressed = false;
         _answer = _mark = 0;
         _look = Vector2.Zero;
         bool capture = p is GamePhase.Playing or GamePhase.Intro or GamePhase.Ending;
@@ -209,11 +224,13 @@ public partial class Game : Node3D
         if (_online != null) { _online.Handle(e); return; }
         if (_dev != null) return;
         if (e is InputEventMouseMotion mm && Input.MouseMode == Input.MouseModeEnum.Captured) _look += mm.Relative;
+        if (_test != null && _test.Key(e)) { GetViewport().SetInputAsHandled(); return; }
         var phase = G.S.Phase;
         if (phase == GamePhase.Ending && e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Finale.Skip();
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
         if (k.PhysicalKeycode == Key.Q) _windowPressed = true;
         else if (k.PhysicalKeycode == Key.Key2) _pouchPressed = true;
+        else if (phase == GamePhase.Playing && G.B.On && k.PhysicalKeycode == Key.Space) _jumpPressed = true;
         else if (phase == GamePhase.Playing && G.X.On && k.PhysicalKeycode is Key.A or Key.B or Key.C or Key.D) _mark = 1 + (int)(k.PhysicalKeycode - Key.A);
         else if ((phase is GamePhase.Playing or GamePhase.Ending) && (k.PhysicalKeycode is Key.A or Key.Left)) _answer = 1;
         else if ((phase is GamePhase.Playing or GamePhase.Ending) && (k.PhysicalKeycode is Key.D or Key.Right)) _answer = 2;
@@ -242,12 +259,13 @@ public partial class Game : Node3D
         i.Look = _look; _look = Vector2.Zero;
         i.WindowPressed = _windowPressed; _windowPressed = false;
         i.PouchPressed = _pouchPressed; _pouchPressed = false;
+        i.JumpPressed = _jumpPressed; _jumpPressed = false;
         i.Answer = _answer; _answer = 0;
         i.Mark = _mark; _mark = 0;
         i.Tube = Input.IsPhysicalKeyPressed(Key.Key1) || Input.IsMouseButtonPressed(MouseButton.Middle);
         bool space = Input.IsPhysicalKeyPressed(Key.Space);
         i.Phone = G.X.On && space;
-        i.Inhale = Input.IsMouseButtonPressed(MouseButton.Left) || space && !G.X.On;
+        i.Inhale = Input.IsMouseButtonPressed(MouseButton.Left) || space && !G.X.On && !G.B.On;
         i.Move = (Input.IsPhysicalKeyPressed(Key.D) || Input.IsPhysicalKeyPressed(Key.Right) ? 1f : 0f) - (Input.IsPhysicalKeyPressed(Key.A) || Input.IsPhysicalKeyPressed(Key.Left) ? 1f : 0f);
         i.Exhale = Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsPhysicalKeyPressed(Key.E);
         i.Duck = Input.IsPhysicalKeyPressed(Key.Ctrl) || Input.IsPhysicalKeyPressed(Key.S);
@@ -282,8 +300,12 @@ public partial class Game : Node3D
         {
             Room.Tick(dt);
             Students.Tick(dt);
-            Teacher.Tick(dt);
+            if (!G.L.On) Teacher.Tick(dt);
+            Regulator.Tick(dt);
         }
+        Desk.Tick(dt);
+        Reading.Tick(dt);
+        Librarian.Tick(dt);
         Inspect.Tick(dt);
         Inspector.Tick(dt);
         Match.Tick(dt);
@@ -296,6 +318,7 @@ public partial class Game : Node3D
         if (G.S.Phase == GamePhase.Intro && _phaseTime >= IntroTime) SetPhase(GamePhase.Playing);
         else if (G.S.Phase == GamePhase.Playing)
         {
+            _test?.BeforeRules();
             var next = Rules.Tick(dt);
             if (next == GamePhase.Won && Rules.Clean && (SaveData.Seen(EndingKind.Zastepstwo) || SaveData.Seen(EndingKind.Piwo))) PlayFinale(EndingKind.Rzucilem);
             else if (next != GamePhase.Playing)

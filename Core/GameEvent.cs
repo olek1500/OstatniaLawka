@@ -35,14 +35,17 @@ public sealed class PhoneEvent : GameEvent
     public override bool Good => true;
     public override float Warn => 0.6f;
     public override float Length => 6f;
-    public override void Begin() => G_.Teacher.Focus(G_.Students.StartPhone(Length), Length, G.X.On ? "Telefony miały być wyłączone. Czyj to?" : "Czyj to telefon?");
+    public override void Begin() => G_.Teacher.Focus(G_.Students.StartPhone(Length), Length, G.Level.Say(Id, "Czyj to telefon?"));
     public override void End() { G_.Students.StopPhone(); G_.Teacher.EndFocus(); }
 }
 
 public sealed class StudentQuestionEvent : GameEvent
 {
-    static readonly string[] Lines = { "A czy to będzie na kolokwium?", "Przepraszam, a skąd się wziął ten minus?", "Czy mógłby pan powtórzyć od początku?" };
-    static readonly string[] ExamLines = { "A jeśli dwie odpowiedzi są dobre?", "Przepraszam, w czwartym to literówka czy pułapka?", "Czy można zaznaczyć ołówkiem, a potem pomyśleć?" };
+    static int _next;                 // kolejna rozmowa z Talks, żeby się nie powtarzały jedna po drugiej
+    (string Ask, string Reply) _talk;
+    float _replyAt;                   // kiedy prowadzący odpowie, -1 = już powiedział
+    /// Pytanie jest nagrane, więc między kwestiami nie trzeba podkładać mamrotania.
+    public bool Voiced { get; private set; }
     public override string Id => "pytanie";
     public override string Title => G.X.On ? "Ktoś dopytuje o treść zadania" : "Ktoś zadaje długie pytanie";
     public override string Hint => G.X.On ? "Komisja tłumaczy tylko jemu." : "Prowadzący tłumaczy tylko jemu.";
@@ -52,9 +55,25 @@ public sealed class StudentQuestionEvent : GameEvent
     public override void Begin()
     {
         var at = G_.Students.StartQuestion(Length);
-        var lines = G.X.On ? ExamLines : Lines;
-        Bus.RaiseStudentSaid(lines[G.Rng.Next(lines.Length)]);
         G_.Teacher.Focus(at, Length);
+        Talk();
+    }
+
+    void Talk()
+    {
+        var all = G.Level.Talks;
+        _talk = all[_next++ % all.Length];
+        var clip = Voices.Student(_talk.Ask);
+        Voiced = clip != null;
+        _replyAt = Time + (Voiced ? Voices.Length(clip) + 0.45f : 2.9f);
+        Bus.RaiseStudentSaid(_talk.Ask);
+    }
+
+    public override void Tick(float dt)
+    {
+        if (_replyAt < 0f || Time < _replyAt) return;
+        _replyAt = -1f;
+        Bus.RaiseTeacherSaid(_talk.Reply);
     }
     public override void End() { G_.Students.StopQuestion(); G_.Teacher.EndFocus(); }
 }
@@ -71,7 +90,7 @@ public sealed class LatecomerEvent : GameEvent
     {
         G_.Room.SetDoor(true);
         G_.Students.StartLatecomer();
-        G_.Teacher.Focus(Layout.DoorPos, Length, "Zaczęliśmy kwadrans temu.");
+        G_.Teacher.Focus(Layout.DoorPos, Length, G.Level.Say(Id, "Zaczęliśmy kwadrans temu."));
     }
     public override void Tick(float dt)
     {
@@ -90,6 +109,12 @@ public sealed class RadioEvent : GameEvent
         "Uwaga, uwaga. Właściciel granatowego opla proszony jest o przestawienie opla.",
         "Dziekanat jest dziś nieczynny. Jutro również.",
         "Znaleziono czapkę. Czapka jest do odebrania. To wszystko.",
+        "Winda jest czynna. Prosimy nie korzystać.",
+        "Stołówka informuje, że zupa była wczoraj.",
+        "Student, który pożyczył projektor, proszony jest o film.",
+        "Szukamy właściciela gołębia. Gołąb szuka kanapki.",
+        "Uwaga, próbny alarm. Prosimy próbnie wyjść.",
+        "Przypominamy o zakazie palenia. Ostatnia ławka wie.",
     };
     public override string Id => "radiowezel";
     public override string Title => "Radiowęzeł";
@@ -101,6 +126,33 @@ public sealed class RadioEvent : GameEvent
     public override void Begin() { G_.Room.SetSpeaker(true); Bus.RaiseAnnounced(Lines[G.Rng.Next(Lines.Length)]); }
     public override void Tick(float dt) => G.S.Mod.NoiseMask = 1f;
     public override void End() => G_.Room.SetSpeaker(false);
+}
+
+public sealed class CopierEvent : GameEvent
+{
+    public override string Id => "ksero";
+    public override string Title => "Ktoś włączył ksero";
+    public override string Hint => "Wyje na pół czytelni. Bulgocz do woli!";
+    public override bool Good => true;
+    public override float Warn => 1.2f;
+    public override float Length => 9f;
+    public override bool CanStart(Game g) => true;
+    public override void Begin() => G_.Reading.SetCopier(true);
+    public override void Tick(float dt) => G.S.Mod.NoiseMask = 1f;
+    public override void End() => G_.Reading.SetCopier(false);
+}
+
+public sealed class RoundEvent : GameEvent
+{
+    public override string Id => "obchod";
+    public override string Title => "Obchód czytelni";
+    public override string Hint => "Idzie do Ciebie. Książka w regał ją zawróci!";
+    public override bool Good => false;
+    public override float Warn => 2.4f;
+    public override float Length => 17f;
+    public override void Begin() { Done = false; G_.Desk.Lap(); Bus.RaiseTeacherSaid("Sprawdzę, kto tu naprawdę czyta."); }
+    public override void Tick(float dt) => Done = G.L.Task != LibTask.Round;
+    public override void End() => G_.Desk.EndFocus();
 }
 
 public sealed class DraughtEvent : GameEvent
@@ -129,7 +181,7 @@ public sealed class PowerCutEvent : GameEvent
     public override bool Good => true;
     public override float Warn => 1.2f;
     public override float Length => 10f;
-    public override void Begin() { G_.Room.SetPower(false); Bus.RaiseTeacherSaid(G.X.On ? "Proszę pisać dalej. Czas też nie zgasł." : "Spokojnie. Znam to na pamięć."); }
+    public override void Begin() { G_.Room.SetPower(false); Bus.RaiseTeacherSaid(G.Level.Say(Id, "Spokojnie. Znam to na pamięć.")); }
     public override void Tick(float dt) { G.S.Mod.Dark = 1f; G.S.Mod.Sight = 0.4f; }
     public override void End() => G_.Room.SetPower(true);
 }
@@ -146,7 +198,7 @@ public sealed class PigeonEvent : GameEvent
     {
         G_.Room.SetPigeon(true);
         G_.Students.LookAtPoint(Layout.PigeonPos, Length);
-        G_.Teacher.Focus(Layout.PigeonPos, Length, G.X.On ? "Gołębia nie ma na liście." : "O, gołąb.");
+        G_.Teacher.Focus(Layout.PigeonPos, Length, G.Level.Say(Id, "O, gołąb."));
     }
     public override void Tick(float dt) => G.S.Mod.Crowd = 0.5f * Mathf.SmoothStep(0.3f, 1f, Time);
     public override void End() { G_.Room.SetPigeon(false); G_.Teacher.EndFocus(); }
@@ -160,7 +212,7 @@ public sealed class QuizEvent : GameEvent
     public override bool Good => false;
     public override float Warn => 2.5f;
     public override float Length => 13f;
-    public override void Begin() { G_.Teacher.QuizWalk(Length); Bus.RaiseTeacherSaid(G.X.On ? "Przejdę się. Proszę sobie nie przeszkadzać." : "Niezapowiedziana, bo inaczej by państwo przyszli."); }
+    public override void Begin() { G_.Teacher.QuizWalk(Length); Bus.RaiseTeacherSaid(G.Level.Say(Id, "Niezapowiedziana, bo inaczej by państwo przyszli.")); }
     public override void End() => G_.Teacher.EndFocus();
 }
 

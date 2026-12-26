@@ -31,7 +31,7 @@ internal sealed partial class LessonMatch
     public void JobsStart()
     {
         InitialChalk = (byte)_rng.Next(50,101);
-        Visitor = new byte[] {1,3,4,5}[_rng.Next(4)];
+        Visitor = new byte[] {1,4,5,6}[_rng.Next(4)];
         Formula = (byte)_rng.Next(256);
         Job = JobDone;
         Refilled = Mini = false;
@@ -101,7 +101,7 @@ internal sealed partial class LessonMatch
         Refilled = (b[at+1]&1) != 0;
         Mini = (b[at+1]&2) != 0;
         JobT = b[at+2]/50f;
-        Visitor = b[at+3] is 1 or 3 or 4 or 5 ? b[at+3] : (byte)1;
+        Visitor = b[at+3] is 1 or 4 or 5 or 6 ? b[at+3] : (byte)1;
         Formula = b[at+4];
         InitialChalk = Math.Clamp(b[at+5], (byte)50, (byte)100);
         Refill = b[at+6]/50f;

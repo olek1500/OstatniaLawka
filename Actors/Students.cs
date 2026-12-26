@@ -68,9 +68,10 @@ public partial class Students : Node3D, IModule
     SnitchStep _step;
     float _stepT, _seen;
     bool _snitchOn, _snitchDebug;
-    float _stunT;                             // sekundy od trafienia
+    float _stunT, _stunSay;                             // sekundy od trafienia
 
     // zdarzenia losowe
+    Actor[] _readerCast = Array.Empty<Actor>();          // komu dzwoni telefon w czytelni: tam nie ma prawej kolumny ławek
     Actor[] _phoneCast = Array.Empty<Actor>(), _askCast = Array.Empty<Actor>(), _late = Array.Empty<Actor>();
     Actor? _phoneBy, _askBy, _walker;
     float _phoneT, _phoneFor, _askT, _askFor, _pointLeft, _darkT;
@@ -128,6 +129,7 @@ public partial class Students : Node3D, IModule
         BuildRookie();
 
         _phoneCast = new[] { dj, plaid, curly, tour };
+        _readerCast = new[] { tour, bun };
         _askCast = new[] { plaid, dj, tour };
         tour.Screen = curly.Screen = _snitchStandIn.Screen = _buddy.Screen = true;
         plaid.Yawn = 0; bun.Yawn = 1; dj.Yawn = 2; _buddy.Yawn = 3;
@@ -182,6 +184,7 @@ public partial class Students : Node3D, IModule
         _stunT = 0f;
 
         StageCast(true, true, false);
+        if (cfg.Where == Place.Library) foreach (var a in _all) if (a.Pos.X > 1f) a.M.Visible = false;   // tam stoją regały
         _phoneBy = _askBy = _walker = null;
         _pointLeft = _darkT = 0f;
         _latePos = Layout.DoorPos;
@@ -283,7 +286,7 @@ public partial class Students : Node3D, IModule
     void Stun(Actor a)
     {
         if (_step == SnitchStep.Stunned) a.M.Kick(Ch.LookPitch, -260f);
-        else _stunT = 0f;
+        else { _stunT = 0f; _stunSay = 1.1f; }          // najpierw gwiazdki, potem groźba
         Go(SnitchStep.Stunned, Inventory.StunTime);
         _seen = 0f;
         _snitchDebug = false;
@@ -299,7 +302,7 @@ public partial class Students : Node3D, IModule
     /// Komuś dzwoni telefon. Zwraca, gdzie jest głowa winnego.
     public Vector3 StartPhone(float seconds)
     {
-        _phoneBy ??= Draw(_phoneCast, _askBy);
+        _phoneBy ??= Draw(G.L.On ? _readerCast : _phoneCast, _askBy);
         _phoneT = 0f;
         _phoneFor = Mathf.Max(0.5f, seconds);
         return _phoneAt = _phoneBy == null ? Layout.DoorPos : HeadRest(_phoneBy);
@@ -537,6 +540,7 @@ public partial class Students : Node3D, IModule
             s.SnitchWatching = false;
             _stunT += dt;
             s.SnitchStunned = Mathf.Max(0f, s.SnitchStunned - dt);
+            if (_stunSay > 0f && (_stunSay -= dt) <= 0f && _phase == GamePhase.Playing) Bus.RaiseStudentSaid("To pójdzie do dziekana!");
             if (s.SnitchStunned <= 0f) Go(SnitchStep.Dazed, DazeTime);
             return;
         }
@@ -566,7 +570,7 @@ public partial class Students : Node3D, IModule
                     Go(SnitchStep.Report, ReportTime);
                     s.SnitchWatching = false;
                     _snitchDebug = false;
-                    Bus.RaiseStudentSaid(!G.X.On ? "Proszę pana, a on..."
+                    Bus.RaiseStudentSaid(!G.X.On ? s.Smoke > 0.4f && G.Chance(0.5f) ? "Proszę pana, a tam z tyłu mgła." : "Proszę pana, a on..."
                         : phone && vape ? "Panie profesorze, a on ściąga i jeszcze dymi!"
                         : phone ? "Panie profesorze, a on ma telefon!" : "Panie profesorze, a on tu dymi!");
                     Bus.RaiseNoise(1f, "snitch");

@@ -13,17 +13,23 @@ public sealed class InspectState
     public InspectStep Step;
     public float T, Length;             // czas w kroku i ile potrwa
     public float Gaze;                  // 0..1 jak bardzo patrzy na gracza
+    public bool Feint;                  // tylko podniesie głowę i wróci do notatek
     public Vector3 Pos;                 // stopy
     public Vector3 Head;
     public Vector3 Dir = Vector3.Back;  // kierunek marszu, poziomy
 }
 
-/// Hospitacja na Automatyce: w połowie lekcji przychodzi prof. Komisja, siada w ostatnim rzędzie i co jakiś czas zerka na gracza.
+/// Hospitacja na Automatyce: po jednej trzeciej lekcji przychodzi prof. Komisja i siada w ostatnim rzędzie.
+/// Zerka co jakiś czas, a najchętniej wtedy, gdy prowadzący odwraca się do tablicy i gracz czuje się bezpiecznie.
 public sealed class Inspection : IModule
 {
     // Do strojenia
-    const float Speed = 1.75f, SitTime = 1.1f, TellTime = 0.95f;
-    const float NotesMin = 5.5f, NotesMax = 9.5f, WatchMin = 1.1f, WatchMax = 1.9f;
+    public const float Arrive = 0.67f;          // przychodzi, gdy zostaje tyle lekcji
+    const float Speed = 1.75f, SitTime = 1.1f, TellTime = 0.82f;
+    const float NotesMin = 7f, NotesMax = 11.5f, WatchMin = 1.1f, WatchMax = 1.9f;
+    const float Rest = 3f;                      // tyle co najmniej notuje między zerknięciami
+    const float SlyMin = 0.3f, SlyMax = 1.4f;   // ile po odwróceniu prowadzącego podnosi głowę
+    const float FeintChance = 0.25f, FeintMin = 3f, FeintMax = 5f;
 
     /// Od drzwi prawą stroną sali do wolnego miejsca w ostatnim rzędzie (Layout.LateCol, LateRow).
     public static readonly Vector3 Seat = new(Layout.DeskX[Layout.LateCol], 0f, Layout.DeskZ[Layout.LateRow] + Layout.SeatBehindDesk);
@@ -36,12 +42,20 @@ public sealed class Inspection : IModule
     bool _doorShut;
 
     public Inspection(Game g) => _g = g;
-    public void Build() { }
+    public void Build() => Bus.TeacherChanged += OnTeacher;
+
+    /// Prowadzący właśnie wrócił do tablicy: gracz sięga po vape'a, więc to najlepsza chwila, żeby zerknąć.
+    void OnTeacher(TeacherState from, TeacherState to)
+    {
+        var h = G.H;
+        if (to != TeacherState.Writing || from == TeacherState.Pausing || h.Step != InspectStep.Notes || h.T < Rest || G.S.Phase != GamePhase.Playing) return;
+        if (G.Chance(Mode.Sly)) h.Length = h.T + G.Rand(SlyMin, SlyMax);
+    }
 
     public void ResetForLevel(LevelConfig cfg)
     {
         var h = G.H;
-        h.Here = false;
+        h.Here = h.Feint = false;
         h.Step = InspectStep.Away;
         h.T = h.Length = h.Gaze = 0f;
         h.Pos = Path[0];
@@ -94,10 +108,14 @@ public sealed class Inspection : IModule
                 if (h.T >= h.Length) Go(InspectStep.Notes, G.Rand(3.5f, 5.5f));
                 break;
             case InspectStep.Notes:
-                if (play && h.T >= h.Length) Go(InspectStep.Tell, TellTime);
+                if (!play || h.T < h.Length) break;
+                h.Feint = !h.Feint && G.Chance(FeintChance);     // nigdy dwie zmyłki z rzędu
+                Go(InspectStep.Tell, TellTime * Mode.Nod);
                 break;
             case InspectStep.Tell:
-                if (h.T >= h.Length) Go(play ? InspectStep.Watch : InspectStep.Notes, G.Rand(WatchMin, WatchMax));
+                if (h.T < h.Length) break;
+                if (play && !h.Feint) Go(InspectStep.Watch, G.Rand(WatchMin, WatchMax));
+                else Go(InspectStep.Notes, G.Rand(FeintMin, FeintMax));
                 break;
             case InspectStep.Watch:
                 if (h.T >= h.Length || !play) Go(InspectStep.Notes, G.Rand(NotesMin, NotesMax));

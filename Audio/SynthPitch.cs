@@ -176,6 +176,48 @@ public static class SynthPitch
         return Shot(o, 0.88f, 0.0006f, 0.06f);
     }
 
+    // ---------- skok bramkarza (tuż przy uchu, więc bez echa) ----------
+
+    /// Wybicie: korki szurają po murawie, a zaraz potem krótki świst powietrza koło głowy.
+    public static float[] Leap()
+    {
+        var r = new Rnd(4160);
+        float[] o = Buf(0.52f);
+        Turf(o, 0f, 0.9f, r);
+        Puff(o, 0.015f, 0.03f, 0.045f, 1150f, 0.7f, 1.0f, r);
+        Puff(o, 0.05f, 0.035f, 0.035f, 2300f, 0.8f, 0.55f, r);
+        var air = new Svf(500f, 1.6f);
+        for (int i = 0; i < o.Length; i++)
+        {
+            float t = (float)i / SR, e = Bump(t, 0.19f, 0.085f);
+            if ((i & 31) == 0) air.Set(480f + 950f * e, 1.6f);              // najszybciej w połowie lotu, więc tam najwyżej
+            air.Step(r.N());
+            o[i] += air.Bd * e * 1.1f;
+        }
+        return Shot(o, 0.8f, 0.002f, 0.08f);
+    }
+
+    /// Lądowanie na trawie. v 0: na nogi po wyskoku w górę, 1: całym bokiem po rzucie, ciężej, niżej i z poślizgiem.
+    public static float[] Flop(int v)
+    {
+        var r = new Rnd(4170 + v);
+        float[] o = Buf(v == 0 ? 0.3f : 0.62f);
+        if (v == 0)
+        {
+            Mode(o, 0, 84f, 0.55f, 0.026f, 0f);
+            Turf(o, 0f, 0.8f, r);
+            Turf(o, 0.034f, 0.6f, r);                                       // druga noga chwilę później
+            return Shot(o, 0.8f, 0.001f, 0.05f);
+        }
+        Mode(o, 0, 72f, 0.42f, 0.050f, 0f); Mode(o, 0, 122f, 0.42f, 0.036f, 0f); Mode(o, (int)(0.045f * SR), 96f, 0.24f, 0.040f, 0f);   // biodro, potem bark
+        Mode(o, 0, 232f, 0.40f, 0.024f, 0f);                                // tyle środka, żeby upadek było słychać i z głośnika laptopa
+        Puff(o, 0f, 0.004f, 0.034f, 330f, 0.7f, 2.9f, r);
+        Puff(o, 0.045f, 0.006f, 0.03f, 430f, 0.7f, 1.7f, r);
+        Puff(o, 0.01f, 0.012f, 0.05f, 950f, 0.7f, 0.55f, r);
+        Puff(o, 0.10f, 0.05f, 0.085f, 1500f, 0.7f, 0.26f, r);               // poślizg po granulacie
+        return Shot(o, 0.88f, 0.0015f, 0.1f);
+    }
+
     /// Kilka osób klaszcze po obronie, każda swoim tempem, coraz rzadziej.
     public static float[] Applause()
     {
@@ -234,9 +276,10 @@ public static class SynthPitch
 
     // ---------- ludzie na boisku ----------
 
-    public const int Shouts = 8;
+    public const int Shouts = 10;
 
-    /// Okrzyk z boiska, celowo niewyraźny. 0 "podaj!", 1 "sam!", 2 "dawaj!", 3 "do mnie!", 4 "wracaj!", 5 "kryj go!", 6 "jeest!", 7 "brawo!".
+    /// Okrzyk z boiska, celowo niewyraźny. 0 "podaj!", 1 "sam!", 2 "dawaj!", 3 "do mnie!", 4 "wracaj!", 5 "kryj go!", 6 "jeest!", 7 "brawo!",
+    /// 8 "jaazda!" (nasi ruszają, długie i samo jedno), 9 "strzelaj!".
     public static float[] Shout(int v)
     {
         var r = new Rnd(4200 + v);
@@ -278,6 +321,17 @@ public static class SynthPitch
             case 6:
                 Yell(o, 0f, 0.47f, 246f, 326f, 268f, I, E, 1f, r);
                 Puff(o, 0.47f, 0.03f, 0.022f, 3500f, 0.9f, 0.4f, r);
+                break;
+            case 8:
+                Yell(o, 0f, 0.09f, 206f, 226f, 232f, I, A, 0.6f, r);
+                Yell(o, 0.075f, 0.36f, 230f, 312f, 276f, A, A, 1f, r);
+                Puff(o, 0.42f, 0.02f, 0.016f, 3000f, 0.9f, 0.35f, r);
+                Yell(o, 0.465f, 0.24f, 262f, 256f, 188f, A, A, 0.85f, r);
+                break;
+            case 9:
+                Puff(o, 0f, 0.05f, 0.022f, 3300f, 0.9f, 0.5f, r);
+                Yell(o, 0.105f, 0.15f, 224f, 248f, 240f, E, E, 0.85f, r);
+                Yell(o, 0.265f, 0.34f, 244f, 306f, 206f, A, I, 1f, r);
                 break;
             default:
                 Yell(o, 0f, 0.20f, 214f, 250f, 240f, A, A, 0.9f, r);

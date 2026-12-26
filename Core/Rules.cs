@@ -75,9 +75,12 @@ public sealed class Rules
         "Wpuszczony gol. Bramkarz był myślami gdzie indziej.",
         "Gol z urządzeniem w ręku. Rękawice są do czego innego.",
         "Hospitant wszystko zanotował.",
+        "Za głośno. To jednak czytelnia.",
+        "Rzucanie książką na oczach bibliotekarki.",
+        "Książka w bibliotekarkę. Trafiona, zatopiona.",
     };
     const int Cough = 5, Snitch = 6, Window = 7, TubeSeen = 12, PhoneSeen = 13, Hosp = 16;
-    public const int Alarm = 8, Spoke = 9, Silent = 10, Pellet = 11, GoalIn = 14, GoalBusy = 15;
+    public const int Alarm = 8, Spoke = 9, Silent = 10, Pellet = 11, GoalIn = 14, GoalBusy = 15, Loud = 17, BookSeen = 18, BookBoss = 19;
 
     /// Skok podejrzeń z konkretnej przyczyny; ujemny uspokaja.
     public void Blame(float amount, int reason)
@@ -117,10 +120,11 @@ public sealed class Rules
         _heat[4] = _emptySeat > 0.9f ? 0.30f : 0f;
         _tube = s.TubeRaise * 0.7f * (1f - 0.85f * s.Duck);
         _phone = s.PhoneRaise * PhoneHeat * (1f + 0.8f * m.Dark);          // po ciemku ekran świeci na pół sali
-        return _heat[0] + _heat[1] + _heat[2] + _heat[3] + _heat[4] + _tube + _phone + (s.Coughing ? 0.15f : 0f);
+        _book = G.L.On ? G.L.Raise * 0.7f : 0f;
+        return _heat[0] + _heat[1] + _heat[2] + _heat[3] + _heat[4] + _tube + _phone + _book + (s.Coughing ? 0.15f : 0f);
     }
     const float PhoneHeat = 2.2f;
-    float _tube, _phone;
+    float _tube, _phone, _book;
 
     string Reason()
     {
@@ -140,14 +144,16 @@ public sealed class Rules
         s.SensorHeat = s.Mod.Sensor ? Mathf.Clamp(s.SensorHeat + (s.Smoke > 0.35f ? dt / 0.6f : -1.5f * dt), 0f, 1f) : 0f;
 
         _emptySeat = s.Duck > 0.6f && s.Watch > 0.1f ? _emptySeat + dt : Mathf.Max(0f, _emptySeat - 2f * dt);
-        float heat = Heat(s) * s.Watch * G.Level.SuspicionMul;
+        float sharp = G.H.Gaze > teacher ? 1f : G.R.Sharp;
+        float heat = Heat(s) * s.Watch * G.Level.SuspicionMul * sharp;
         if (heat > 0.02f)
         {
             s.Suspicion += heat * dt;
             if (G.H.Gaze > teacher) _blame[Hosp] += heat * dt;
-            else for (int i = 0; i < _heat.Length; i++) _blame[i] += _heat[i] * s.Watch * G.Level.SuspicionMul * dt;
+            else for (int i = 0; i < _heat.Length; i++) _blame[i] += _heat[i] * s.Watch * G.Level.SuspicionMul * sharp * dt;
             _blame[TubeSeen] += _tube * s.Watch * G.Level.SuspicionMul * dt;
             _blame[PhoneSeen] += _phone * s.Watch * G.Level.SuspicionMul * dt;
+            _blame[BookSeen] += _book * s.Watch * G.Level.SuspicionMul * dt;
             _calm = 0;
         }
         else
@@ -178,11 +184,14 @@ public sealed class Rules
         return GamePhase.Playing;
     }
 
+    /// Kończy lekcję zaliczeniem od ręki (tryb testowy).
+    public void ForceWin() => Finish(true);
+
     void Finish(bool won)
     {
         var s = G.S;
         int time = won ? Mathf.RoundToInt(s.TimeLeft * 5f) : 0;
-        s.Score += time;
+        s.Score = Mathf.RoundToInt((s.Score + time) * Mode.Score);
         Results.Score = s.Score;
         Results.TimeBonus = time;
         Results.RiskBonus = RiskBonus;

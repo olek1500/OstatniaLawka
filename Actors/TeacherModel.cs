@@ -245,6 +245,7 @@ public partial class TeacherModel : Node3D
             _device.GlobalTransform = new Transform3D(GlobalBasis.Orthonormalized(), _armR.Wr.ToGlobal(new Vector3(0f, -DeviceGrip, 0f)));
         _papers.Visible = Papers;
         if (Tracksuit) PoseKit();
+        if (Reader) PoseReader();
 
         PoseFace(dt);
         float grow = Mathf.Max(0.1f, V(Ch.Grow));
@@ -391,7 +392,7 @@ public partial class TeacherModel : Node3D
     public void Construct(TeacherLook look)
     {
         _k = look;
-        _f = Tracksuit ? CoachFigure() : FigureFor(look);
+        _f = Tracksuit ? CoachFigure() : Reader ? ReaderFigure() : FigureFor(look);
         _skin = Palette.Skin[_f.Tone];
         _hair = look.Hair;
 
@@ -412,6 +413,7 @@ public partial class TeacherModel : Node3D
         BuildArm(_armL, hump);
         BuildHead();
         if (Tracksuit) DressCoach();
+        if (Reader) DressReader();
         ShoulderY = hipY + WaistUp + _armR.ClavPos.Y;
 
         for (int i = 0; i < _w.Length; i++) { _w[i] = 13f; _z[i] = 0.68f; }
@@ -944,7 +946,7 @@ public partial class TeacherModel : Node3D
     void BuildGlasses()
     {
         bool square = _k.Moustache && _k.Style != HairStyle.Bald, cat = _k.Skirt;
-        Color c = cat ? Palette.Red : square ? new Color("15161a") : _k.Style == HairStyle.Bald ? new Color("b8923a") : new Color("4a2c18");
+        Color c = Reader ? new Color("2c5f6e") : cat ? Palette.Red : square ? new Color("15161a") : _k.Style == HairStyle.Bald ? new Color("b8923a") : new Color("4a2c18");
         float bar = _k.Style == HairStyle.Bald ? 0.005f : 0.0075f, r = Mathf.Min(_eyeR * 1.28f, _eyeX - bar * 0.4f), z = _eyeZ - _eyeR * 1.2f;
         _glass = MeshKit.NewMat(new Color(1f, 1f, 1f, 0.5f), 0.1f, 0f, 0.6f);
         foreach (float s in new[] { -1f, 1f })

@@ -19,8 +19,8 @@ public static class Phases
 public enum EndingKind { Zastepstwo = 0, Rzucilem = 1, Piwo = 3 }   // bit 2 był kiedyś innym zakończeniem, w zapisach może być zajęty
 /// Jak prowadzący gra w scenach końcowych (Teacher.Stage). None = zwykła AI.
 public enum TeacherStage { None, Off, Linger, Vape }
-/// Gdzie toczy się lekcja: w sali albo na boisku (WF).
-public enum Place { Room, Pitch }
+/// Gdzie toczy się lekcja: w sali, na boisku (WF) albo w czytelni.
+public enum Place { Room, Pitch, Library }
 
 /// Co robi student z ostatniej ławki, gdy to gracz prowadzi zajęcia.
 public enum RookieAct { Write, Inhale, Hold, Exhale, Innocent, Caught, Relief }
@@ -75,6 +75,7 @@ public sealed class GameState
     public int Combo;                 // liczba udanych buchów z rzędu bez wzrostu podejrzeń
     public int Puffs;
     public string CaughtReason = "";  // krótki powód porażki po polsku
+    public string CaughtLine = "";    // co prowadzący mówi przy tej wpadce
     public bool GoalReached;          // cel zrobiony, zostało pozbyć się dymu
     public float Watch;               // 0..1 jak bardzo gracz jest REALNIE obserwowany (Gaze po zmianach ze zdarzeń)
     public float SensorHeat;          // 0..1 ile brakuje do alarmu czujnika
@@ -94,6 +95,10 @@ public sealed class GameState
     public Vector3 CameraForward = Vector3.Forward;
     public float TubeRaise;           // 0 = schowana, 1 = spluwka przy ustach, można celować
     public float KeeperX;             // WF: gdzie na linii bramki stoi gracz, -2.1..2.1
+    public bool KeeperJump;           // WF: skacze, leży albo wstaje po skoku
+    public float KeeperLeft = PitchState.Reach, KeeperRight = PitchState.Reach;   // WF: jak daleko od KeeperX sięga teraz w lewo i w prawo
+    public float KeeperTop = PitchState.TopStand;   // WF: jak wysoko sięga teraz
+    public Vector3 KeeperHold = new(0f, 1.05f, PitchState.KeeperZ - 0.42f);       // WF: gdzie są dłonie ze złapaną piłką
     public float PhoneRaise;          // egzamin: 0 = telefon schowany, 1 = na kolanach i widać ekran
     public float BoostLeft;           // sekundy działania saszetki
     public int PouchesUsed;           // saszetki zużyte na tej lekcji
@@ -139,6 +144,7 @@ public static class Bus
     public static event Action<bool>? Coughed;                             // true = gracz, false = ktoś z sali
     public static event Action<string>? TeacherSaid;                       // napis + mamrotanie
     public static event Action<string>? StudentSaid;
+    public static event Action<string>? ShopSaid;                          // pani Krysia, napis rysuje Hud z ShopRoom.Line
     public static event Action? WindowRequested;                           // gracz nacisnął "okno"
     public static event Action<bool>? WindowToggled;                       // true = otwarte
     public static event Action<string>? Toast;                             // krótki komunikat na HUD, np. "Czysto! x3"
@@ -161,7 +167,12 @@ public static class Bus
     public static event Action<int, int>? ExamMarked;                      // (nr pytania, litera 1..4) krzyżyk postawiony
     public static event Action<PitchPhase>? Pitch;                         // WF: zaczęła się nowa faza akcji
     public static event Action<Vector3, float>? BallKicked;                // WF: (skąd, siła 0..1)
+    public static event Action<int, bool>? KeeperJumped;                   // WF: (-1 w lewo, 0 w górę, 1 w prawo; false = wybicie, true = lądowanie)
     public static event Action<InspectStep, InspectStep>? Inspector;       // hospitant: (z, do)
+    public static event Action? BookTaken;                                 // biblioteka: ręka zdjęła książkę z półki
+    public static event Action<Vector3, Vector3>? BookThrown;              // biblioteka: (skąd, prędkość)
+    public static event Action<Vector3, BookHit>? BookLanded;              // biblioteka: (gdzie uderzyła, w co)
+    public static event Action? Stamped;                                   // biblioteka: pieczątka uderzyła w kartę
     public static event Action<string, string>? FinaleSaid;                // (kto, co) napis w scenie końcowej
     public static event Action<Question?, float>? FinaleChoice;            // wybór A/D w scenie końcowej; null = schowaj
     public static event Action<string>? FinaleCue;                         // efekt dźwiękowy: "kosz", "dzwonek", "akord", "wpadka", "krok"
@@ -188,6 +199,7 @@ public static class Bus
     public static void RaiseSmoke(float m, Vector3 p, Vector3 d, bool low) => SmokeEmitted?.Invoke(m, p, d, low);
     public static void RaiseCoughed(bool player) => Coughed?.Invoke(player);
     public static void RaiseTeacherSaid(string s) => TeacherSaid?.Invoke(s);
+    public static void RaiseShopSaid(string s) => ShopSaid?.Invoke(s);
     public static void RaiseStudentSaid(string s) => StudentSaid?.Invoke(s);
     public static void RaiseWindowRequested() => WindowRequested?.Invoke();
     public static void RaiseWindowToggled(bool open) => WindowToggled?.Invoke(open);
@@ -197,7 +209,12 @@ public static class Bus
     public static void RaiseExamMarked(int at, int mark) => ExamMarked?.Invoke(at, mark);
     public static void RaisePitch(PitchPhase p) => Pitch?.Invoke(p);
     public static void RaiseBallKicked(Vector3 at, float power) => BallKicked?.Invoke(at, power);
+    public static void RaiseKeeperJumped(int side, bool landed) => KeeperJumped?.Invoke(side, landed);
     public static void RaiseInspector(InspectStep a, InspectStep b) => Inspector?.Invoke(a, b);
+    public static void RaiseBookTaken() => BookTaken?.Invoke();
+    public static void RaiseBookThrown(Vector3 from, Vector3 vel) => BookThrown?.Invoke(from, vel);
+    public static void RaiseBookLanded(Vector3 at, BookHit what) => BookLanded?.Invoke(at, what);
+    public static void RaiseStamped() => Stamped?.Invoke();
     public static void RaiseFinaleSaid(string who, string what) => FinaleSaid?.Invoke(who, what);
     public static void RaiseFinaleChoice(Question? q, float time) => FinaleChoice?.Invoke(q, time);
     public static void RaiseFinaleCue(string id) => FinaleCue?.Invoke(id);
@@ -231,17 +248,18 @@ public static class Bus
 /// Wejście gracza na tę klatkę. Wypełnia je Game (klawiatura/mysz) albo bot testowy. PlayerRig tylko czyta.
 public sealed class PlayerInput
 {
-    public bool Inhale;        // LPM / spacja, trzymane
+    public bool Inhale;        // LPM / spacja, trzymane (spacja nie na egzaminie i nie na WF)
     public bool Exhale;        // PPM / E, trzymane
     public bool Duck;          // Ctrl / S, trzymane
     public bool Fan;           // F, trzymane
     public bool WindowPressed; // Q, tylko w klatce wciśnięcia
-    public bool Tube;          // 1 / środkowy przycisk: trzymasz = celujesz spluwką, puszczasz = strzał
+    public bool Tube;          // 1 / środkowy przycisk: trzymasz = celujesz spluwką, puszczasz = strzał. W bibliotece to samo z książką
     public bool PouchPressed;  // 2, tylko w klatce wciśnięcia
     public int Answer;         // odpowiedź na pytanie: 0 brak, 1 lewa (A / strzałka), 2 prawa (D / strzałka), tylko w klatce wciśnięcia
     public int Mark;           // egzamin: 0 brak, 1..4 = klawisze A, B, C, D, tylko w klatce wciśnięcia
     public bool Phone;         // egzamin: spacja, trzymana = telefon pod ławką (na egzaminie wdech jest tylko pod LPM)
     public float Move;         // WF: -1 w lewo (A / strzałka), 1 w prawo (D / strzałka), trzymane
+    public bool JumpPressed;   // WF: spacja, tylko w klatce wciśnięcia. Kierunek skoku daje Move, a bez niego sama piłka
     public Vector2 Look;       // ruch myszy w pikselach od poprzedniej klatki
 }
 
@@ -254,7 +272,9 @@ public static class G
     public static readonly FinaleState F = new();
     public static readonly ExamState X = new();
     public static readonly PitchState B = new();
+    public static readonly LibraryState L = new();
     public static readonly InspectState H = new();
+    public static readonly RegulatorState R = new();
     public static Random Rng = new(1);
     /// Trwające albo zapowiedziane zdarzenie losowe (null = nic). EventWarn > 0 oznacza, że dopiero nadchodzi.
     public static GameEvent? Event;

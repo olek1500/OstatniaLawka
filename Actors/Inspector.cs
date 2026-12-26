@@ -5,7 +5,7 @@ using Hold = OstatniaLawka.TeacherModel.Hold;
 
 namespace OstatniaLawka;
 
-/// Hospitant: prof. Komisja, który wchodzi w połowie Automatyki i siada z tyłu. Sam obraz: stan bierze z G.H i nic tam nie zapisuje.
+/// Hospitant: prof. Komisja, który wchodzi na Automatykę po jednej trzeciej lekcji i siada z tyłu. Sam obraz: stan bierze z G.H i nic tam nie zapisuje.
 /// Kątem oka mają się różnić trzy sylwetki: Notes (nisko, nos w kartce), Tell (wyrasta zza kolegi i poprawia okulary), Watch (obrócony do gracza i zamarły).
 public partial class Inspector : Node3D, IModule
 {
@@ -307,7 +307,7 @@ public partial class Inspector : Node3D, IModule
         }
         switch (h.Step)
         {
-            case InspectStep.Tell: Tell(h.T, dt); break;
+            case InspectStep.Tell: Tell(0.95f * h.T / Mathf.Max(0.1f, h.Length), dt); break;
             case InspectStep.Watch: Watch(dt); break;
             default: Notes(1f, dt); break;
         }

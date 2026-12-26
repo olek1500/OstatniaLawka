@@ -21,6 +21,7 @@ public partial class LungGauge : Control
     string _hint = "";
     bool _urgent;
     int _key;
+    static bool _parried;       // WF: gracz obronił już coś w skoku, więc nie trzeba mu przypominać o Spacji
 
     /// Na egzaminie płuca milczą: jedną, najważniejszą podpowiedź wybiera ExamHint.
     public bool Quiet;
@@ -38,12 +39,14 @@ public partial class LungGauge : Control
     public void Reset()
     {
         Modulate = Colors.White;
+        _parried = false;
         QueueRedraw();
     }
 
     public void Tick(float dt)
     {
         var s = G.S;
+        _parried |= G.B.On && G.B.Phase == PitchPhase.Saved && G.B.Hold > 1f;       // dłuższe trzymanie piłki = obrona w skoku
         _hint = Hint(s, out _urgent);
         if (Quiet) { _hint = ""; _urgent = false; }
         bool idle = s.Lung < 0.01f && !s.Inhaling && !s.Coughing && _hint.Length == 0;
@@ -66,6 +69,8 @@ public partial class LungGauge : Control
         bool pitch = G.B.On, attack = pitch && G.B.Phase is PitchPhase.Attack or PitchPhase.Shot;
         if (s.Coughing) { urgent = true; return "Kaszel!"; }
         if (attack && s.VapeRaise > 0.35f) { urgent = true; return "Puść LPM, idą na Ciebie!"; }     // z vape'em w ręku nic nie złapie
+        if (attack && ShotArrow.Jump && !_parried && !s.KeeperJump) { urgent = true; return ShotArrow.Up ? "Spacja: wyskocz!" : "Spacja: rzuć się!"; }
+        if (G.L.On && Library(s, out string said, out urgent)) return said;
         if (s.Inhaling)
         {
             urgent = s.Lung > 0.97f;
@@ -78,12 +83,28 @@ public partial class LungGauge : Control
             urgent = s.BreathHeld > BreathDanger;
             return urgent ? "PPM: wypuść, zaraz kaszel!" : "PPM: wypuść";
         }
-        if (attack && G.B.Saves + G.B.Conceded == 0) return "A i D: ruch na bramce";
+        if (attack && G.B.Saves + G.B.Conceded < 2 && !s.KeeperJump) return "A i D: ruch na bramce";
         if (pitch && s.Smoke > (s.GoalReached ? 0.25f : 0.4f)) return "Poczekaj, aż dym zniknie";     // na boisku nie ma zeszytu ani okna
         if (s.GoalReached) return s.Smoke >= 0.25f && !pitch ? $"F: machaj {Fan}, Q: okno" : "";
         if (s.Puffs == 0 && s.Goal < 0.01f && s.Watch < 0.05f) return "Przytrzymaj LPM: wdech";
         if (s.Smoke > 0.4f && !s.Fanning) return $"F: machaj {Fan}";
         return "";
+    }
+
+    /// Biblioteka: bulgotanie i rzut książką. false = nic szczególnego, wystarczą zwykłe podpowiedzi.
+    static bool Library(GameState s, out string hint, out bool urgent)
+    {
+        var l = G.L;
+        urgent = false;
+        hint = "";
+        if (l.Raise > 0.5f) hint = "Puść 1, żeby rzucić";
+        else if (l.Task == LibTask.Hunt && l.Books > 0 && l.Tricks < 2) { hint = "1: rzuć książką w regały!"; urgent = true; }
+        else if (s.Inhaling && s.Lung > LibraryState.BubblesFrom && s.Lung <= 0.97f && s.Mod.NoiseMask < 0.5f)
+        {
+            urgent = l.Noise > 0.35f;
+            hint = "Bulgocze! Puść LPM";
+        }
+        return hint.Length > 0;
     }
 
     public override void _Draw()
@@ -113,6 +134,11 @@ public partial class LungGauge : Control
 
         DrawLobe(_left, s.Lung);
         DrawLobe(_right, s.Lung);
+        if (G.L.On)      // kreska, od której vape bulgocze
+        {
+            float y = Mathf.Lerp(C.Y + 35f, C.Y - 28f, LibraryState.BubblesFrom);
+            for (int i = -4; i < 4; i++) DrawLine(new Vector2(C.X + i * 9.5f + 1.5f, y), new Vector2(C.X + i * 9.5f + 7.5f, y), UiKit.RedPen, 2.2f, true);
+        }
         var ink = s.Coughing ? UiKit.RedPen : UiKit.Ink;
         DrawLine(C + new Vector2(0f, -42f), C + new Vector2(0f, -20f), ink, 6f, true);
         DrawLine(C + new Vector2(0f, -21f), C + new Vector2(-9f, -9f), ink, 4f, true);

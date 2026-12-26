@@ -65,7 +65,8 @@ public partial class ResultScreen : UiScreen
         var t = Anim();
         DropIn(t, _card, -5f, 0f);
 
-        _lesson.Text = $"{cfg.Subject}, {cfg.Look.Name}";
+        string mode = Mode.Now == Difficulty.Normal ? "" : $". Poziom {Mode.Name}.";
+        UiKit.SetFit(_lesson, $"{cfg.Subject}, {cfg.Look.Name}{mode}", UiKit.Plain, 22, 480f);
         _table.Visible = won;
         _body.Visible = _sign.Visible = _foot.Visible = !won;
         _stamp.Visible = won && Results.NewBest;
@@ -99,7 +100,16 @@ public partial class ResultScreen : UiScreen
         {
             ("Buchy", $"{Results.Puffs}", false),
             ("Obrony", $"{G.B.Saves}", false),
-            ("Wpuszczone gole", $"{G.B.Conceded}", false),
+            ("Wynik meczu", $"{G.B.Scored}:{G.B.Conceded}", false),
+            ("Premia za czas", $"{Results.TimeBonus}", false),
+            ("Razem", $"{Results.Score}", true),
+            ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
+            ("Zarobek", $"+{Results.Money} zł", true),
+        } : cfg.Where == Place.Library ? new[]
+        {
+            ("Buchy", $"{Results.Puffs}", false),
+            ("Poszła po książkę", G.L.Tricks == 1 ? "raz" : $"{G.L.Tricks} razy", false),
+            ("Premia za ryzyko", $"{Results.RiskBonus}", false),
             ("Premia za czas", $"{Results.TimeBonus}", false),
             ("Razem", $"{Results.Score}", true),
             ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
@@ -138,15 +148,24 @@ public partial class ResultScreen : UiScreen
         : reason.StartsWith("Atak kaszlu") ? "Atak kaszlu, i to nie od biegania."
         : reason;
 
+    /// To samo dla biblioteki.
+    static string InLibrary(string reason) =>
+        reason.StartsWith("Urządzenie") ? "Urządzenie przy ustach na oczach bibliotekarki."
+        : reason.StartsWith("Zachmurzenie") ? "Zachmurzenie duże między regałami."
+        : reason.StartsWith("Wydech") ? "Wydech prosto w lekturę obowiązkową."
+        : reason.StartsWith("Atak kaszlu") ? "Atak kaszlu w miejscu, gdzie słychać kartki."
+        : reason;
+
     void FillFailed(Tween t, LevelConfig cfg)
     {
-        bool caught = _kind == GamePhase.Caught, pitch = cfg.Where == Place.Pitch;
+        bool caught = _kind == GamePhase.Caught, pitch = cfg.Where == Place.Pitch, library = cfg.Where == Place.Library;
         string note;
         if (caught)
         {
-            UiKit.SetFit(_title, cfg.Exam ? "Egzamin przerwany" : pitch ? "Czerwona kartka" : "Uwaga do dzienniczka", UiKit.HandBold, 40, 480f);
-            note = G.S.CaughtReason.Length > 0 ? G.S.CaughtReason : cfg.CaughtLine;
+            UiKit.SetFit(_title, cfg.Exam ? "Egzamin przerwany" : pitch ? "Czerwona kartka" : library ? "Zakaz wstępu do czytelni" : "Uwaga do dzienniczka", UiKit.HandBold, 40, 480f);
+            note = G.S.CaughtReason.Length > 0 ? G.S.CaughtReason : G.S.CaughtLine;
             if (pitch) note = OnPitch(note);
+            if (library) note = InLibrary(note);
         }
         else if (cfg.Exam)
         {
@@ -162,8 +181,8 @@ public partial class ResultScreen : UiScreen
         }
         _note.Text = note;
         // kwestia prowadzącego, bo napis z sali znika razem z kadrem
-        _quote.Visible = caught && note != cfg.CaughtLine && cfg.CaughtLine.Length > 0;
-        _quote.Text = $"„{cfg.CaughtLine}”";
+        _quote.Visible = caught && note != G.S.CaughtLine && G.S.CaughtLine.Length > 0;
+        _quote.Text = $"„{G.S.CaughtLine}”";
         if (cfg.Exam && !caught)
         {
             _quote.Visible = true;
@@ -172,10 +191,15 @@ public partial class ResultScreen : UiScreen
         else if (pitch && !caught)
         {
             _quote.Visible = true;
-            _quote.Text = $"Obrony: {G.B.Saves}, wpuszczone gole: {G.B.Conceded}. Najwięcej czasu na buch jest, gdy piłka jest daleko.";
+            _quote.Text = $"Wynik meczu {G.B.Scored}:{G.B.Conceded}, obrony: {G.B.Saves}. Najwięcej czasu na buch jest, gdy piłka jest daleko albo atakują nasi.";
+        }
+        else if (library && !caught)
+        {
+            _quote.Visible = true;
+            _quote.Text = G.L.Tricks == 0 ? "Książka rzucona w regały odciąga ją od lady na dobre kilka sekund." : "Najwięcej da się wciągnąć, gdy wyje ksero albo gdy schyla się po książkę.";
         }
         _note.VisibleRatio = 0f;
-        _sign.Fill(cfg.Look.Name, pitch ? "trenera" : "prowadzącego");
+        _sign.Fill(cfg.Look.Name, pitch ? "trenera" : library ? "bibliotekarki" : "prowadzącego");
         _foot.Text = $"{(cfg.Exam ? "Punkty z egzaminu" : "Punkty z lekcji")}: {Results.Score}\nZarobek: {Results.Money} zł";
         _grade.Fill("2,0", -1);
 
