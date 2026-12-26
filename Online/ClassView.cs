@@ -214,7 +214,7 @@ public partial class OnlineRoom
         if (m.Over && !_over)
         {
             _over = true;
-            Note(m.TeacherWon ? "Koniec zajęć. Wygrywa prowadzący!" : "Koniec zajęć. Wygrywają studenci!", 6f);
+            Note("Koniec zajęć. " + Verdict(m), 6f);
             if (G.S.Phase != GamePhase.Playing) return;                 // złapany i zaliczony już swoje odegrali
             if (teacher) { if (m.End == LessonMatch.Ending.Bell) Phase(GamePhase.TimeUp); }
             else Phase(m.End == LessonMatch.Ending.Passed ? GamePhase.Won : GamePhase.TimeUp);

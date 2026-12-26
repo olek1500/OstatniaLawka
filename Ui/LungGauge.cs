@@ -85,7 +85,7 @@ public partial class LungGauge : Control
         }
         if (attack && G.B.Saves + G.B.Conceded < 2 && !s.KeeperJump) return "A i D: ruch na bramce";
         if (pitch && s.Smoke > (s.GoalReached ? 0.25f : 0.4f)) return "Poczekaj, aż dym zniknie";     // na boisku nie ma zeszytu ani okna
-        if (s.GoalReached) return s.Smoke >= 0.25f && !pitch ? $"F: machaj {Fan}, Q: okno" : "";
+        if (s.GoalReached) return s.Smoke >= 0.25f && !pitch ? $"F: machaj {Fan}" + (!G.Level.Online ? ", Q: okno" : G.L.On ? "" : ", W: okno") : "";
         if (s.Puffs == 0 && s.Goal < 0.01f && s.Watch < 0.05f) return "Przytrzymaj LPM: wdech";
         if (s.Smoke > 0.4f && !s.Fanning) return $"F: machaj {Fan}";
         return "";
