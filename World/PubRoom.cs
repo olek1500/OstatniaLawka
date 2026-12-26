@@ -73,6 +73,7 @@ public partial class PubRoom : Node3D, IModule
     /// Środek głowy do kadrowania, w układzie świata. Połowa ruchu głowy jest wytłumiona, żeby kadr nie pływał.
     public Vector3 HeadOf(int who)
     {
+        if (who == Gufer) return Layout.PubOrigin + GuferHead;
         if (who < 0 || who >= Around.Length) return Seat;
         var rest = Chair(who) * V(0f, 1.15f, -0.07f);
         var g = _guests[who];
@@ -88,6 +89,8 @@ public partial class PubRoom : Node3D, IModule
         _talk = Nobody;
         _talkT = _talkFor = _quiet = _sulk = 0f;
         Clinked = false;
+        ResetGufer();
+        ResetAlone();
         if (on && !_headless) Settle();
     }
 
@@ -102,11 +105,11 @@ public partial class PubRoom : Node3D, IModule
         foreach (var g in _guests) { g.SipT = g.SpecsT = -1f; g.SipIn = Rand(4f, 8f); }
     }
 
-    /// Mówi who przez tyle sekund: reszta patrzy na niego. Liczba spoza 0..3 znaczy, że mówi gracz.
+    /// Mówi who przez tyle sekund: reszta patrzy na niego. 4 to Gufer, inna liczba spoza 0..3 znaczy, że mówi gracz.
     public void Say(int who, float seconds)
     {
         if (!_staged) return;
-        _talk = who >= 0 && who < Around.Length ? who : Player;
+        _talk = who >= 0 && who <= Gufer ? who : Player;
         _talkT = 0f;
         _talkFor = Mathf.Max(0.2f, seconds);
         if (_headless) return;
@@ -155,6 +158,8 @@ public partial class PubRoom : Node3D, IModule
 
         BuildGuests();
         BuildPlayer();
+        BuildGufer();
+        BuildAlone();
         BuildLight();
         for (int i = 0; i < _drops.Length; i++)
         {
@@ -204,19 +209,31 @@ public partial class PubRoom : Node3D, IModule
         return new Transform3D(bend, grip - bend * grip);
     }
 
-    void BuildGuests()
+    /// Ci sami ludzie co w sali (Students.Build). Kolejność jak numery do Say.
+    internal static StudentLook[] Looks()
     {
         var c = Palette.Clothes;
         var h = Palette.Hair;
         var k = Palette.Skin;
-        // ci sami ludzie co w sali (Students.Build)
-        StudentLook[] looks =
+        return new StudentLook[]
         {
             new() { Style = StudentHair.Bun, Cut = StudentTop.Pattern, Skin = k[0], Hair = h[5], Top = c[7], Accent = c[5], Trousers = c[1], Bag = c[0], Wide = 0.92f, Tall = 0.97f },
             new() { Style = StudentHair.HoodUp, Skin = k[1], Hair = h[4], Top = c[4], Accent = c[5], Trousers = c[6], Bag = c[2], Wide = 0.95f, Tall = 0.97f },
             new() { Style = StudentHair.Long, Cut = StudentTop.Crew, Skin = k[0], Hair = h[3], Top = c[3], Accent = c[2], Trousers = c[1], Bag = c[7], Wide = 0.93f, Tall = 0.98f, BagSide = -1f },
             new() { Style = StudentHair.Slick, Cut = StudentTop.Vest, Skin = k[0], Hair = h[4], Top = new Color("2c3a5a"), Accent = Palette.Paper, Trousers = c[6], Bag = Palette.WoodDark, Wide = 0.93f, Tall = 1.02f, Glasses = true, Brow = 0.8f },
         };
+    }
+
+    /// Kaptur jest skorupą bez środka: od przodu trzeba mu dać podszewkę.
+    internal static void Lining(StudentModel m, StudentLook look)
+    {
+        if (look.Style == StudentHair.HoodUp)
+            MeshKit.Ball(m.GetNode<Node3D>("Tulow/Glowa/Czaszka"), V(0.262f, 0.322f, 0.100f), look.Top.Darkened(0.45f), V(0f, 0.004f, 0.034f), null, "Podszewka");
+    }
+
+    void BuildGuests()
+    {
+        var looks = Looks();
         Color lager = new("e09a2c"), dark = new("4a2413"), honey = new("cf7a24");
         Color[] beer = { honey, dark, lager, lager };
         for (int i = 0; i < _guests.Length; i++)
@@ -225,9 +242,7 @@ public partial class PubRoom : Node3D, IModule
             var m = new StudentModel { Name = $"Gosc_{i}", Transform = at };
             AddChild(m);
             m.Build(looks[i]);
-            // kaptur jest skorupą bez środka: od przodu trzeba mu dać podszewkę
-            if (looks[i].Style == StudentHair.HoodUp)
-                MeshKit.Ball(m.GetNode<Node3D>("Tulow/Glowa/Czaszka"), V(0.262f, 0.322f, 0.100f), looks[i].Top.Darkened(0.45f), V(0f, 0.004f, 0.034f), null, "Podszewka");
+            Lining(m, looks[i]);
             var mug = new PubProps.Mug(m.GetNode<Node3D>("DlonP"), beer[i], new Color("fbf3e0"));
             mug.Root.Transform = GuestHeld;
             _guests[i] = new Guest { M = m, Mug = mug, At = at, Inv = at.AffineInverse(), Clink = at.AffineInverse() * Ring(ClinkAngle[i], ClinkR, ClinkY) };
@@ -304,10 +319,13 @@ public partial class PubRoom : Node3D, IModule
         if (G.S.Phase != GamePhase.Ending) { Stage(false); return; }
         _time += dt;
         TickCues(dt);
+        TickGufer(dt);
+        TickAlone(dt);
         if (_headless || dt <= 0f) return;
 
         for (int i = 0; i < _guests.Length; i++)
         {
+            if (Goes(i)) { PoseGoing(i, dt); continue; }
             Live(i, dt);
             Pose(i, dt);
             _guests[i].M.Animate(dt);
@@ -353,7 +371,7 @@ public partial class PubRoom : Node3D, IModule
             _talk = Nobody;
             _quiet = 0f;
         }
-        else if (_toast < 0f && (_quiet += dt) > 4.2f && !_headless)
+        else if (_toast < 0f && _gone < 0f && (_quiet += dt) > 4.2f && !_headless)
             Say(_vis.Next(3), Rand(1.1f, 2.2f));                                // cisza przy stole nie trwa długo
     }
 
@@ -401,7 +419,7 @@ public partial class PubRoom : Node3D, IModule
 
     static Vector3 Head(Guest g) => g.At * g.M.HeadCenter;
 
-    Vector3 PointOf(int who) => who >= 0 ? Head(_guests[who]) : Eye;
+    Vector3 PointOf(int who) => who == Gufer ? GuferHead : who >= 0 ? Head(_guests[who]) : Eye;
 
     /// Co kto robi: na kogo patrzy, kiedy łyk, kiedy śmiech.
     void Live(int i, float dt)
@@ -444,7 +462,7 @@ public partial class PubRoom : Node3D, IModule
         var m = g.M;
         g.Clock += dt;
         float c = g.Clock;
-        bool talks = _talk == i, sulks = i == Snitch && _sulk > 0.5f;
+        bool talks = _talk == i, sulks = i == Snitch && _sulk > 0.5f && _mock <= 0f;
         m.Neutral();
         m.Pen = m.Props = false;
 
@@ -510,6 +528,13 @@ public partial class PubRoom : Node3D, IModule
             // palec na mostku okularów
             float push = Mathf.Sin(Mathf.Clamp((g.SpecsT - 0.35f) / 0.4f, 0f, 1f) * Mathf.Pi);
             m.HandL(m.HeadPoint(V(-0.040f, -0.088f + 0.012f * push, -0.110f)), V(66f, -16f, 0f), 1f);
+            m.Put(Ch.LIndex, 1f);
+            return;
+        }
+        if (i == Snitch && _mock > 0f)
+        {
+            // wytyka palcem przez stół i nie może przestać
+            m.HandL(V(-0.10f, 1.06f + 0.03f * Mathf.Sin(c * 15f), -0.50f), V(4f + 6f * Mathf.Sin(c * 15f), 12f, 0f), 1f);
             m.Put(Ch.LIndex, 1f);
             return;
         }
@@ -586,6 +611,7 @@ public partial class PubRoom : Node3D, IModule
     void PosePlayer(float dt)
     {
         var (eyes, here) = MyEyes();
+        here &= _vapeAct < VapeAct.Hold;
         if (_me.Visible != here) _me.Visible = here;
 
         var (mid, mouth, back, tip) = _toast >= 0f ? ToastPath(_toast) : _sip >= 0f ? SipPath(_sip, SipTime) : (0f, 0f, 0f, 0f);

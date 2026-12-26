@@ -7,7 +7,8 @@ namespace OstatniaLawka;
 /// Co robi gracz przed uczelnią. Ride: jedzie aleją. Dodge: jedzie, a gracz omija dziury. Stop: hamuje pod sklepem i schodzi z hulajnogi.
 /// Enter: wchodzi do sklepu. Leave: wychodzi z energolem. Gulp: otwiera puszkę i pije. Glide: bateria padła, toczy się na plac i wpada w poślizg. Buried: tkwi głową w zaspie.
 /// Stand: otrzepuje się ze śniegu. Walk: idzie do drzwi.
-public enum YardAct { Ride, Dodge, Stop, Enter, Leave, Gulp, Glide, Buried, Stand, Walk }
+/// Po złym vapie: Wake leży pod Grompem, Rise wstaje, Again wchodzi do sklepu, Buy bierze z lady nowego vape'a, Fresh wychodzi z nim.
+public enum YardAct { Ride, Dodge, Stop, Enter, Leave, Gulp, Glide, Buried, Stand, Walk, Wake, Rise, Again, Buy, Fresh }
 
 /// Plac przed uczelnią i przyjazd Kukirinem, scena otwarcia. Stoi w Layout.YardOrigin, ma własne słońce i niebo.
 /// Kamerę i kwestie prowadzi Finale, tu są tylko obrazy i drogi. Drogi liczą się też bez obrazu, żeby testy szły tym samym tempem.
@@ -119,6 +120,7 @@ public partial class Yard : Node3D, IModule
         _eyes = false;
         Marks = "";
         Stocked = false;
+        _alone = false;
         if (!on) return;
         _power = true;
         _percent = 9;
@@ -160,10 +162,11 @@ public partial class Yard : Node3D, IModule
             case YardAct.Glide: _speed = 5.6f; _pos = V(LaneX, 0f, GlideZ); _yaw = _roll = _steer = _slip = 0f; break;
             case YardAct.Buried: _speed = 0f; _pos = SlideD; break;
             case YardAct.Stand or YardAct.Walk: _speed = 0f; _pos = Spot; _yaw = Heading(Way, 0f); break;
+            case >= YardAct.Wake: WakeStart(act); break;
         }
         if (!_built) return;
         if (act < YardAct.Buried) _ride.Root.Transform = OnGround();
-        _snowOnMe.Visible = _snowOnHead.Visible = act >= YardAct.Stand;
+        _snowOnMe.Visible = _snowOnHead.Visible = act is >= YardAct.Stand and < YardAct.Buy;
         _holes.Visible = act == YardAct.Dodge;
         _portal.Open(0f);
         if (!jump) return;
@@ -223,6 +226,7 @@ public partial class Yard : Node3D, IModule
         _crow = new YardProps.CrowBird(this, YardProps.SignAt + V(-0.08f, YardProps.SignY + 0.53f, 0.05f), 118f);
         BuildMe();
         BuildShopping();
+        BuildWake();
         BuildHands();
     }
 
@@ -457,6 +461,7 @@ public partial class Yard : Node3D, IModule
                 _yaw = MeshKit.Damp(_yaw, _yaw + Mathf.Wrap(to - _yaw, -Mathf.Pi, Mathf.Pi), 5f, dt);
                 if (_dist >= Length(Way)) Done = true;
                 break;
+            case >= YardAct.Wake: Stroll(dt); break;
         }
         if (!_built) return;
         if (_act <= YardAct.Glide) _ride.Roll((_pos - was).Length());
@@ -540,7 +545,9 @@ public partial class Yard : Node3D, IModule
     /// Para z ust i z papierosa, śnieg spod kół i z zaspy.
     void Fx(float dt)
     {
-        var ahead = V(-Mathf.Sin(_yaw), 0f, -Mathf.Cos(_yaw));
+        float facing = Woken(_act) ? _meYaw : _yaw;
+        if (_act == YardAct.Fresh) facing += Mathf.DegToRad(34f); // dmucha w bok, żeby było widać twarz
+        var ahead = V(-Mathf.Sin(facing), 0f, -Mathf.Cos(facing));
         if (_vapeT is > 0.35f and < 1.75f && !_eyes)
         {
             var lips = _me.Transform * _me.HeadPoint(V(0f, -0.075f, -0.17f));
@@ -579,7 +586,7 @@ public partial class Yard : Node3D, IModule
                 float a = Dice(0f, Mathf.Tau);
                 _crumbs.Emit(_pos + V(Mathf.Cos(a) * 0.16f, Dice(1.2f, 1.8f), Mathf.Sin(a) * 0.16f), V(Mathf.Cos(a) * 1.5f, Dice(0.2f, 1.3f), Mathf.Sin(a) * 1.5f), Dice(0.012f, 0.040f), 0f, Dice(0.5f, 0.9f), new Color("eef4fa"));
             }
-        if (_act >= YardAct.Stand && _mouth <= 0f && Mathf.PosMod(_time, 2.6f) < 0.5f && !_eyes)
+        if (_act >= YardAct.Stand && _mouth <= 0f && Mathf.PosMod(_time, 2.6f) < 0.5f && !_eyes && !_alone)
         {
             var lips = _me.Transform * _me.HeadPoint(V(0f, -0.075f, -0.15f));
             _steam.Emit(lips, (_me.Transform.Basis * V(Dice(-0.1f, 0.1f), 0.05f, -0.55f)) + V(0f, 0.06f, 0f), 0.05f, 0.30f, 1.1f, new Color("f6f9ff"), 0.16f);
@@ -718,6 +725,7 @@ public partial class Yard : Node3D, IModule
                 m.Put(Ch.LookPitch, 0f);
                 break;
             }
+            case >= YardAct.Wake: PoseWoken(m, dt, syl); break;
         }
     }
 
@@ -772,6 +780,7 @@ public partial class Yard : Node3D, IModule
         _bag.Transform = _trunk.Transform * new Transform3D(Basis.Identity.Scaled(V(1.02f, 1.02f, 1f)), V(0f, 0.030f, 0.215f));
         _vape.Visible = _act == YardAct.Ride && _vapeT > 0f;
         ShowCan();
+        ShowFresh();
         Scarf(body);
         Hands();
 
@@ -794,7 +803,7 @@ public partial class Yard : Node3D, IModule
             var side = _me.Transform.Basis.X * (0.35f * Mathf.Sin(_time * 7f - i * 0.8f) * a * wind);
             var dir = (back * Mathf.Cos(drop) + Vector3.Up * Mathf.Sin(drop) + side).Normalized();
             var x = Vector3.Up.Cross(dir).Normalized();
-            _scarf[i].Visible = show && !dive && _act != YardAct.Stand && _act != YardAct.Walk;
+            _scarf[i].Visible = show && !dive && _act < YardAct.Stand;
             _scarf[i].Transform = new Transform3D(new Basis(x, dir.Cross(x), dir), at);
             at += dir * 0.066f;
         }

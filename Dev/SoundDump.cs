@@ -18,6 +18,7 @@ public static class SoundDump
         ("gwar", SynthParty.Feast), ("uuu", () => SynthParty.Crowd(0)), ("eeej", () => SynthParty.Crowd(1)), ("koleda", SynthParty.Carol), ("steka_0", () => SynthParty.Heave(0)), ("steka_1", () => SynthParty.Heave(1)),
         ("kubeczek_spada", SynthParty.CupDrop), ("silnik", SynthParty.Motor), ("snieg", SynthParty.SnowRoll), ("bateria", SynthParty.BatteryDead), ("poslizg", SynthParty.Skid), ("bach", SynthParty.Crash), ("wrona", SynthParty.Caw),
         ("dziura_0", () => SynthParty.Pothole(0)), ("dziura_1", () => SynthParty.Pothole(1)), ("puszka", SynthParty.Can), ("machniecie", () => SynthPitch.Swish(0)),
+        ("disco", SynthNight.Disco), ("kieliszki", SynthNight.Shots), ("kielonek", () => SynthNight.Dram(0)), ("syrena_daleko", SynthNight.FarSiren), ("kran", SynthNight.Drip), ("zle_oczy", SynthNight.Eyes), ("teczowieje", SynthNight.Shimmer), ("pozytywka", SynthNight.Dream), ("kum", SynthNight.Croak),
     };
 
     public static void Write(string dir)

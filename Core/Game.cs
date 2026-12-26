@@ -33,6 +33,9 @@ public partial class Game : Node3D
     public PubRoom Pub = null!;
     public Cloakroom Cloak = null!;
     public Yard Yard = null!;
+    public AfterParty After = null!;
+    public SoberRoom Sober = null!;
+    public RainbowLand Rainbow = null!;
     public readonly Rules Rules = new();
 
     IModule[] _modules = Array.Empty<IModule>();
@@ -81,7 +84,10 @@ public partial class Game : Node3D
         Pub = new PubRoom { Name = "Knajpa" };
         Cloak = new Cloakroom { Name = "Szatnia" };
         Yard = new Yard { Name = "Plac" };
-        _modules = new IModule[] { Events, Exam_, Player, Smoke, Room, Students, Teacher, Regulator, Inspect, Inspector, Match, Pitch, Players, Coach, Desk, Reading, Librarian, Host, Table, Tutor, Shop, Pub, Cloak, Yard, Finale, Hud, Sound };
+        After = new AfterParty { Name = "Impreza" };
+        Sober = new SoberRoom { Name = "Wytrzezwialka" };
+        Rainbow = new RainbowLand { Name = "TeczowaKraina" };
+        _modules = new IModule[] { Events, Exam_, Player, Smoke, Room, Students, Teacher, Regulator, Inspect, Inspector, Match, Pitch, Players, Coach, Desk, Reading, Librarian, Host, Table, Tutor, Shop, Pub, Cloak, Yard, After, Sober, Rainbow, Finale, Hud, Sound };
         foreach (var m in _modules) if (m is Node n) AddChild(n);
         foreach (var m in _modules) m.Build();
         Teacher.ChalkTip = Room.ChalkTip;
@@ -343,13 +349,16 @@ public partial class Game : Node3D
         Pub.Tick(dt);
         Cloak.Tick(dt);
         Yard.Tick(dt);
+        After.Tick(dt);
+        Sober.Tick(dt);
+        Rainbow.Tick(dt);
         Finale.Tick(dt);
         if (G.S.Phase == GamePhase.Intro && _phaseTime >= IntroTime) SetPhase(GamePhase.Playing);
         else if (G.S.Phase == GamePhase.Playing)
         {
             _test?.BeforeRules();
             var next = Rules.Tick(dt);
-            if (next == GamePhase.Won && Rules.Clean && (SaveData.Seen(EndingKind.Zastepstwo) || SaveData.Seen(EndingKind.Piwo)))
+            if (next == GamePhase.Won && Rules.Clean && (SaveData.Seen(EndingKind.Zastepstwo) || SaveData.Seen(EndingKind.Piwo) || SaveData.Seen(EndingKind.Wytrzezwialka)))
             {
                 SaveData.Quit = true;
                 SaveData.Save();

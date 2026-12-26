@@ -16,7 +16,7 @@ public static class Phases
 }
 
 /// Zakończenia. Wartość to numer bitu w SaveData.Endings.
-public enum EndingKind { Zastepstwo = 0, Rzucilem = 1, Piwo = 3 }   // bit 2 był kiedyś innym zakończeniem, w zapisach może być zajęty
+public enum EndingKind { Zastepstwo = 0, Rzucilem = 1, Piwo = 3, Wytrzezwialka = 4 }   // bit 2 był kiedyś innym zakończeniem, w zapisach może być zajęty
 /// Jak prowadzący gra w scenach końcowych (Teacher.Stage). None = zwykła AI.
 public enum TeacherStage { None, Off, Linger, Vape }
 /// Gdzie toczy się lekcja: w sali, na boisku (WF), w czytelni albo przy wigilijnym stole.
@@ -323,6 +323,9 @@ public static class Layout
     public static readonly Vector3 ShopOrigin = new(60f, 0f, 0f);          // sklepik stoi daleko od sali, w tej samej scenie
     public static readonly Vector3 PubOrigin = new(120f, 0f, 0f);          // knajpa z zakończenia; za sklepikiem, bo po drugiej stronie stoją bloki zza okna
     public static readonly Vector3 CloakOrigin = new(180f, 0f, 0f);        // szatnia ze scenki po Wigilii, jeszcze dalej
+    public static readonly Vector3 PartyOrigin = new(240f, 0f, 0f);        // impreza u Gufera
+    public static readonly Vector3 SoberOrigin = new(300f, 0f, 0f);        // izba wytrzeźwień
+    public static readonly Vector3 RainbowOrigin = new(900f, 0f, 0f);      // tęczowa kraina ze złego vape'a, za placem, bo też ma własne niebo
     public static readonly Vector3 YardOrigin = new(400f, 0f, 0f);         // plac przed uczelnią ze sceny otwarcia; daleko, bo ma własne bloki i niebo
     public static readonly Vector3 PlayerWindow = new(-4f, 1.85f, 4.0f);   // to okno otwiera gracz
 }

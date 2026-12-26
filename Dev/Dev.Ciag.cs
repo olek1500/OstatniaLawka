@@ -13,13 +13,14 @@ public sealed partial class Dev
         // Zalicza lekcję i patrzy na wynik.
         void Pass(int level) { Play(level); if (G.X.On) G.X.Right = ExamState.Pass; _g.Rules.ForceWin(); _g.SetPhase(GamePhase.Won); Sim(0.2f); }
 
-        // Przewija scenę, aż się skończy albo stanie na wyborze. Zwraca, czy był wybór; answer: 0 zostawia go bez odpowiedzi.
+        // Przewija scenę, aż się skończy albo stanie na wyborze profesora. Zwraca, czy był; answer: 0 zostawia go bez odpowiedzi. Guferowi w knajpie zawsze odmawia.
         bool Watch(int answer = 0)
         {
             bool asked = false;
             for (int f = 0; f < 60 * 240 && G.S.Phase == GamePhase.Ending; f++)
             {
-                if (_g.Finale.Choosing) { asked = true; if (answer == 0) return true; G.In.Answer = answer; }
+                if (_g.Finale.Choosing && _g.Pub.Visible) G.In.Answer = 1;
+                else if (_g.Finale.Choosing) { asked = true; if (answer == 0) return true; G.In.Answer = answer; }
                 else if (f % 30 == 0) _g.Finale.Skip();
                 _g.Step(1f / 60f);
                 G.In.Answer = 0;
