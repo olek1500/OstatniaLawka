@@ -110,6 +110,10 @@ public partial class OnlineRoom
     /// Koniec rundy albo wyjście: sala wraca do stanu z gry solo.
     void ClearClass()
     {
+        HallClear();
+        JobsClear();
+        ExamClear();
+        ToolsClear();
         _game.Finale.OnlineChalk(Vector3.Zero, false);
         foreach (var model in _pupils) if (model != null) model.Visible = false;
         foreach (var vape in _vapes) if (vape != null) vape.Visible = false;
@@ -143,10 +147,16 @@ public partial class OnlineRoom
 
         // G.S.Smoke należy do SmokeSystem i mierzy całą salę: na nią reagują statyści. HUD studenta dostaje własną chmurę od gospodarza.
         s.Smoke = _roomSmoke;
-        if (student) _game.Player.Tick(dt);
+        if (student)
+        {
+            if (m.ExamMode) ExamInput();
+            _game.Player.Tick(dt);
+            if (m.ExamMode) _game.Exam_.Tick(dt);
+        }
         _game.Smoke.Tick(dt);
         _roomSmoke = s.Smoke;
         _game.Room.Tick(dt);
+        if (!m.ExamMode) ToolsView(link, dt);
         _game.Students.Tick(dt);
         if (student)
         {
@@ -155,6 +165,10 @@ public partial class OnlineRoom
         }
         _game.Sound.Tick(dt);
         DrawHud(link, dt);
+        HallView(link, dt);
+        JobsView(link, dt);
+        if (m.ExamMode) ExamView(link, dt);
+        OralView(link);
     }
 
     /// Zdarzenia z migawki: wskazanie, donos kapusia, koniec rundy.
@@ -184,7 +198,7 @@ public partial class OnlineRoom
             _said = m.Said;
             Bus.RaiseStudentSaid("Proszę pana, a on...");
             if (teacher) Note("Kapuś: „Proszę pana, a on...”", 3.5f);
-            else if (m.Target == link.Seat) Note("Kapuś Cię wydał. Pozbądź się wszystkiego!", 3.5f);
+            else if (m.Target == link.Seat) Note(m.ExamMode ? "Kapuś Cię wydał. Schowaj telefon!" : "Kapuś Cię wydał. Pozbądź się wszystkiego!", 3.5f);
         }
         if (m.Over && !_over)
         {
@@ -213,6 +227,7 @@ public partial class OnlineRoom
         i.Duck = on && (Input.IsPhysicalKeyPressed(Key.Ctrl) || Input.IsPhysicalKeyPressed(Key.S));
         i.Fan = on && Input.IsPhysicalKeyPressed(Key.F);
         i.WindowPressed = i.PouchPressed = i.Tube = i.Phone = false;
+        if (!m.ExamMode) ToolsInput(on);
         i.Answer = i.Mark = 0;
         i.Move = 0f;
 
@@ -277,12 +292,12 @@ public partial class OnlineRoom
     {
         var m = link.Match;
         var s = G.S;
-        bool on = GetWindow().HasFocus() && !m.Over;
-        var look = _look;
+        bool on = GetWindow().HasFocus() && !m.Over && !m.Busy;
+        var look = on ? _look : Vector2.Zero;
         _look = Vector2.Zero;
         var before = _tPos;
 
-        bool want = on && _tPos.Y < LessonMatch.WriteZone && (Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsPhysicalKeyPressed(Key.Space));
+        bool want = on && m.Board + 0.001f < m.BoardLimit && _tPos.Y < LessonMatch.WriteZone && (Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsPhysicalKeyPressed(Key.Space));
         if (_held && !want) _turn = LessonMatch.TurnTime;
         _held = want;
         if (_held)
@@ -349,7 +364,7 @@ public partial class OnlineRoom
     {
         var link = _link!;
         var m = link.Match;
-        if (m.Over || _held || _turn > 0f || m.Cooldown > 0f) return;
+        if (m.Over || m.Busy || _held || _turn > 0f || m.Cooldown > 0f) return;
         int seat = Aimed(link);
         if (seat < 0) { Note("Wyceluj w studenta, zanim go wskażesz.", 2.5f); return; }
         link.Accuse(seat);
@@ -561,13 +576,14 @@ public partial class OnlineRoom
                     model.AddL = new Vector3(0.05f * wave, 0f, 0f);
                 }
             }
+            if (m.ExamMode && p.Active) ExamPose(i, model);
             model.Animate(dt);
 
             // usta idą za obrotem głowy, żeby dym leciał z nich, a nie z ucha
             var hand = chair + new Vector3(model.Now(S.RX), model.Now(S.RY), model.Now(S.RZ));
             var mouth = chair + model.HeadCenter + new Vector3(0f, -0.055f, -0.13f).Rotated(Vector3.Up, Mathf.DegToRad(model.Now(S.LookYaw)));
             bool device = p.Caught || playing && raised && !cough;
-            vape.Visible = device;
+            vape.Visible = device && !m.ExamMode;
             if (p.Caught) vape.Transform = new Transform3D(new Basis(Vector3.Up, Vector3.Forward, Vector3.Left), hand + new Vector3(0f, 0.068f, -0.030f));
             else if (device)
             {

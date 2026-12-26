@@ -167,7 +167,7 @@ public partial class PlayerRig : Node3D, IModule
         BuildTin();
         BuildExam();
         BuildPitch();
-        _fx = new PelletFx { Name = "Kulki", Landed = OnPelletLanded };
+        _fx = new PelletFx { TopLevel = true, Name = "Kulki", Landed = OnPelletLanded };
         AddChild(_fx);
         _fx.Build();
 
@@ -571,7 +571,7 @@ public partial class PlayerRig : Node3D, IModule
             float part = _ventMass * dt / _ventTime;
             if (_ventT <= 0f || _lung - part < 0.01f) { part = _lung; _ventT = 0f; }
             float gone = 1f - _ventT / _ventTime;
-            Release(part, 1f, _ventTube ? _camT * TubeTip + s.CameraForward * (0.5f * gone) : s.MouthPos + s.CameraForward * 0.08f);
+            Release(part, 1f, _ventTube ? _camT * TubeTip + Position + s.CameraForward * (0.5f * gone) : s.MouthPos + s.CameraForward * 0.08f);
             return;
         }
 
@@ -666,7 +666,7 @@ public partial class PlayerRig : Node3D, IModule
     void Fire()
     {
         if (!Inventory.Use(ItemId.Pellets)) { Bus.RaiseToast("Brak kulek"); return; }
-        var from = _camT.Origin;
+        var from = _camT.Origin + Position;
         var dir = -_camT.Basis.Z;
         float best = PelletFx.HitRoom(from, dir, out var at, out var normal);
         var kind = PelletTarget.Wall;
@@ -679,14 +679,14 @@ public partial class PlayerRig : Node3D, IModule
             normal = -dir;
             best = (at - from).Length();
         }
-        if (Teacher != null && Teacher.HitTest(from, dir, out var onTeacher) && (onTeacher - from).Length() < best)
+        if (Teacher != null && Teacher.Visible && Teacher.HitTest(from, dir, out var onTeacher) && (onTeacher - from).Length() < best)
         {
             kind = PelletTarget.Teacher;
             who = -1;
             at = onTeacher;
             normal = -dir;
         }
-        var tip = _camT * TubeTip;
+        var tip = _camT * TubeTip + Position;
         _fx.Shoot(tip, at, normal, kind, who);
         _shotAge = 0f;
         Bus.RaiseTubeFired(tip, dir);

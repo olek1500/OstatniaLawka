@@ -17,8 +17,8 @@ internal struct ClassPad
 // Gospodarz symuluje rundę niezależnie od wybranej roli. Klient wysyła tylko gesty, wzrok i wybór miejsca.
 internal sealed class ClassLink : IDisposable
 {
-    const byte Version = 3;
-    const int InSize = 16, Head = 29, Per = 10, Size = Head + Per * LessonMatch.Seats;
+    const byte Version = 4;
+    const int InSize = 17, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, Head = ToolsAt + 48, Per = 10, Size = Head + Per * LessonMatch.Seats;
     public const int Lecturer = LessonMatch.Seats;
     readonly TcpServer _server = new();
     readonly ClassTunnel _tunnel = new();
@@ -132,6 +132,15 @@ internal sealed class ClassLink : IDisposable
 
     static byte Unit(float value, float scale) => (byte)Math.Clamp(MathF.Round(value * scale), 0f, 255f);
 
+    readonly Queue<(byte Code, byte Value)> _actions = new();
+
+    public void Act(byte code, byte value = 0)
+    {
+        if (Match.Stage != LessonMatch.Phase.Playing || Match.Over || Seat < 0) return;
+        if (Host) Match.Action(Seat, code, value);
+        else if (_actions.Count < 8) { _actions.Enqueue((code, value)); _send = 0; }
+    }
+
     bool Receive(Connection c, byte[] data)
     {
         if (!Host) return ReadState(data);
@@ -160,6 +169,11 @@ internal sealed class ClassLink : IDisposable
             Yaw = Mathf.Clamp(Short(data, 4) / 100f, -180f, 180f), Pitch = Mathf.Clamp(Short(data, 6) / 100f, -89f, 89f),
             Pos = new Vector2(Short(data, 8) / 1000f, Short(data, 10) / 1000f),
         };
+        if (data[15] != 0)
+        {
+            Feed();
+            Match.Action(role, data[15], data[16]);
+        }
         if (data[12] != c.Call)
         {
             c.Call = data[12];
@@ -275,7 +289,8 @@ internal sealed class ClassLink : IDisposable
                 Put(b, 4, pad.Yaw * 100f); Put(b, 6, pad.Pitch * 100f);
                 Put(b, 8, pad.Pos.X * 1000f); Put(b, 10, pad.Pos.Y * 1000f);
                 b[12] = _callSeq; b[13] = _callSeat; b[14] = pad.Lung;
-                c.Socket.Send(b);
+                if (_actions.TryPeek(out var action)) { b[15] = action.Code; b[16] = action.Value; }
+                if (c.Socket.Send(b) == Error.Ok && b[15] != 0) _actions.Dequeue();
                 _choice = -1;
             }
         }
@@ -306,6 +321,19 @@ internal sealed class ClassLink : IDisposable
         b[26] = Unit(m.StepT, 50f);
         b[27] = Unit(m.Seen, 100f);
         b[28] = m.Said;
+        b[29] = (byte)((m.ExamMode ? 1 : 0) | (m.Aula ? 2 : 0));
+        b[30] = (byte)(m.Asked + 1);
+        b[31] = m.QuestionId;
+        b[32] = Unit(m.AnswerTime, 20f);
+        b[33] = Unit(m.AskWait, 5f);
+        b[34] = m.Verdict;
+        if (open && m.ExamMode && m.Stage == LessonMatch.Phase.Results) m.ExamPack(b, ExamAt);
+        if (!open)
+        {
+            m.JobsPack(b, JobsAt);
+            if (m.ExamMode) m.ExamPack(b, ExamAt);
+            else m.ToolsPack(b, ToolsAt);
+        }
         for (int i = 0; i < m.Class.Length; i++)
         {
             int k = Head + Per * i;
@@ -329,6 +357,7 @@ internal sealed class ClassLink : IDisposable
         if (b.Length != Size || b[0] != Version || b[2] > Lecturer || b[3] > 2 || b[10] > 3 || b[19] > 4 ||
             b[22] > LessonMatch.Seats || b[24] > 3 || b[25] > LessonMatch.Seats) return false;
         var m = Match;
+        if (_round != b[1] || b[3] != 1) _actions.Clear();
         _round = b[1]; Seat = b[2]; m.Stage = (LessonMatch.Phase)b[3];
         m.Left = Word(b, 4) / 100f;
         m.Board = Word(b, 6) / 65535f * LessonMatch.BoardSeconds;
@@ -348,6 +377,20 @@ internal sealed class ClassLink : IDisposable
         m.StepT = b[26] / 50f;
         m.Seen = b[27] / 100f;
         m.Said = b[28];
+        m.ExamMode = (b[29] & 1) != 0;
+        m.Aula = (b[29] & 2) != 0;
+        m.Asked = Math.Min(Lecturer, (int)b[30]) - 1;
+        m.QuestionId = b[31];
+        m.AnswerTime = b[32] / 20f;
+        m.AskWait = b[33] / 5f;
+        m.Verdict = b[34];
+        if (m.Stage == LessonMatch.Phase.Results && m.ExamMode) m.ExamRead(b, ExamAt);
+        if (m.Stage == LessonMatch.Phase.Playing)
+        {
+            m.JobsRead(b, JobsAt);
+            if (m.ExamMode) m.ExamRead(b, ExamAt);
+            else m.ToolsRead(b, ToolsAt);
+        }
         for (int i = 0; i < m.Class.Length; i++)
         {
             int k = Head + Per * i;

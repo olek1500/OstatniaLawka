@@ -134,6 +134,8 @@ public partial class PlayOverlay : Control
 
     public void ResetForLevel(LevelConfig cfg)
     {
+        _online = false;
+        _lung.Visible = true;
         _exam = cfg.Exam;
         _pitch = cfg.Where == Place.Pitch;
         _eyes.Loud = _exam || _pitch;
@@ -169,7 +171,13 @@ public partial class PlayOverlay : Control
         foreach (var t in _toasts) t.Drop();
     }
 
-    public void HideWindow() => _window.Visible = false;
+    bool _online;
+    public void HideWindow()
+    {
+        _online = true;
+        _window.Visible = false;
+        if (_exam) _hint.Visible = _lung.Visible = false;
+    }
 
     /// Lekcja trwa: pełny zestaw.
     public void Enter()
@@ -216,7 +224,7 @@ public partial class PlayOverlay : Control
         if (_exam)
         {
             _paper.Tick(dt);
-            _hint.Tick();
+            if (!_online) _hint.Tick();
         }
         else _goal.Tick();
         if (_pitch)

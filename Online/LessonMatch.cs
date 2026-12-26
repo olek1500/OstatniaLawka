@@ -5,12 +5,12 @@ namespace OstatniaLawka;
 
 /// Runda multiplayera: lekcja analizy z żywym prowadzącym. Liczy ją tylko gospodarz, klienci dostają migawki i je rysują.
 /// Student wysyła gesty swojego PlayerRig, prowadzący pozycję i wzrok. O celu, dymie, kapusiu i wpadkach decyduje gospodarz.
-internal sealed class LessonMatch
+internal sealed partial class LessonMatch
 {
     public const int Seats = 4;
-    public const float Duration = 120f;      // sekundy do dzwonka
-    public const float BoardSeconds = 50f;   // tyle pisania zapełnia tablicę
-    public const float Gain = 0.2f;          // cel za pełny buch, jak LevelConfig.GainPerPuff
+    public const float Duration = 300f;      // sekundy do dzwonka
+    public const float BoardSeconds = 60f;   // tyle pisania zapełnia tablicę
+    public const float Gain = 1f / 15f;          // cel za pełny buch, jak LevelConfig.GainPerPuff
     public const float GoalDone = 0.98f;
     // oddech jak w PlayerRig bez ulepszeń ze sklepiku
     public const float InhaleTime = 2f, MinPuff = 0.06f, HoldLimit = 4.5f, HoldBonus = 0.75f;
@@ -102,6 +102,10 @@ internal sealed class LessonMatch
         Snitch = 0; Target = -1; Seen = 0f;
         StepT = Rand(7f, 11f);
         End = Ending.None;
+        Asked = -1;
+        AnswerTime = AskWait = Verdict = 0;
+        JobsStart();
+        if (ExamMode) ExamStart(); else ToolsStart();
     }
 
     // ---------- sala ----------
@@ -169,6 +173,11 @@ internal sealed class LessonMatch
         Left = MathF.Max(0f, Left - dt);
         Cooldown = MathF.Max(0f, Cooldown - dt);
         Lecture(dt);
+        JobsStep(dt);
+        // Prowadzący nie może zablokować testu, zostawiając ostatnie pytanie na sekundę przed dzwonkiem.
+        if (ExamMode) XOpen = Math.Max(OpenFor(Board), Math.Min(XCount, 1 + (int)((Duration - Left) / 22f)));
+        else ToolsStep(dt);
+        OralStep(dt);
 
         int n = 0, passed = 0, active = 0;
         for (int i = 0; i < Seats; i++)
@@ -176,12 +185,17 @@ internal sealed class LessonMatch
             var p = Class[i];
             if (p.Peer == 0) continue;
             n++;
-            if (p.Active) Breathe(p, i, dt);
+            if (p.Active)
+            {
+                if (ExamMode) Study(p, i, dt);
+                else Breathe(p, i, dt);
+            }
             if (p.Done) passed++;
-            else if (p.Active) active++;
+            else if (p.Active && (!ExamMode || !XFail[i])) active++;
         }
         if (n == 0) return;
-        Snitching(dt);
+        if (!ExamMode && SnitchDisabled) { Snitch = 0; Target = -1; Seen = 0; StepT = 3f; }
+        else Snitching(dt);
 
         int need = (n + 1) / 2;
         if (passed >= need) Finish(Ending.Passed, false);
@@ -204,12 +218,12 @@ internal sealed class LessonMatch
         Pos = Pos.MoveToward(Walk(InPos), Speed * 1.5f * dt);   // szybciej niż Speed się nie da, choćby klient twierdził inaczej
         Yaw = InYaw;
         Pitch = Mathf.Clamp(InPitch, -1.3f, 1.3f);
-        bool hold = InWrite && Pos.Y < WriteZone + 0.3f;
+        bool hold = InWrite && !Busy && Board < BoardLimit && Pos.Y < WriteZone + 0.3f;
         bool writing = hold && Pos.Y < -4.1f && MathF.Abs(Mathf.Wrap(Yaw, -Mathf.Pi, Mathf.Pi)) < 0.5f;
         Turn = MathF.Max(0f, Turn - dt);
         if (_wrote && !hold) Turn = TurnTime;
         _wrote = hold;
-        if (writing) Board = MathF.Min(BoardSeconds, Board + dt);
+        if (writing) Board = MathF.Min(BoardLimit, Board + dt);
         State = writing ? Pose.Write : hold ? Pose.Back : Turn > 0f ? Pose.Turn
             : Pos.DistanceTo(before) > 0.3f * dt ? Pose.Walk : Pose.Stand;
     }
@@ -247,7 +261,7 @@ internal sealed class LessonMatch
             }
         }
 
-        float k = MathF.Log(2f) * Decay * (fan ? FanBoost : 1f) * dt;
+        float k = MathF.Log(2f) * Decay * Vent * (fan ? FanBoost : 1f) * dt;
         p.High *= MathF.Exp(-k / HalfLife);
         p.Low *= MathF.Exp(-k / HalfLifeLow);
         p.Cloud = MathF.Tanh(1.4f * (p.High + 0.4f * p.Low));
@@ -267,7 +281,7 @@ internal sealed class LessonMatch
     public void Accuse(int i)
     {
         // Sam odwrót od tablicy pilnuje klient prowadzącego: jego kamera i tak należy do niego, a opóźnienie sieci nie zjada wtedy wskazań.
-        if (Stage != Phase.Playing || Over || Cooldown > 0f || State is Pose.Write or Pose.Back || (uint)i >= Seats) return;
+        if (Stage != Phase.Playing || Over || Busy || Cooldown > 0f || State is Pose.Write or Pose.Back || (uint)i >= Seats) return;
         var p = Class[i];
         if (!p.Active || Miss(i, Head, LookDir(Yaw, Pitch)) > 0.6f) return;
         // Donos kapusia wystarcza, dopóki student ma jeszcze dym w płucach albo wokół siebie.
@@ -299,7 +313,7 @@ internal sealed class LessonMatch
                 break;
             case 2:
                 if (t == null || !t.Active) { Rest(Rand(4f, 7f)); break; }
-                if (t.Has(Raised) && !t.Has(Ducked) || t.Cloud > 0.4f) Seen += dt;
+                if (ExamMode ? XPhone[Target] : t.Has(Raised) && !t.Has(Ducked) || t.Cloud > 0.4f) Seen += dt;
                 if (Seen >= 0.7f)
                 {
                     Snitch = 3; StepT = 2.4f;
@@ -328,7 +342,7 @@ internal sealed class LessonMatch
     {
         int n = 0, pick = -1;
         for (int i = 0; i < Seats; i++)
-            if (Class[i].Active && _rng.Next(++n) == 0) pick = i;
+            if (Class[i].Active && (!ExamMode || !XFail[i]) && _rng.Next(++n) == 0) pick = i;
         return pick;
     }
 }

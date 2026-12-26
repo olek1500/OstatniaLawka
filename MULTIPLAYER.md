@@ -5,51 +5,30 @@
 3. Znajomi wybierają Multiplayer, wklejają cały kod (razem z #) i klikają Dołącz kodem. Nie otwieraj kodu w przeglądarce.
 4. Wybierz wolną ławkę lub prowadzącego. Gospodarz może kliknąć zajętą rolę, żeby zamienić się z graczem. Potrzeba jednego prowadzącego i 1–4 studentów. Tylko gospodarz uruchamia rundę i rewanż.
 
-## Zasady
+## Lobby i wynik
 
-Runda to pierwsza lekcja z gry solo (analiza matematyczna) w tej samej sali, tylko prowadzącym jest gracz. Trwa 2 minuty. Wszyscy grają tym samym sprzętem: ulepszenia i przedmioty ze sklepiku nie działają, a postęp i zapis gry solo nie są ruszane.
+Wszyscy potrzebują wersji v3 (protokół 4). Gospodarz wybiera tryb Palenie lub Ściąganie i mapę Sala lub Aula. Aula ma dodatkową widownię na trzech poziomach. Gracze zajmują ławki na parterze. Wolne miejsca uzupełniają statyści.
 
-### Student
+Lekcja trwa do 5 minut. Studenci wygrywają, gdy zaliczy co najmniej połowa graczy po ich stronie. Jeżeli to już niemożliwe, wygrywa prowadzący. Przy dzwonku prowadzący wygrywa, jeśli zapisał całą tablicę. W przeciwnym razie wygrywają studenci. Esc opuszcza pokój, a wyjście gospodarza kończy sesję.
 
-Siedzisz w jednej z czterech ławek z tyłu sali i grasz tak jak w grze solo, z tymi samymi rękami, urządzeniem i dymem.
+## Prowadzący
 
-| Sterowanie | Co robi |
-| --- | --- |
-| Mysz | rozglądanie się |
-| LPM albo spacja (trzymaj) | urządzenie do ust i wdech |
-| PPM albo E (trzymaj) | wydech |
-| Ctrl albo S (trzymaj) | schowanie się pod ławkę |
-| F (trzymaj) | wachlowanie zeszytem |
+- WASD i mysz służą do chodzenia i rozglądania się. Przy tablicy przytrzymaj LPM, żeby pisać. Puść, żeby się odwrócić. W sumie potrzeba 60 sekund pisania.
+- Żółty znacznik prowadzi do kolejnych zadań. Podejdź i naciśnij E. Przynieś kredę z tyłu sali, porozmawiaj z kolegą przy drzwiach, zabierz materiały z biurka i otwórz laptop. Każdy etap pozwala zapisać kolejną część tablicy.
+- Laptop pokazuje hasło na karteczce. Strzałki w bok wybierają pole, góra i dół zmieniają cyfrę. Zatwierdź Enterem. Powtórz sekwencję strzałek i uruchom rzutnik Enterem. E pozwala odejść. Gdy zgaśnie światło, użyj E przy włączniku obok drzwi.
+- Wyceluj w studenta i użyj PPM, aby go przyłapać. Szukaj telefonu albo urządzenia i dymu. Spod ławki widać więcej z bliska. Pomyłka blokuje wskazywanie na 4 sekundy.
+- Q odpytuje gracza pod celownikiem raz na 30 sekund. Ma 7 sekund na odpowiedź Z albo X. Jeśli ma dym w płucach, musi go wypuścić. Błąd lub brak odpowiedzi daje do 5 sekund postępu na tablicy w ramach bieżącego etapu.
 
-- Cel to pięć pełnych buchów. Za długi wdech albo za długie trzymanie dymu kończy się kaszlem i buch przepada.
-- Zaliczasz, gdy cel jest pełny, płuca puste, a chmura wokół Ciebie zniknęła. Od tej chwili nic Ci nie grozi.
-- Okna w multiplayerze się nie otwiera. Zostaje wachlowanie i wydech pod ławką.
-- Oczy na górze ekranu pokazują, czy prowadzący patrzy w Twoją stronę. Słychać też jego kroki i to, że przestał pisać.
-- Kapuś AI siedzi w środku sali. Gdy się odwraca, patrzy na jedną ławkę. Jeśli przez 0,7 s zobaczy urządzenie albo dym, donosi.
+## Palenie
 
-### Prowadzący
+- LPM wdech, PPM wydech, Ctrl chowanie się, F wachlowanie zeszytem. Zrób równowartość 15 pełnych buchów, opróżnij płuca i pozbądź się dymu. Kaszel psuje bucha.
+- Przytrzymaj 1, wyceluj spluwką i puść. Masz 3 kulki. Trafienie kapusia usypia go na 10 sekund.
+- W otwiera okno i przyspiesza usuwanie dymu do trzech razy. Prowadzący może spojrzeć na otwarte okno i nacisnąć F. Okno zamknie się na co najmniej 15 sekund.
 
-Chodzisz po sali i patrzysz własnymi oczami. Nie ma podpisów nad głowami ani wskaźników winy: widzisz tylko to, co widać w sali.
+## Ściąganie
 
-| Sterowanie | Co robi |
-| --- | --- |
-| Mysz | rozglądanie się |
-| WASD albo strzałki | chodzenie: przód sali, dwa przejścia między ławkami, pas przy drzwiach i tył za ostatnim rzędem |
-| LPM albo spacja (trzymaj, z przodu sali) | podejście do tablicy i pisanie |
-| PPM albo E | wskazanie studenta, w którego celujesz |
-
-- Tablicę zapełnia 50 sekund pisania. Gdy piszesz, stoisz tyłem i nie widzisz sali. Po puszczeniu przycisku odwrót trwa 0,7 s.
-- Wskazanie jest trafne, jeśli w tej chwili widać u studenta dowód: urządzenie w ręce, wydech, chmurę dymu albo wachlowanie dymu. To, co dzieje się pod ławką, widać dopiero z około 2 metrów.
-- Po donosie kapusia masz około 3 sekund, żeby wskazać tego, kogo kapuś pokazuje ręką. Donos działa, dopóki student ma dym w płucach albo wokół siebie.
-- Fałszywy alarm blokuje wskazywanie na 4 sekundy.
-
-### Kto wygrywa
-
-- Studenci wygrywają od razu, gdy zaliczy połowa z nich (zaokrąglając w górę), albo przy dzwonku, jeśli tablica nie jest zapisana do końca.
-- Prowadzący wygrywa od razu, gdy złapie tylu studentów, że połowa nie może już zaliczyć, albo przy dzwonku, jeśli tablica jest pełna.
-- Złapany student odpada do końca rundy i może tylko patrzeć.
-- O wpadkach, celu, dymie i kapusiu rozstrzyga komputer gospodarza. Klienci wysyłają tylko swoje gesty, wzrok i pozycję prowadzącego; prędkość i teren chodzenia są sprawdzane.
-- Esc oznacza wyjście z pokoju. Gdy gospodarz wychodzi, zamyka pokój. Po rozpoczęciu rundy dołączanie jest zablokowane.
+- Przytrzymaj PPM, żeby odczytać podpowiedź z telefonu. Puść PPM i kliknij LPM, aby ją przepisać. Klawisze 1–4 pozwalają samodzielnie zaznaczyć A–D.
+- Uzupełnij 10 odpowiedzi, schowaj telefon i uzyskaj co najmniej 6 poprawnych. Pytania odsłaniają się z postępem na tablicy lub co 22 sekundy, zależnie od tego, co nastąpi wcześniej. Kapuś może donieść o telefonie.
 
 ## Sieć
 
@@ -60,13 +39,3 @@ Jeśli pokój nie działa, sprawdź, czy każdy ma tę samą wersję i czy host 
 ## Eksport na Windows x64
 
 Wymagane są Godot 4.8 .NET, szablony eksportu .NET dla Windows i SDK .NET 10. Użyj profilu Windows Desktop w edytorze lub polecenia `godot --headless --path . --export-release "Windows Desktop" bin/OstatniaLawka.exe` po utworzeniu folderu bin. Do folderu wynikowego obok EXE dodaj [cloudflared dla Windows x64](https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-windows-amd64.exe) jako `cloudflared.exe` oraz [licencję](https://github.com/cloudflare/cloudflared/blob/2026.12.2/LICENSE). Testowana wersja 2026.12.2 ma SHA-256 `6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264`. Podczas uruchamiania z edytora program pomocniczy musi leżeć obok pliku wykonywalnego Godota.
-
-## Test z dwoma komputerami
-
-- Załóż pokój i sprawdź, czy kod z błędną końcówką jest odrzucany. Następnie dołącz prawidłowym kodem, wybierz trzecią ławkę i zacznij grę.
-- Jako student weź bucha i wypuść dym nad ławką. Prowadzący powinien zobaczyć urządzenie przy ustach i kłęby dymu w tym samym miejscu, a student sylwetkę prowadzącego chodzącą po sali i piszącą na tablicy.
-- Jako prowadzący wyceluj w studenta z chmurą i kliknij PPM. Obie strony powinny zobaczyć wpadkę: student podnosi ręce, runda kończy się wygraną prowadzącego.
-- Wskaż studenta, który nic nie robi. Powinien pojawić się fałszywy alarm i 4 sekundy blokady.
-- Zamień się rolą z drugą osobą, zagraj rewanż i tym razem zrób cel, gdy prowadzący pisze, a dym rozwiej zeszytem. Obie strony powinny zobaczyć wygraną studentów.
-- Poczekaj jako student z urządzeniem przy ustach, aż kapuś się odwróci. Prowadzący powinien usłyszeć donos i zobaczyć, kogo kapuś pokazuje.
-- Opuść pokój jako host. Sprawdź powrót drugiego gracza do ekranu dołączania i możliwość uruchomienia gry solo.
