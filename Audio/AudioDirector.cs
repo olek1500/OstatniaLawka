@@ -80,7 +80,7 @@ public partial class AudioDirector : Node3D, IModule
     AudioStreamPlayer _ui = null!, _krysia = null!;
     Loop _rookIn = null!, _rookOut = null!, _inhale = null!, _exhale = null!, _windIn = null!, _windOut = null!, _room = null!, _hum = null!, _drone = null!, _bass = null!, _brush = null!;
     Loop _phone = null!, _crackle = null!, _gale = null!, _murmur = null!, _fan = null!, _hiss = null!, _boil = null!, _snore = null!, _purr = null!, _cafe = null!;
-    Loop _city = null!, _run = null!, _whiz = null!, _pub = null!, _pubTune = null!;
+    Loop _city = null!, _run = null!, _whiz = null!, _pub = null!;
     Loop[] _evLoops = null!;                        // pętle zdarzeń: gasną razem z nimi
     Speaker _teacherVoice = null!, _studentVoice = null!, _buddyVoice = null!, _radioVoice = null!;
     AudioStreamPlayer _ownVoice = null!;            // gracz, tylko w zakończeniach
@@ -348,7 +348,6 @@ public partial class AudioDirector : Node3D, IModule
         _run = NewLoop(null, NewSpace(AmbientBus, 9f), 5f, 2.5f);
         _whiz = NewLoop(null, NewSpace(AmbientBus, 2.5f), 16f, 20f);
         _pub = NewLoop(null, NewFlat(AmbientBus), 1.3f, 1.8f);
-        _pubTune = NewLoop(null, NewFlat(MusicBus), 1f, 1.8f);
         LibraryLoops();
         _evLoops = new[] { _phone, _crackle, _gale, _murmur, _fan, _hiss, _boil, _copier };
         _phone.Position = PhonePos;
@@ -448,7 +447,6 @@ public partial class AudioDirector : Node3D, IModule
         One(SynthPitch.ChairSit, w => _sit = w);
         One(SynthPitch.PenDown, w => _penDown = w);
         Long(SynthPitch.PubLoop, _pub);
-        Long(SynthPitch.PubTune, _pubTune);
         One(SynthPitch.Mugs, w => _mugs = w);
         RenderLibrary(Long, (make, set) => One(make, set), (n, make) => Bank(n, make));
 
@@ -1585,7 +1583,6 @@ public partial class AudioDirector : Node3D, IModule
         _rookOut.Target = on ? 0.9f * G.F.RookOut : 0f;
         _rookOut.Pitch = 1.05f;
         _pub.Target = _pubOn ? 0.5f : 0f;
-        _pubTune.Target = _pubOn ? 0.32f * (1f - G.F.Music) : 0f;   // ustępuje muzyce napisów
     }
 
     void OnFinaleCue(string id)
