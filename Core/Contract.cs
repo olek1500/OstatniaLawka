@@ -143,6 +143,7 @@ public static class Bus
     public static event Action<float, Vector3, Vector3, bool>? SmokeEmitted;
     public static event Action<bool>? Coughed;                             // true = gracz, false = ktoś z sali
     public static event Action<string>? TeacherSaid;                       // napis + mamrotanie
+    public static event Action<string>? BuddySaid;                         // szept kumpla z ławki obok
     public static event Action<string>? StudentSaid;
     public static event Action<string>? ShopSaid;                          // pani Krysia, napis rysuje Hud z ShopRoom.Line
     public static event Action? WindowRequested;                           // gracz nacisnął "okno"
@@ -200,6 +201,7 @@ public static class Bus
     public static void RaiseCoughed(bool player) => Coughed?.Invoke(player);
     public static void RaiseTeacherSaid(string s) => TeacherSaid?.Invoke(s);
     public static void RaiseShopSaid(string s) => ShopSaid?.Invoke(s);
+    public static void RaiseBuddySaid(string s) => BuddySaid?.Invoke(s);
     public static void RaiseStudentSaid(string s) => StudentSaid?.Invoke(s);
     public static void RaiseWindowRequested() => WindowRequested?.Invoke();
     public static void RaiseWindowToggled(bool open) => WindowToggled?.Invoke(open);

@@ -53,6 +53,7 @@ public partial class Hud : CanvasLayer, IModule
         Bus.PhaseChanged += OnPhase;
         Bus.TeacherSaid += OnTeacherSaid;
         Bus.StudentSaid += OnStudentSaid;
+        Bus.BuddySaid += OnBuddySaid;
         Bus.Toast += OnToast;
         Bus.Announced += OnAnnounced;
         Bus.EventWarned += OnEventWarned;
@@ -71,6 +72,7 @@ public partial class Hud : CanvasLayer, IModule
         Bus.PhaseChanged -= OnPhase;
         Bus.TeacherSaid -= OnTeacherSaid;
         Bus.StudentSaid -= OnStudentSaid;
+        Bus.BuddySaid -= OnBuddySaid;
         Bus.Toast -= OnToast;
         Bus.Announced -= OnAnnounced;
         Bus.EventWarned -= OnEventWarned;
@@ -124,6 +126,7 @@ public partial class Hud : CanvasLayer, IModule
     void OnPhase(GamePhase from, GamePhase to) => ShowPhase(to);
     void OnToast(string text) => _play.Toast(text);
     void OnTeacherSaid(string text) => _play.TeacherLine(text);
+    void OnBuddySaid(string text) => _play.BuddyLine(text);
     void OnStudentSaid(string text) => _play.StudentLine(text);
     void OnAnnounced(string text) => _play.RadioLine(text);
     void OnEventWarned(GameEvent e) => _play.EventWarned(e);

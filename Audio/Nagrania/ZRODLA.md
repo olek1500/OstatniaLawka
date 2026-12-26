@@ -30,7 +30,10 @@ Efekty dźwiękowe pochodzą z freesound.org. Zostały przycięte, wyrównane g�
 | `glos_komisja_*` | prof. Komisja | Enceladus |
 | `glos_student_*` | studenci na sali | Puck |
 | `glos_studentka_*` | studentki na sali | Leda |
-| `glos_kapus_*` | Kapuś | Zubenelgenubi |
+| `glos_kapus_*` | Kapuś | Zubenelgenubi, po nagraniu podniesiony ton i więcej "nosa" |
 | `glos_kumpela_*` | Kumpela | Aoede |
 | `glos_krysia_*` | pani Krysia ze sklepiku | Sulafat |
 | `glos_radio_*` | radiowęzeł | Gacrux |
+| `glos_szelest_*` | mgr Szelest z biblioteki | Vindemiatrix |
+| `glos_kumpel_*` | kumpel z ławki obok | Umbriel |
+| `glos_ty_*` | gracz w zakończeniach | Iapetus |

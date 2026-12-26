@@ -354,7 +354,7 @@ public partial class Finale : Node3D, IModule
     static float You(string what)
     {
         Bus.RaiseFinaleSaid("Ty", what);
-        return Read(what);
+        return Mathf.Max(Read(what), Voices.Length(Voices.You(what)) + 0.4f);
     }
 
     float Krysia(string what)
