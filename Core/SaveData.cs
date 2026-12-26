@@ -16,7 +16,9 @@ public static class SaveData
     public static bool Arrived;    // scena z przyjazdem na uczelnię już była
     public static bool Finished;   // semestr skończony: było zakończenie, zostaje tylko nowa gra
     public static bool Quit;       // egzamin zdany bez bucha, więc czeka „Rzuciłem”, także gdy gracz wyszedł w połowie sceny
-    public const float StayFrom = 4f;                        // od takiej średniej profesor proponuje, żeby zostać
+    public static bool KapusSeen;  // kapuś już się przedstawił (scena przed pierwszą lekcją z nim)
+    static int _kapusHits;         // bit na każdą lekcję, na której kapuś oberwał kulką
+    public const float StayFrom = 4f;                      // od takiej średniej profesor proponuje, żeby zostać
     public static float Volume = 0.8f;
     public static float Sensitivity = 0.12f;
     public static bool Fullscreen;
@@ -58,6 +60,14 @@ public static class SaveData
     /// Lekcja, na której stoi semestr.
     public static int Current => NextFrom(0);
 
+    /// Kapuś oberwał na tej lekcji. Liczy się każde podejście, także oblane; na dysk trafia z najbliższym zwykłym zapisem.
+    public static void KapusHit(int level) => _kapusHits |= 1 << level;
+    /// Czy na tej lekcji kapuś ma plaster, czyli czy oberwał dokładnie na poprzedniej.
+    /// Osobny bit na lekcję, więc trafienie z plastrem na czole nie zdejmuje go przy powtórce, a po Wigilii plaster nie wraca na egzamin.
+    public static bool KapusPlaster(int level) => level > 0 && (_kapusHits & (1 << (level - 1))) != 0;
+    /// Pierwsza lekcja z kapusiem zaliczona, więc gracz musiał go już poznać.
+    static bool MetKapus => Levels.FirstSnitch >= 0 && StarCount[Levels.FirstSnitch] > 0;
+
     public static void Load(string path = Path)
     {
         var f = new ConfigFile();
@@ -83,6 +93,8 @@ public static class SaveData
         // starszy zapis nie zna przyjazdu ani końca semestru
         Arrived = f.GetValue("gra", "przyjazd", Unlocked > 1).AsBool();
         Quit = f.GetValue("gra", "rzucil", false).AsBool();
+        KapusSeen = f.GetValue("gra", "kapus_poznany", MetKapus).AsBool();
+        _kapusHits = f.GetValue("gra", "kapus_trafiony", 0).AsInt32() & ((1 << Count) - 1);
         Finished = f.GetValue("gra", "koniec", version < 4 && Endings != 0 && StarCount[Count - 1] > 0).AsBool();
     }
 
@@ -104,6 +116,8 @@ public static class SaveData
         f.SetValue("gra", "przyjazd", Arrived);
         f.SetValue("gra", "koniec", Finished);
         f.SetValue("gra", "rzucil", Quit);
+        f.SetValue("gra", "kapus_poznany", KapusSeen);
+        f.SetValue("gra", "kapus_trafiony", _kapusHits);
         f.SetValue("ustawienia", "glosnosc", Volume);
         f.SetValue("ustawienia", "czulosc", Sensitivity);
         f.SetValue("ustawienia", "pelny_ekran", Fullscreen);
@@ -133,7 +147,8 @@ public static class SaveData
     public static void NewRun()
     {
         Unlocked = 1;
-        Arrived = Finished = Quit = false;
+        Arrived = Finished = Quit = KapusSeen = false;
+        _kapusHits = 0;
         System.Array.Clear(StarCount);
         Inventory.Money = StartMoney;
         foreach (var it in Inventory.Shop) Inventory.Set(it.Id, 0);
@@ -148,6 +163,8 @@ public static class SaveData
         Unlocked = Mathf.Clamp(System.Array.FindLastIndex(StarCount, s => s > 0) + 2, 1, Count);
         Arrived = true;
         Finished = Quit = false;
+        KapusSeen = MetKapus;
+        _kapusHits = 0;
     }
 
     /// Zwraca true, gdy to nowy rekord.

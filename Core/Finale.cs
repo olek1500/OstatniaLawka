@@ -83,6 +83,7 @@ public partial class Finale : Node3D, IModule
     public void ResetForLevel(LevelConfig cfg)
     {
         if (_ownReset) return;
+        ClearKapus();
         _script = null;
         Calm();
         ComeInside();
@@ -173,6 +174,7 @@ public partial class Finale : Node3D, IModule
         G.S.CameraForward = -Cam.GlobalBasis.Z;
         if (_profWatches) G_.Teacher.StageLook = Cam.GlobalPosition;
         TickCloak();
+        TickKapus(dt);
         if (_lead)
         {
             G.S.TeacherHead = Cam.GlobalPosition;
