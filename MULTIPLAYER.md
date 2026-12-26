@@ -70,7 +70,7 @@ Trzy lekcje mają własne urządzenie pod klawiszem R:
 
 - Studenci zbierają wspólny cel z buchów: LPM wdech, PPM wydech, Ctrl pod ławkę, F wachlowanie. Bulgotanie i kaszel słychać. Przytrzymaj 1 i puść, żeby rzucić książką. Dopóki leży na podłodze, bibliotekarz nie może stemplować.
 - Bibliotekarz porusza się WASD, za ladą stempluje karty LPM, podnosi książki E i przyłapuje z bliska PPM. Fałszywy alarm blokuje wskazywanie na 6 sekund.
-- Sala ma o jedno upomnienie więcej niż studentów. Bibliotekarz wygrywa, gdy wykorzysta wszystkie albo podstempluje komplet kart do dzwonka.
+- Sala ma po dwa upomnienia na każdego studenta. Bibliotekarz wygrywa, gdy wykorzysta wszystkie albo podstempluje komplet kart do dzwonka.
 
 ## WF
 
