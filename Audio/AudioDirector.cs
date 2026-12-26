@@ -67,7 +67,8 @@ public partial class AudioDirector : Node3D, IModule
     AudioStreamWav[] _cloth = null!, _type = null!;                                   // egzamin
     AudioStreamWav _buzz = null!, _cross = null!, _paperIn = null!, _focus = null!;
     AudioStreamWav[] _kick = null!, _shout = null!, _whistle = null!, _turf = null!;  // boisko
-    AudioStreamWav _gloves = null!, _applause = null!, _net = null!, _groan = null!, _fence = null!;
+    AudioStreamWav _gloves = null!, _applause = null!, _net = null!, _groan = null!, _fence = null!, _leap = null!;
+    AudioStreamWav[] _flop = null!;                                                   // lądowanie bramkarza: 0 na nogi, 1 na bok
     AudioStreamWav[] _heel = null!, _scrib = null!;                                   // hospitant
     AudioStreamWav _sit = null!, _penDown = null!, _mugs = null!;
     readonly ConcurrentQueue<(byte[] pcm, bool loop, Action<AudioStreamWav> set)> _fresh = new();
@@ -96,7 +97,7 @@ public partial class AudioDirector : Node3D, IModule
     int _clockN, _clockDiv, _flapIdx, _seatRow;
     bool _tock, _armed5, _armed8, _puffed, _goalDone;
 
-    /// Dźwięk na później. Pos == null: płasko, bez kierunku. OfEvent: przepada razem ze zdarzeniem.
+    /// Dźwięk na później. Pos == null: płasko, bez kierunku. OfEvent: przepada razem ze zdarzeniem albo z końcem lekcji.
     readonly record struct Cue(double Due, AudioStreamWav? Snd, Vector3? Pos, float Db, float Pitch, float Unit, bool OfEvent);
     readonly List<Cue> _cues = new();
     double _now, _hurtAt = -1;
@@ -114,7 +115,7 @@ public partial class AudioDirector : Node3D, IModule
     ItemId? _hover;
     float _lap, _lapGap, _loadWas, _typeT;          // egzamin: telefon na kolanach
     bool _lapOut;
-    float _rush, _shoutT;                           // boisko: 0..1 jak bardzo biegną na nas; kiedy ktoś znów krzyknie
+    float _rush, _ours, _shoutT;                    // boisko: 0..1 jak bardzo biegną na nas; 0..1 atak naszych; kiedy ktoś znów krzyknie
     float _guestPath, _guestT;                      // hospitant: droga od ostatniego kroku, chwila do notatki
     Vector3 _guestAt;
     bool _guestFoot, _pubOn;
@@ -157,6 +158,7 @@ public partial class AudioDirector : Node3D, IModule
         Bus.ExamMarked += OnExamMarked;
         Bus.BallKicked += OnBallKicked;
         Bus.Pitch += OnPitch;
+        Bus.KeeperJumped += OnKeeperJumped;
         Bus.Inspector += OnInspector;
     }
 
@@ -192,6 +194,7 @@ public partial class AudioDirector : Node3D, IModule
         Bus.ExamMarked -= OnExamMarked;
         Bus.BallKicked -= OnBallKicked;
         Bus.Pitch -= OnPitch;
+        Bus.KeeperJumped -= OnKeeperJumped;
         Bus.Inspector -= OnInspector;
     }
 
@@ -423,6 +426,8 @@ public partial class AudioDirector : Node3D, IModule
         One(SynthPitch.Net, w => _net = w);
         One(SynthPitch.Groan, w => _groan = w);
         One(SynthPitch.Fence, w => _fence = w);
+        One(SynthPitch.Leap, w => _leap = w);
+        _flop = Bank(2, SynthPitch.Flop);
         _heel = Bank(2, SynthPitch.Heel);
         _scrib = Bank(2, SynthPitch.Scribble);
         One(SynthPitch.ChairSit, w => _sit = w);
@@ -995,12 +1000,12 @@ public partial class AudioDirector : Node3D, IModule
         return sum / 4f;
     }
 
-    /// Okrzyk zawodnika. word: numer z SynthPitch.Shout, 0-3 wołają atakujący, 4-5 obrona.
+    /// Okrzyk zawodnika. word: numer z SynthPitch.Shout, 0-3 wołają atakujący, 4-5 obrona. Opóźniony przepada, gdy lekcja się skończy.
     void Shout(int man, int word, float db, float delay = 0f)
     {
         var at = G.B.Men[man].Pos + ManMouth;
         float pitch = ManPitch[man] * R(0.97f, 1.04f);
-        if (delay > 0f) Later(delay, _shout[word], at, db, pitch, 9f, false);
+        if (delay > 0f) Later(delay, _shout[word], at, db, pitch, 9f);
         else At(_shout[word], at, db, pitch, 9f);
     }
 
@@ -1014,20 +1019,22 @@ public partial class AudioDirector : Node3D, IModule
     }
 
     /// Tło boiska. Gracz z vape'em przy ustach ma usłyszeć akcję, zanim ją zobaczy: rośnie tupot, a okrzyki gęstnieją i zbliżają się.
+    /// Atak naszych brzmi podobnie, ale zostaje daleko: tupot ledwo głośniejszy niż w spokojnej grze, wołają tylko nasi i ciszej.
     void TickField(GameState s, float dt)
     {
         if (!Field) { _city.Target = _run.Target = _whiz.Target = 0f; return; }
         var b = G.B;
         bool play = s.Phase == GamePhase.Playing, live = s.Phase != GamePhase.Caught;                      // po złapaniu wszyscy stoją i patrzą
-        bool attack = play && b.Phase == PitchPhase.Attack, shot = play && b.Phase == PitchPhase.Shot;
+        bool attack = play && b.Phase == PitchPhase.Attack, shot = play && b.Phase == PitchPhase.Shot, away = play && b.Phase == PitchPhase.OurRun;
         float k = Mathf.Clamp(b.Time / Mathf.Max(0.1f, b.Length), 0f, 1f);
         float rush = shot ? 1f : attack ? Mathf.Lerp(0.55f, 1f, k) : 0f;
         _rush = MeshKit.Damp(_rush, rush, rush > _rush ? 4f : 1.5f, dt);
+        _ours = MeshKit.Damp(_ours, play && b.Phase is PitchPhase.OurRun or PitchPhase.OurShot or PitchPhase.OurGoal ? 1f : 0f, 1.5f, dt);
 
         _city.Target = 0.15f;
-        _run.Position = Middle(0);
-        _run.Target = live ? Mathf.Lerp(0.28f, 0.95f, _rush) : 0f;
-        _run.Pitch = 0.92f + 0.22f * _rush;
+        _run.Position = Middle(0).Lerp(Middle(1), _ours);
+        _run.Target = live ? Mathf.Max(Mathf.Lerp(0.28f, 0.95f, _rush), Mathf.Lerp(0.28f, 0.42f, _ours)) : 0f;
+        _run.Pitch = 0.92f + 0.22f * _rush + 0.06f * _ours;
         _whiz.Position = b.Ball;                               // świst idzie za piłką, więc słychać, w który róg
         _whiz.Target = shot ? 0.15f + 0.75f * k * k : 0f;
         _whiz.Pitch = 0.85f + 0.5f * k;
@@ -1040,6 +1047,11 @@ public partial class AudioDirector : Node3D, IModule
             bool ours = _rng.Next(4) == 0;
             Shout((ours ? 4 : 0) + _rng.Next(4), ours ? 4 + _rng.Next(2) : _rng.Next(4), Mathf.Lerp(-5f, 0f, _rush));
             _shoutT = Mathf.Lerp(0.62f, 0.34f, _rush) * R(0.8f, 1.2f);
+        }
+        else if (away)
+        {
+            Shout(4 + _rng.Next(4), k > 0.6f && _rng.Next(2) == 0 ? 9 : _rng.Next(4), Mathf.Lerp(-7f, -4f, k));
+            _shoutT = Mathf.Lerp(0.85f, 0.45f, k) * R(0.85f, 1.15f);
         }
         else
         {
@@ -1070,7 +1082,7 @@ public partial class AudioDirector : Node3D, IModule
                 break;
             case PitchPhase.Saved:
                 Flat(_gloves, 1f, R(0.95f, 1.05f));
-                Later(0.28f, _applause, Middle(1) + ManMouth, 2f, R(0.97f, 1.04f), 10f, false);
+                Later(0.28f, _applause, Middle(1) + ManMouth, 2f, R(0.97f, 1.04f), 10f);
                 Shout(4 + _rng.Next(4), 7, -3f, 0.42f);
                 _shoutT = 2.6f;
                 break;
@@ -1085,7 +1097,42 @@ public partial class AudioDirector : Node3D, IModule
                 Later(0.22f, _fence, new Vector3(1.1f * b.Target.X, Mathf.Max(0.3f, b.Target.Y), PitchState.LineZ + 3f), 0f, R(0.94f, 1.06f), 4f, false);
                 _shoutT = 2.2f;
                 break;
+            case PitchPhase.OurRun:
+                // Jeden długi głos i żadnego gwizdka. Atak na nas zaczyna się gwizdkiem i dwoma krótkimi głosami naraz.
+                Shout(4 + _rng.Next(4), 8, -5f);
+                _shoutT = 0.95f;
+                break;
+            case PitchPhase.OurShot:
+                _shoutT = 1.5f;                                // wszyscy patrzą za piłką
+                break;
+            case PitchPhase.OurGoal:
+                // Radość dolatuje z drugiego końca boiska: przy uchu jest o jakieś 8 dB cichsza niż akcja pod naszą bramką.
+                int star = Mathf.Max(4, b.Shooter);
+                At(_net, b.Target + new Vector3(0f, 0f, -0.9f), 0f, R(0.92f, 1f), 9f);
+                Shout(star, 6, 0f, 0.12f);
+                Shout(4 + (star + 1) % 4, 6, -1f, 0.34f);
+                Shout(4 + (star + 2) % 4, 6, -2f, 0.55f);
+                Shout(4 + (star + 3) % 4, 7, -1f, 1.1f);
+                Later(0.45f, _applause, Middle(1) + ManMouth, 2f, R(0.97f, 1.04f), 10f);
+                Later(0.7f, _whistle[2], G.S.TeacherHead, -7f, 1f, 9f);
+                _shoutT = 3.6f;
+                break;
+            case PitchPhase.OurMiss:
+                if (b.HeldFar) At(_gloves, b.Target, 1f, R(0.78f, 0.84f), 9f);
+                Later(b.HeldFar ? 0.3f : 0.12f, _groan, Middle(1) + ManMouth, -1f, R(1.02f, 1.1f), 10f);
+                _shoutT = 2.4f;
+                break;
         }
+    }
+
+    /// Skok bramkarza, czyli gracza. Źródło stoi metr od głowy, przy murawie, po stronie skoku: w położonym kadrze samo przechodzi do dolnego ucha.
+    void OnKeeperJumped(int side, bool landed)
+    {
+        if (!Field) return;
+        var at = G.S.CameraPos + new Vector3(0.45f * side, -0.87f, -0.2f);
+        if (!landed) At(_leap, at, side == 0 ? -10f : -8f, (side == 0 ? 1.08f : 1f) * R(0.96f, 1.04f), 1f);
+        else if (side == 0) At(_flop[0], at, -9f, R(0.94f, 1.06f), 1f);
+        else At(_flop[1], at, -1f, R(0.94f, 1.04f), 1f);
     }
 
     // ---------- hospitacja ----------
@@ -1244,7 +1291,7 @@ public partial class AudioDirector : Node3D, IModule
         _clockT = 0.5f; _clockN = -1; _clockDiv = 1;
         _armed5 = _armed8 = true;
         _puffed = _goalDone = false;
-        _rush = _guestPath = 0f;
+        _rush = _ours = _guestPath = 0f;
         _shoutT = R(1f, 2.5f);
         _guestT = 1f;
         _guestAt = G.H.Pos;

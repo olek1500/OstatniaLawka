@@ -12,6 +12,7 @@ public partial class Hud : CanvasLayer, IModule
     PlayOverlay _play = null!;
     FinaleOverlay _finale = null!;
     MenuScreen _menu = null!;
+    public MenuScreen Menu => _menu;       // dla Dev
     IntroScreen _intro = null!;
     PauseScreen _pause = null!;
     ResultScreen _result = null!;

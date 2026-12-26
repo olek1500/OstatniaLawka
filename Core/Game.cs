@@ -28,7 +28,7 @@ public partial class Game : Node3D
 
     IModule[] _modules = Array.Empty<IModule>();
     Vector2 _look;
-    bool _windowPressed, _pouchPressed;
+    bool _windowPressed, _pouchPressed, _jumpPressed;
     int _answer, _mark;
     int _pending = -1; // lekcja, na którą idziemy po wyjściu ze sklepiku; -1 = menu
     float _phaseTime;
@@ -125,7 +125,7 @@ public partial class Game : Node3D
 
     void ResetAll(LevelConfig cfg)
     {
-        G.Level = cfg;
+        G.Level = cfg = Mode.Apply(cfg);
         var s = G.S;
         s.TimeLeft = cfg.Duration;
         s.Suspicion = s.Goal = 0;
@@ -170,7 +170,7 @@ public partial class Game : Node3D
         var old = G.S.Phase;
         G.S.Phase = p;
         if (!(old == GamePhase.Paused && p == GamePhase.Playing)) _phaseTime = 0;
-        _windowPressed = _pouchPressed = false;
+        _windowPressed = _pouchPressed = _jumpPressed = false;
         _answer = _mark = 0;
         _look = Vector2.Zero;
         bool capture = p is GamePhase.Playing or GamePhase.Intro or GamePhase.Ending;
@@ -188,6 +188,7 @@ public partial class Game : Node3D
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
         if (k.PhysicalKeycode == Key.Q) _windowPressed = true;
         else if (k.PhysicalKeycode == Key.Key2) _pouchPressed = true;
+        else if (phase == GamePhase.Playing && G.B.On && k.PhysicalKeycode == Key.Space) _jumpPressed = true;
         else if (phase == GamePhase.Playing && G.X.On && k.PhysicalKeycode is Key.A or Key.B or Key.C or Key.D) _mark = 1 + (int)(k.PhysicalKeycode - Key.A);
         else if ((phase is GamePhase.Playing or GamePhase.Ending) && (k.PhysicalKeycode is Key.A or Key.Left)) _answer = 1;
         else if ((phase is GamePhase.Playing or GamePhase.Ending) && (k.PhysicalKeycode is Key.D or Key.Right)) _answer = 2;
@@ -216,12 +217,13 @@ public partial class Game : Node3D
         i.Look = _look; _look = Vector2.Zero;
         i.WindowPressed = _windowPressed; _windowPressed = false;
         i.PouchPressed = _pouchPressed; _pouchPressed = false;
+        i.JumpPressed = _jumpPressed; _jumpPressed = false;
         i.Answer = _answer; _answer = 0;
         i.Mark = _mark; _mark = 0;
         i.Tube = Input.IsPhysicalKeyPressed(Key.Key1) || Input.IsMouseButtonPressed(MouseButton.Middle);
         bool space = Input.IsPhysicalKeyPressed(Key.Space);
         i.Phone = G.X.On && space;
-        i.Inhale = Input.IsMouseButtonPressed(MouseButton.Left) || space && !G.X.On;
+        i.Inhale = Input.IsMouseButtonPressed(MouseButton.Left) || space && !G.X.On && !G.B.On;
         i.Move = (Input.IsPhysicalKeyPressed(Key.D) || Input.IsPhysicalKeyPressed(Key.Right) ? 1f : 0f) - (Input.IsPhysicalKeyPressed(Key.A) || Input.IsPhysicalKeyPressed(Key.Left) ? 1f : 0f);
         i.Exhale = Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsPhysicalKeyPressed(Key.E);
         i.Duck = Input.IsPhysicalKeyPressed(Key.Ctrl) || Input.IsPhysicalKeyPressed(Key.S);

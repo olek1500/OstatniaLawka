@@ -49,7 +49,7 @@ public sealed class Exam : IModule
         x.Smoked = false;
         Array.Clear(x.Marks);
         _out = false;
-        _need = LoadMin;                          // pierwsza przychodzi szybko, żeby było widać, o co chodzi
+        _need = LoadMin * Mode.Load;              // pierwsza przychodzi szybko, żeby było widać, o co chodzi
         if (x.On) for (int i = 0; i < ExamState.Count; i++) x.Key[i] = G.Rng.Next(1, 5);
     }
 
@@ -92,7 +92,7 @@ public sealed class Exam : IModule
         x.Pending = 0;
         x.Writing = x.Load = 0f;
         x.At++;
-        _need = G.Rand(LoadMin, LoadMax);
+        _need = G.Rand(LoadMin, LoadMax) * Mode.Load;
         s.Goal = (float)x.At / ExamState.Count;
         Bus.RaiseExamMarked(at, mark);
     }

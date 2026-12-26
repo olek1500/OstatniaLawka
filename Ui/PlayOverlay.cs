@@ -219,8 +219,8 @@ public partial class PlayOverlay : Control
         else _goal.Tick();
         if (_pitch)
         {
+            _arrow.Tick(dt);        // pierwsza, bo kartka i płuca czytają z niej, dokąd leci strzał
             _ball.Tick(dt);
-            _arrow.Tick(dt);
         }
         else
         {

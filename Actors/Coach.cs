@@ -33,6 +33,7 @@ public partial class Coach : Node3D, IModule
     bool _shade;                                             // tym razem patrzy spod ręki, a nie z ręką na biodrze
 
     float _whistle, _whistleTo, _puff, _puffTo, _clip, _clipTo, _talk;
+    float _dangle;                                           // o ile gwizdek podskoczył na sznurku, 0..1 drogi do ust
     Quaternion _clipTurn = Reading;
 
     static readonly Quaternion Reading = Quaternion.FromEuler(new Vector3(-0.85f, 0f, 0f));      // kartka do twarzy
@@ -67,7 +68,7 @@ public partial class Coach : Node3D, IModule
         _yaw = _headYaw = _headAim = SideOn;
         _headPitch = _twist = _gait = _walk = 0f;
         _look = G.B.Ball;
-        _whistle = _whistleTo = _puff = _puffTo = _clip = _clipTo = 0f;
+        _whistle = _whistleTo = _puff = _puffTo = _clip = _clipTo = _dangle = 0f;
         _clipTurn = Reading;
         _shade = true;
         Begin(Act.Watch);
@@ -102,7 +103,7 @@ public partial class Coach : Node3D, IModule
         _m.Neutral();
         _m.ChalkInHand = false;
         _m.TwistR = _m.TwistL = Vector3.Zero;
-        _whistleTo = _puffTo = _clipTo = 0f;
+        _whistleTo = _puffTo = _clipTo = _dangle = 0f;
         Vector3 before = _pos;
         float yaw = _yaw;
         _pos = s.TeacherPos;
@@ -111,6 +112,9 @@ public partial class Coach : Node3D, IModule
         if (_phase == GamePhase.Caught) Catch(dt);
         else if (_phase is GamePhase.Won or GamePhase.TimeUp && _phaseT < 2.4f) LastWhistle(dt);
         else if (playing && b.Phase is PitchPhase.Attack or PitchPhase.Shot) Action(dt);
+        else if (playing && b.Phase is PitchPhase.OurRun or PitchPhase.OurShot) Rally(dt);
+        else if (playing && b.Phase == PitchPhase.OurGoal && b.Time < 2.5f) Party(dt);
+        else if (playing && b.Phase == PitchPhase.OurMiss && b.Time < 1.35f) WaveOff(dt);
         else if (playing && b.Phase == PitchPhase.Goal && (sees || b.Time < 1.5f)) Despair(dt);
         else if (playing && b.Phase == PitchPhase.Saved && (sees || b.Time < 1.5f)) Applaud(dt);
         else if (playing && b.Phase == PitchPhase.Miss && (sees || b.Time < 1f)) Phew(dt);
@@ -128,7 +132,7 @@ public partial class Coach : Node3D, IModule
         _whistle = Mathf.MoveToward(_whistle, _whistleTo, dt / (_phase == GamePhase.Caught ? 0.12f : 0.26f));
         _puff = MeshKit.Damp(_puff, _puffTo, 16f, dt);
         _clip = MeshKit.Damp(_clip, _clipTo, 10f, dt);
-        _m.WhistleUp = Smooth(0f, 1f, _whistle);
+        _m.WhistleUp = Mathf.Max(Smooth(0f, 1f, _whistle), _dangle);
         _m.Puff = _puff > 0.3f ? _puff + 0.12f * Mathf.Sin(_clock * 47f) : _puff;
         _m.ClipFree = _clip;
         _m.ClipTurn = _clipTurn;
@@ -182,30 +186,113 @@ public partial class Coach : Node3D, IModule
                 _m.Goal(Ch.Tip, 0.35f * Mathf.Max(0f, Mathf.Sin(c * 2.6f)));
                 break;
             case Act.Urge:
-                if (_actT < 1.2f) // młynek nad głową: szybciej, szybciej
-                {
-                    _m.HandR = At(0.3f + 0.17f * Mathf.Cos(c * 9f), _m.ShoulderY + 0.56f + 0.1f * Mathf.Sin(c * 9f), 0.12f + 0.12f * Mathf.Sin(c * 9f));
-                    _m.PoleR = new Vector3(1f, -0.2f, 0.2f);
-                    _m.Goal(Ch.IkR, 1f); _m.Goal(Ch.CurlR, 0.15f);
-                    _m.Goal(Ch.Lean, -4f);
-                }
-                else { PointAt(ball); _m.Goal(Ch.Lean, 10f); }
-                _m.Goal(Ch.ArmRX, 130f); _m.Goal(Ch.ElbowR, 40f);
-                Face(Mathf.Sin(c * 15f) > -0.2f ? Lip.Open : Lip.Small, 0.004f, -4f, 0f);
+                Spur(_actT < 1.2f, ball);
                 break;
-            default: // krzyczy przez zwiniętą dłoń i macha podkładką
-                float yell = Mathf.Max(0f, Mathf.Sin((_actT - 0.25f) * 4.6f)) * (left > 0.2f ? 1f : 0f);
-                _m.HandR = _m.AtEyes(0.085f, -0.125f, -0.075f);
-                _m.PoleR = new Vector3(1f, -0.35f, -0.1f);
-                _m.Goal(Ch.IkR, 1f); _m.Goal(Ch.CurlR, 0.3f); _m.Goal(Ch.ArmRX, 60f); _m.Goal(Ch.ElbowR, 100f);
-                _m.HandL = At(-0.42f + 0.1f * Mathf.Sin(c * 11f), _m.ShoulderY + 0.38f, 0.14f);
-                _m.PoleL = new Vector3(-1f, -0.3f, 0.1f);
-                _m.Goal(Ch.IkL, 1f); _m.Goal(Ch.ArmLX, 110f);
-                _m.Goal(Ch.Lean, -5f + 15f * yell); _m.Goal(Ch.NeckOut, 12f * yell); _m.Goal(Ch.Tip, 0.5f * yell);
-                Face(yell > 0.15f ? Lip.Open : Lip.Small, 0.004f, 8f, 0f);
+            default:
+                Shout(Mathf.Max(0f, Mathf.Sin((_actT - 0.25f) * 4.6f)) * (left > 0.2f ? 1f : 0f));
                 break;
         }
         Head(YawTo(_pos, _look), 8f, dt);
+    }
+
+    /// Zagrzewa: młynek nad głową („szybciej, szybciej”) albo palec w stronę at.
+    void Spur(bool mill, Vector3 at)
+    {
+        float c = _clock;
+        if (mill)
+        {
+            _m.HandR = At(0.3f + 0.17f * Mathf.Cos(c * 9f), _m.ShoulderY + 0.56f + 0.1f * Mathf.Sin(c * 9f), 0.12f + 0.12f * Mathf.Sin(c * 9f));
+            _m.PoleR = new Vector3(1f, -0.2f, 0.2f);
+            _m.Goal(Ch.IkR, 1f); _m.Goal(Ch.CurlR, 0.15f);
+            _m.Goal(Ch.Lean, -4f);
+        }
+        else { PointAt(at); _m.Goal(Ch.Lean, 10f); }
+        _m.Goal(Ch.ArmRX, 130f); _m.Goal(Ch.ElbowR, 40f);
+        Face(Mathf.Sin(c * 15f) > -0.2f ? Lip.Open : Lip.Small, 0.004f, -4f, 0f);
+    }
+
+    /// Krzyczy przez zwiniętą dłoń i macha podkładką.
+    void Shout(float yell)
+    {
+        _m.HandR = _m.AtEyes(0.085f, -0.125f, -0.075f);
+        _m.PoleR = new Vector3(1f, -0.35f, -0.1f);
+        _m.Goal(Ch.IkR, 1f); _m.Goal(Ch.CurlR, 0.3f); _m.Goal(Ch.ArmRX, 60f); _m.Goal(Ch.ElbowR, 100f);
+        _m.HandL = At(-0.42f + 0.1f * Mathf.Sin(_clock * 11f), _m.ShoulderY + 0.38f, 0.14f);
+        _m.PoleL = new Vector3(-1f, -0.3f, 0.1f);
+        _m.Goal(Ch.IkL, 1f); _m.Goal(Ch.ArmLX, 110f);
+        _m.Goal(Ch.Lean, -5f + 15f * yell); _m.Goal(Ch.NeckOut, 12f * yell); _m.Goal(Ch.Tip, 0.5f * yell);
+        Face(yell > 0.15f ? Lip.Open : Lip.Small, 0.004f, 8f, 0f);
+    }
+
+    // ------------------------------------------------------------------ nasi pod bramką rywali
+
+    /// Akcja naszych: przodem do bramki rywali, plecami do gracza. Młynek ręką, krzyk przez dłoń, palec na bramkę. Przy strzale zastyga na palcach.
+    void Rally(float dt)
+    {
+        var b = G.B;
+        float t = b.Time;
+        Vector3 goal = new(0f, 1f, PitchState.FarZ);
+        _look = Ahead(b.Ball);
+        Body(YawTo(_pos, goal), 5f, dt);
+        Head(YawTo(_pos, _look), 10f, dt);
+        Resume(Act.Watch, 2.4f);
+        if (b.Phase == PitchPhase.OurShot) { Gasp(); return; }
+        if (t < 1.1f) Spur(true, goal);
+        else if (t < 2f) Shout(Mathf.Max(0f, Mathf.Sin((t - 1.15f) * 7.2f)));
+        else Spur(false, goal + new Vector3(0f, 9f, 0f));    // palec wysoko, żeby zza pleców było go widać
+        _m.Layer(Ch.HipY, 0.05f * Mathf.Abs(Mathf.Sin(_clock * 8f)));   // nie ustoi w miejscu
+    }
+
+    /// Gol naszych: podskakuje z rękami i podkładką w górze, gwizdek lata na sznurku. Cały czas przodem w głąb boiska.
+    void Party(float dt)
+    {
+        var b = G.B;
+        float t = b.Time, on = Smooth(0.05f, 0.25f, t) * (1f - Smooth(2.05f, 2.4f, t));
+        float u = t * 2.2f % 1f, up = 0.24f * 4f * u * (1f - u) * on, land = on * (1f - Smooth(0f, 0.22f, Mathf.Min(u, 1f - u)));
+        _look = Ahead(b.Shooter >= 0 ? b.Men[b.Shooter].Pos + new Vector3(0f, 1.6f, 0f) : b.Ball);
+        Body(0.3f, 5f, dt);
+        Head(YawTo(_pos, _look), 9f, dt);
+        Resume(Act.Note, 2.8f);                              // a potem ten gol trafia do notatek
+        _dangle = 0.26f * on * Mathf.Max(0f, Mathf.Sin(Tau * (u - 0.35f)));   // spóźniony za skokiem: wzlatuje, gdy trener już spada
+        _m.Layer(Ch.HipY, up);
+        _m.Layer(Ch.Crouch, 0.2f * land);
+        _m.Layer(Ch.FootR, -110f * up); _m.Layer(Ch.FootL, -110f * up);       // w powietrzu palce w dół
+        _m.HandR = At(0.36f, _m.ShoulderY + 0.50f + up + 0.05f * Mathf.Sin(_clock * 14f), 0.06f);
+        _m.HandL = At(-0.36f, _m.ShoulderY + 0.52f + up + 0.05f * Mathf.Cos(_clock * 14f), 0.06f);
+        _m.PoleR = new Vector3(1f, 0f, 0.2f); _m.PoleL = new Vector3(-1f, 0f, 0.2f);
+        _m.TwistL = new Vector3(0f, 0f, 18f * Mathf.Sin(_clock * 13f) * on);
+        _m.Goal(Ch.IkR, on); _m.Goal(Ch.IkL, on); _m.Goal(Ch.CurlR, 1f); _m.Goal(Ch.CurlL, 0.6f);
+        _m.Goal(Ch.ArmRX, 60f * on); _m.Goal(Ch.ArmLX, 60f * on);
+        _m.Goal(Ch.Lean, -6f * on);
+        Face(t < 1.7f ? Lip.Open : Lip.Smile, 0.012f, -9f, 0f);
+    }
+
+    /// Nasi nie trafili: „eee tam”, dwa razy macha ręką i kręci głową, patrząc w murawę przed sobą.
+    void WaveOff(float dt)
+    {
+        float t = G.B.Time, sour = Smooth(0.15f, 0.45f, t);
+        float wave = Smooth(0.22f, 0.46f, t) - 0.6f * Smooth(0.55f, 0.72f, t) + 0.6f * Smooth(0.78f, 0.96f, t);
+        Body(Mathf.LerpAngle(YawTo(_pos, new Vector3(0f, 1f, PitchState.FarZ)), SideOn, 0.7f * sour), 5f, dt);
+        _look = Ahead(G.B.Ball).Lerp(At(0f, 0.2f, 2.4f), sour);
+        Head(YawTo(_pos, _look), 9f, dt);
+        Resume(Act.Watch, 2.2f);
+        _m.Layer(Ch.HeadYaw, 9f * Mathf.Sin(t * 10f) * sour * (1f - Smooth(1.1f, 1.35f, t)));
+        _m.HandR = At(0.34f + 0.2f * wave, _m.ShoulderY + Mathf.Lerp(0.34f, -0.34f, wave), 0.36f - 0.1f * wave);
+        _m.PoleR = new Vector3(1f, -0.5f, 0.2f);
+        _m.Goal(Ch.IkR, 1f - Smooth(1.1f, 1.35f, t)); _m.Goal(Ch.CurlR, 0.1f); _m.Goal(Ch.ArmRX, 60f); _m.Goal(Ch.ElbowR, 60f);
+        _m.Goal(Ch.Shrug, -0.015f); _m.Goal(Ch.Lean, 9f * sour); _m.Goal(Ch.Crouch, 0.08f * sour);
+        Face(t < 0.25f ? Lip.Open : Lip.Frown, -0.004f, 9f, 0.15f);
+    }
+
+    /// Punkt przesunięty tak, żeby wzrok został na boisku przed trenerem, nigdy przy naszej bramce.
+    Vector3 Ahead(Vector3 at) => at with { Z = Mathf.Min(at.Z, _pos.Z - 2f) };
+
+    /// Tym zajmie się WatchGame, gdy gra wróci do normy.
+    void Resume(Act a, float length)
+    {
+        _act = a;
+        _actT = 0f;
+        _actDur = length;
     }
 
     /// Ostrzeżenie (0,85 s): zamiera, wspina się na palce, gwizdek wędruje w usta, głowa zaczyna się obracać.
@@ -263,11 +350,7 @@ public partial class Coach : Node3D, IModule
         Body(me - 0.1f, 6f, dt);
         if (shot)
         {
-            _m.Goal(Ch.ArmRX, 55f); _m.Goal(Ch.ArmLX, 55f); _m.Goal(Ch.ArmRZ, 62f); _m.Goal(Ch.ArmLZ, 62f);
-            _m.Goal(Ch.ElbowR, 48f); _m.Goal(Ch.ElbowL, 48f); _m.Goal(Ch.CurlR, 0.05f);
-            _m.Goal(Ch.Tip, 1f); _m.Goal(Ch.Lean, 12f); _m.Goal(Ch.Shrug, 0.05f);
-            Face(Lip.Open, 0.012f, -8f, 0f);
-            _m.Goal(Ch.LidU, 72f);
+            Gasp();
             return;
         }
         // „Wracać! Bronić!”: na ugiętych nogach zagarnia powietrze w stronę bramki.
@@ -279,6 +362,16 @@ public partial class Coach : Node3D, IModule
         _m.Goal(Ch.Crouch, 0.2f + 0.05f * w); _m.Goal(Ch.Lean, 15f); _m.Goal(Ch.NeckOut, 8f);
         Face(Mathf.Sin(c * 14f) > -0.1f ? Lip.Open : Lip.Grit, 0f, 13f, 0f);
         _m.Goal(Ch.LidU, 56f);
+    }
+
+    /// Piłka w locie: na palcach, z rozłożonymi rękami.
+    void Gasp()
+    {
+        _m.Goal(Ch.ArmRX, 55f); _m.Goal(Ch.ArmLX, 55f); _m.Goal(Ch.ArmRZ, 62f); _m.Goal(Ch.ArmLZ, 62f);
+        _m.Goal(Ch.ElbowR, 48f); _m.Goal(Ch.ElbowL, 48f); _m.Goal(Ch.CurlR, 0.05f);
+        _m.Goal(Ch.Tip, 1f); _m.Goal(Ch.Lean, 12f); _m.Goal(Ch.Shrug, 0.05f);
+        Face(Lip.Open, 0.012f, -8f, 0f);
+        _m.Goal(Ch.LidU, 72f);
     }
 
     /// Gol: łapie się za głowę (podkładką też), potem rozkłada ręce w stronę bramkarza.

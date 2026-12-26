@@ -58,7 +58,7 @@ public static class Levels
             ScanLines = new[] { "Siły wewnętrzne się znoszą. Rozmowy też.", "Proszę to zanotować.", "Widzę, że wszystko jasne." },
             CaughtLine = "Bilans masy się nie zgadza. Skąd ta chmura?" },
         new() { Index = 2, Set = 1, Where = Place.Pitch, Subject = "Wychowanie fizyczne", Tagline = "Stoisz na bramce. Zaciągaj się, gdy piłka jest daleko.",
-            Duration = 100, GainPerPuff = 0.14f, SuspicionMul = 1f, SmokeDecayMul = 1.7f, SmokeSeen = 0.66f,
+            Duration = 100, GainPerPuff = 0.125f, SuspicionMul = 1.05f, SmokeDecayMul = 1.6f, SmokeSeen = 0.68f,
             Look = new("mgr Gwizdek", C("c23b2e"), C("f2efe6"), C("1f2a44"), C("4a3527"), HairStyle.Side, false, true, false, false),
             ScanLines = new[] { "Bramkarz! Nie śpimy!", "Kolana wyżej!", "Co tam tak paruje?", "Gramy, nie dymimy!" },
             CaughtLine = "Bramkarz do mnie! Karne kółka. Dziesięć." },

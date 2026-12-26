@@ -182,7 +182,7 @@ public sealed class Rules
     {
         var s = G.S;
         int time = won ? Mathf.RoundToInt(s.TimeLeft * 5f) : 0;
-        s.Score += time;
+        s.Score = Mathf.RoundToInt((s.Score + time) * Mode.Score);
         Results.Score = s.Score;
         Results.TimeBonus = time;
         Results.RiskBonus = RiskBonus;
