@@ -90,7 +90,7 @@ public static class Levels
             Says = new[] { ("telefon", "Telefon! W czytelni!"), ("golab", "Karty bibliotecznej to on nie ma."), ("przeciag", "Drzwi! Kartki mi fruwają!") },
             Voice = "szelest", CaughtLines = new[] { "Karta biblioteczna. Na stół. Już.", "Dożywotni zakaz wypożyczeń. I drzwi.", "Dym szkodzi książkom. Panu też zaraz." } },
         new() { Index = 3, Set = 1, Where = Place.Pitch, Subject = "Wychowanie fizyczne", Tagline = "Stoisz na bramce. Zaciągaj się, gdy piłka jest daleko.",
-            Duration = 100, GainPerPuff = 0.125f, SuspicionMul = 1.05f, SmokeDecayMul = 1.6f, SmokeSeen = 0.68f,
+            Duration = 100, GainPerPuff = 0.125f, SuspicionMul = 0.945f, SmokeDecayMul = 1.6f, SmokeSeen = 0.68f,
             Look = new("mgr Gwizdek", C("c23b2e"), C("f2efe6"), C("1f2a44"), C("4a3527"), HairStyle.Side, false, true, false, false),
             ScanLines = new[] { "Bramkarz! Nie śpimy!", "Kolana wyżej!", "Co tam tak paruje?", "Gramy, nie dymimy!",
                 "Biegamy! To nie wykład!", "Zwolnienie od mamy? Masz dwadzieścia dwa lata!", "Bramkarz, ręce z kieszeni!", "Za moich czasów graliśmy na żużlu!", "Podaj! Do swoich podaj!" },

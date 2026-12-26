@@ -12,13 +12,13 @@ public partial class AudioDirector
     static readonly Vector3 TableMid = new(0.5f * (PartyPlan.X0 + PartyPlan.X1), 1.1f, 0.5f * (PartyPlan.Z0 + PartyPlan.Z1));
     static readonly Vector3 Mouth = new(0f, 1.15f, 0f);                                        // usta siedzącego gościa
 
-    AudioStreamWav[] _cupSlide = null!, _cupTap = null!, _crowd = null!, _heave = null!;
-    AudioStreamWav _slosh = null!, _spill = null!, _wafer = null!, _cupDrop = null!, _battery = null!, _skid = null!, _crash = null!, _caw = null!;
+    AudioStreamWav[] _cupSlide = null!, _cupTap = null!, _crowd = null!, _heave = null!, _pothole = null!;
+    AudioStreamWav _slosh = null!, _spill = null!, _wafer = null!, _cupDrop = null!, _battery = null!, _skid = null!, _crash = null!, _caw = null!, _can = null!;
     Loop _pour = null!, _feast = null!, _carol = null!, _motor = null!, _tyres = null!;
     PartyTask _taskWas;
     int _perfectWas;
     bool _thermosOut;
-    bool _cloakOn, _lifted, _rideOn;                // szatnia; blondyn już podniesiony; jazda hulajnogą
+    bool _cloakOn, _lifted, _rideOn;                // szatnia; Sawi już podniesiony; jazda hulajnogą
     bool _otherBoss;                                // w scenie mówi prof. Komisja, choć lekcja jest dr. Barszcza
     Vector3 _otherAt;
     float _otherPath;
@@ -69,6 +69,8 @@ public partial class AudioDirector
         one(SynthParty.Skid, w => _skid = w);
         one(SynthParty.Crash, w => _crash = w);
         one(SynthParty.Caw, w => _caw = w);
+        one(SynthParty.Can, w => _can = w);
+        _pothole = bank(3, SynthParty.Pothole);
         loop(SynthParty.Pour, _pour);
         loop(SynthParty.Feast, _feast);
         loop(SynthParty.Carol, _carol);
@@ -191,6 +193,10 @@ public partial class AudioDirector
             }
             case "szatnia_stop": _cloakOn = false; break;
             case "przyjazd_start": _rideOn = true; Outdoors(true); break;
+            case "dziura": Flat(Pick(_pothole), -3f, R(0.94f, 1.06f)); break;
+            case "drzwi_sklepu": Flat(_shopBell, -14f); break;
+            case "kasa": Flat(_cash, -13f); break;
+            case "puszka": Flat(_can, -5f); break;
             case "rozladowana": Flat(_battery, -9f); break;
             case "hamowanie": Flat(_skid, -6f); break;
             case "bach": Flat(_crash, 0f); break;
@@ -219,7 +225,7 @@ public partial class AudioDirector
         TickRide();
     }
 
-    /// Szatnia: jarzeniówki buczą głośniej niż w sali, blondyn chrapie spod kurtek, a obaj wykładowcy mają własne kroki (dr. Barszcza prowadzi TickSteps).
+    /// Szatnia: jarzeniówki buczą głośniej niż w sali, Sawi chrapie na podłodze, a obaj wykładowcy mają własne kroki (dr. Barszcza prowadzi TickSteps).
     void TickCloakroom()
     {
         if (!_cloakOn || _game == null) return;

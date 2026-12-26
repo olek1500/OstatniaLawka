@@ -19,7 +19,8 @@ public partial class PlayerRig
     Node3D _thermos = null!, _stream = null!;
     MeshInstance3D _splash = null!;
 
-    static Vector3 Home => G.P.On ? PartyLook : HomeLook;
+    Vector3 Home => _party ? PartyLook : HomeLook;
+    bool _party;                                       // ta lekcja to Wigilia
 
     /// Termos przechylony o kąt w prawo, z wylewem w punkcie spout.
     static Transform3D Tilted(float angle, Vector3 spout)
@@ -54,12 +55,13 @@ public partial class PlayerRig
         jet.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         _splash = MeshKit.Add(this, new CylinderMesh { BottomRadius = 0.017f, TopRadius = 0.010f, Height = 0.007f, RadialSegments = 14 }, water, Vector3.Zero);
         _splash.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-        ResetParty();
+        ResetParty(false);
     }
 
-    void ResetParty()
+    /// Wołane, gdy G.P.On ma jeszcze wartość z poprzedniej lekcji, dlatego dostaje ją z planu zajęć.
+    void ResetParty(bool on)
     {
-        _thermos.Visible = G.P.On;
+        _thermos.Visible = on;
         _thermos.Transform = ThermosRest;
         _stream.Visible = _splash.Visible = false;
     }

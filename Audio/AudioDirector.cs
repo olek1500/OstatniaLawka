@@ -9,8 +9,8 @@ namespace OstatniaLawka;
 /// Pisanie po tablicy jest celowo nieme (drażniło); że prowadzący przerywa, widać po ikonie kredy przy oczach na HUD-zie.
 public partial class AudioDirector : Node3D, IModule
 {
-    /// Jedno machnięcie zeszytem w sekundach: pół okresu animacji z PlayerRig (3.3 Hz).
-    const float FanPeriod = 0.5f / 3.3f;
+    /// Jedno machnięcie zeszytem (na WF rękami) w sekundach: pół okresu animacji z PlayerRig (3.3 i 2.7 Hz).
+    const float FanPeriod = 0.5f / 3.3f, WavePeriod = 0.5f / 2.7f;
     const float StrideLen = 0.62f;
     const float HandIn = 0.5f;                      // tyle trwa odkładanie długopisu, zanim zabrzmi wynik egzaminu
     const int BurstLimit = 4;                       // więcej kroków gry na klatkę = symulacja bota, nie gramy
@@ -56,7 +56,7 @@ public partial class AudioDirector : Node3D, IModule
     readonly List<AudioStreamPlayer3D> _spaces = new();
 
     AudioStreamWav[] _step = null!, _creak = null!, _chair = null!, _rustle = null!;
-    AudioStreamWav[] _cough = null!, _flap = null!, _led = null!, _tick = null!, _alarm = null!, _syl = null!;
+    AudioStreamWav[] _cough = null!, _flap = null!, _swish = null!, _led = null!, _tick = null!, _alarm = null!, _syl = null!;
     AudioStreamWav _heart = null!, _squeak = null!, _slam = null!, _pulse = null!, _caught = null!, _won = null!;
     AudioStreamWav _bell = null!, _pen = null!, _check = null!, _plink = null!;
 
@@ -292,6 +292,7 @@ public partial class AudioDirector : Node3D, IModule
         _chair = Bank(2, i => Synth.Creak(1, i));
         _rustle = Bank(2, Synth.Rustle);
         _flap = Bank(3, Synth.Flap);
+        _swish = Bank(3, SynthPitch.Swish);
         _led = Bank(2, i => Synth.LedClick(i == 0));
         _tick = Bank(2, i => Synth.ClockTick(i == 1));
 
@@ -1458,8 +1459,9 @@ public partial class AudioDirector : Node3D, IModule
             if (_fanT <= 0f)
             {
                 _flapIdx = (_flapIdx + 1) % 2;
-                Flat(_flap[_flapIdx == 0 ? 0 : 1 + _rng.Next(2)], _flapIdx == 0 ? -10f : -12f, (_flapIdx == 0 ? 1.18f : 1.04f) * R(0.96f, 1.04f));
-                _fanT += FanPeriod;
+                if (G.B.On) Flat(_swish[_rng.Next(3)], -9f, (_flapIdx == 0 ? 1.06f : 0.94f) * R(0.95f, 1.05f));
+                else Flat(_flap[_flapIdx == 0 ? 0 : 1 + _rng.Next(2)], _flapIdx == 0 ? -10f : -12f, (_flapIdx == 0 ? 1.18f : 1.04f) * R(0.96f, 1.04f));
+                _fanT += G.B.On ? WavePeriod : FanPeriod;
             }
         }
         else _fanT = 0f;

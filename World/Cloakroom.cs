@@ -7,27 +7,29 @@ using Hold = OstatniaLawka.TeacherModel.Hold;
 
 namespace OstatniaLawka;
 
-/// Co się dzieje w szatni. Sleep: blondyn leży sam. Come: wykładowcy idą do niego. Talk: stoją nad nim. Lift: podnoszą. Carry: wynoszą na korytarz.
+/// Co się dzieje w szatni. Sleep: Sawi leży sam. Come: wykładowcy idą do niego. Talk: stoją nad nim. Lift: podnoszą. Carry: wynoszą na korytarz.
 public enum CloakAct { Sleep, Come, Talk, Lift, Carry }
 
-/// Szatnia po Wigilii: wieszaki, ławka, mały blondyn na podłodze i dwóch wykładowców, którzy go zabierają. Stoi w Layout.CloakOrigin.
+/// Szatnia po Wigilii: pobojowisko (CloakroomMess), Sawi na podłodze i dwóch wykładowców, którzy go zabierają. Stoi w Layout.CloakOrigin.
 /// Kamerę i kwestie prowadzi Finale, tu są tylko obrazy i drogi. Drogi liczą się też bez obrazu, żeby testy szły tym samym tempem.
 public partial class Cloakroom : Node3D, IModule
 {
-    /// Numery do Speak: blondyn, dr Barszcz, prof. Komisja.
-    public const int Blond = 0, Host = 1, Prof = 2;
+    /// Numery do Speak: Sawi, dr Barszcz, prof. Komisja.
+    public const int Sawi = 0, Host = 1, Prof = 2;
 
     static Vector3 V(float x, float y, float z) => new(x, y, z);
     const float HalfW = 3.6f, BackZ = -3f, FrontZ = 3.2f, Ceil = 2.9f, Wall = 0.12f, Rail = 1.25f;
     const float GateL = 1.05f, GateR = 3.15f, GateTop = 2.25f, HallZ = -5.6f;       // przejście na korytarz
     const float Pace = 1.45f, CarryPace = 0.95f, LiftTime = 2.0f, Side = 0.47f, Hang = 0.15f;
+    const float Flat = 0.136f;                                                      // tyle nad podłogą jest oś ciała, gdy plecy leżą na płytkach
 
     static readonly Vector3 Spot = V(-0.40f, 0f, -0.55f);                           // gdzie leży i skąd go podnoszą
-    static readonly Vector3[] HostWay = { V(2.35f, 0f, -5.3f), V(2.25f, 0f, -3.0f), V(1.15f, 0f, -0.75f), V(-0.02f, 0f, -0.05f) };
-    static readonly Vector3[] ProfWay = { V(1.80f, 0f, -6.2f), V(1.75f, 0f, -3.0f), V(0.55f, 0f, -1.12f), V(-0.72f, 0f, -1.00f) };
+    // obaj czekają na korytarzu za rogiem, żeby nie było ich widać przed czasem
+    static readonly Vector3[] HostWay = { V(-0.30f, 0f, -4.35f), V(1.95f, 0f, -4.10f), V(2.25f, 0f, -3.0f), V(1.15f, 0f, -0.75f), V(-0.02f, 0f, -0.05f) };
+    static readonly Vector3[] ProfWay = { V(-0.95f, 0f, -4.75f), V(1.45f, 0f, -4.40f), V(1.75f, 0f, -3.0f), V(0.55f, 0f, -1.12f), V(-0.72f, 0f, -1.00f) };
     static readonly Vector3[] OutWay = { Spot, V(1.70f, 0f, -2.35f), V(2.05f, 0f, -3.2f), V(2.05f, 0f, -5.5f) };
-    // leży na plecach głową w prawo: góra ciała = +X, twarz = do sufitu
-    static readonly Transform3D Lying = new(new Basis(V(0f, 0f, -1f), V(1f, 0f, 0f), V(0f, -1f, 0f)) * new Basis(Vector3.Up, 0.10f), V(-1.72f, 0.235f, -0.50f));
+    // leży płasko na podłodze, głową w prawo: góra ciała = +X, twarz = do sufitu
+    static readonly Transform3D Lying = new(new Basis(V(0f, 0f, -1f), V(1f, 0f, 0f), V(0f, -1f, 0f)) * new Basis(Vector3.Up, 0.10f), V(-1.72f, Flat, -0.50f));
     static readonly Vector3 HatFloor = V(-0.02f, 0.05f, -0.42f), CupFloor = V(-0.92f, 0.036f, -0.12f);
 
     sealed class Man
@@ -57,14 +59,14 @@ public partial class Cloakroom : Node3D, IModule
     public static Vector3 Cover => World(V(-2.42f, 1.24f, 2.12f));
     public static Vector3 After => World(V(-0.75f, 1.38f, 1.00f));
     public static Vector3 HatAt => World(HatFloor);
-    public static Vector3 SignAt => World(V(-1.35f, 1.72f, BackZ));
+    public static Vector3 MessAt => World(V(-1.05f, 0.62f, -1.10f));
     public static Vector3 GateAt => World(V(2.05f, 1.25f, -3.4f));
     public static Vector3 SpotAt => World(Spot);
 
-    /// Twarz blondyna: leżącego albo niesionego.
-    public Vector3 Face => World(_built ? _kid.Transform * _kid.HeadCenter : _act <= CloakAct.Talk ? V(-0.35f, 0.32f, -0.5f) : _center + V(0f, 1.45f, 0f));
-    public Vector3 HeadOf(int who) => who == Blond ? Face : _built ? _men[who - 1].M.HeadPos : World(_men[who - 1].Pos + V(0f, 1.6f, 0f));
-    public Vector3 FeetOf(int who) => World(who == Blond ? _center : _men[who - 1].Pos);
+    /// Twarz Sawiego: leżącego albo niesionego.
+    public Vector3 Face => World(_built ? _kid.Transform * _kid.HeadCenter : _act <= CloakAct.Talk ? V(-0.35f, 0.22f, -0.5f) : _center + V(0f, 1.45f, 0f));
+    public Vector3 HeadOf(int who) => who == Sawi ? Face : _built ? _men[who - 1].M.HeadPos : World(_men[who - 1].Pos + V(0f, 1.6f, 0f));
+    public Vector3 FeetOf(int who) => World(who == Sawi ? _center : _men[who - 1].Pos);
 
     /// Bieżący ruch dobiegł końca.
     public bool Done { get; private set; }
@@ -111,7 +113,7 @@ public partial class Cloakroom : Node3D, IModule
     /// Mówi who przez tyle sekund.
     public void Speak(int who, float seconds)
     {
-        if (who == Blond) _kidTalk = seconds; else _men[who - 1].Talk = seconds;
+        if (who == Sawi) _kidTalk = seconds; else _men[who - 1].Talk = seconds;
     }
 
     // ================= budowa =================
@@ -126,16 +128,13 @@ public partial class Cloakroom : Node3D, IModule
         var r = new Random(12);
         var b = new ClassroomProps.Batch();
         Shell(b);
-        Rack(b, -3.25f, 0.35f, -2.25f, r, 17);
         Rack(b, -3.45f, -0.60f, 1.42f, r, 0);
-        Rack(b, 1.75f, 3.45f, 0.55f, r, 6);
+        Rack(b, 2.50f, 3.48f, 0.50f, r, 3);
         Peek(b, r);
-        Bench(b);
-        Pile(b);
-        PartyProps.Lights(b, V(-HalfW + 0.05f, 2.62f, BackZ + 0.05f), V(1.0f, 2.62f, BackZ + 0.05f), 0.20f, 26, _bulbs);
         PartyProps.PaperStar(b, V(0.75f, 2.10f, BackZ + 0.10f), 0.30f, 0f, new Color("e0a63a"));
         PartyProps.PaperStar(b, V(-0.35f, 2.42f, 0.35f), 0.26f, 24f, new Color("c8372f"));
         b.Flush(this);
+        Mess(r);
         Sign();
         BuildPeople();
         BuildLight();
@@ -188,12 +187,9 @@ public partial class Cloakroom : Node3D, IModule
         var wet = MeshKit.Mat(new Color(0.62f, 0.72f, 0.78f, 0.30f), 0.05f);
         foreach (var (p, s) in new[] { (V(1.5f, 0.002f, -1.6f), 0.55f), (V(1.9f, 0.002f, -2.4f), 0.36f), (V(0.9f, 0.002f, 0.9f), 0.42f) })
             b.Put(b.RoundM, wet, ClassroomProps.Xf(p, V(s, 0.002f, s * 0.7f)), false);
-        // świetlówki
-        foreach (float z in new[] { -1.4f, 1.2f })
-        {
-            b.Box(V(1.30f, 0.05f, 0.18f), new Color("f2f0ea"), V(-0.4f, Ceil - 0.03f, z), default, false);
-            b.Box(V(1.24f, 0.03f, 0.05f), MeshKit.Mat(new Color("fff6e2"), 0.6f, 0f, 2.4f), V(-0.4f, Ceil - 0.07f, z), default, false);
-        }
+        // świetlówka, druga wisi już tylko na jednym końcu (CloakroomMess)
+        b.Box(V(1.30f, 0.05f, 0.18f), new Color("f2f0ea"), V(-0.4f, Ceil - 0.03f, 1.2f), default, false);
+        b.Box(V(1.24f, 0.03f, 0.05f), MeshKit.Mat(new Color("fff6e2"), 0.6f, 0f, 2.4f), V(-0.4f, Ceil - 0.07f, 1.2f), default, false);
     }
 
     static readonly Color[] Cloth = { new("35536b"), new("a5443a"), new("c08a35"), new("4d6b4a"), new("3a3f4a"), new("7d5a86"), new("8a5a3c"), new("b9b0a0"), new("2c5f6b"), new("6b2f3a") };
@@ -235,17 +231,24 @@ public partial class Cloakroom : Node3D, IModule
     /// Kurtka za wieszak: korpus, rękawy, kołnierz i zamek. kind 1: z szalikiem, 2: długi płaszcz z kapturem.
     static void Coat(ClassroomProps.Batch b, Vector3 hook, float yaw, Color c, int kind, Random r)
     {
-        float len = kind == 2 ? 1.28f : 1f, sag = (float)r.NextDouble() * 6f - 3f;
-        b.At(hook, yaw + sag);
+        float sag = (float)r.NextDouble() * 6f - 3f;
+        Coat(b, new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(yaw + sag)), hook), c, kind, r);
+    }
+
+    /// To samo w dowolnym ułożeniu. spread: o tyle rękawy odchodzą na boki, gdy kurtka leży.
+    static void Coat(ClassroomProps.Batch b, Transform3D at, Color c, int kind, Random r, float spread = 0f)
+    {
+        float len = kind == 2 ? 1.28f : 1f;
+        b.Origin = at;
         var m = MeshKit.Mat(c, 0.95f);
         b.Put(Body, m, new Transform3D(Basis.Identity.Scaled(V(1f, len, 0.52f)), V(0f, -0.87f * len - 0.02f, 0f)));
         var sleeve = MeshKit.Mat(c.Darkened(0.10f), 0.95f);
         for (int s = -1; s <= 1; s += 2)
         {
-            b.Tube(b.RoundM, V(s * 0.135f, -0.14f, 0f), V(s * 0.205f, -0.44f, 0.02f), 0.052f, sleeve);
-            b.Tube(b.RoundM, V(s * 0.205f, -0.44f, 0.02f), V(s * 0.200f, -0.72f, 0.05f), 0.045f, sleeve);
-            b.Ball(0.10f, c.Darkened(0.10f), V(s * 0.205f, -0.44f, 0.02f), false);
-            b.Box(V(0.095f, 0.030f, 0.095f), c.Darkened(0.35f), V(s * 0.200f, -0.725f, 0.05f), default, false);
+            b.Tube(b.RoundM, V(s * 0.135f, -0.14f, 0f), V(s * (0.205f + spread), -0.44f, 0.02f), 0.052f, sleeve);
+            b.Tube(b.RoundM, V(s * (0.205f + spread), -0.44f, 0.02f), V(s * (0.200f + 0.6f * spread), -0.72f, 0.05f), 0.045f, sleeve);
+            b.Ball(0.10f, c.Darkened(0.10f), V(s * (0.205f + spread), -0.44f, 0.02f), false);
+            b.Box(V(0.095f, 0.030f, 0.095f), c.Darkened(0.35f), V(s * (0.200f + 0.6f * spread), -0.725f, 0.05f), default, false);
             b.Box(V(0.080f, 0.016f, 0.02f), c.Darkened(0.35f), V(s * 0.085f, -0.62f * len, 0.088f), V(-4f, 0f, s * 14f), false);
         }
         b.Box(V(0.012f, 0.62f * len, 0.010f), c.Darkened(0.4f), V(0f, -0.50f * len, 0.095f), V(-2f, 0f, 0f), false);
@@ -268,56 +271,41 @@ public partial class Cloakroom : Node3D, IModule
         }
     }
 
+    /// Długa ławka, środek w zerze. Buty, plecak i mandarynki dawno z niej spadły.
     static void Bench(ClassroomProps.Batch b)
     {
+        const float half = 1.60f;
         b.At(Vector3.Zero);
-        for (int i = 0; i < 3; i++) b.Slab(-3.1f, 0.25f, 0.43f, 0.46f, -1.78f + 0.115f * i, -1.68f + 0.115f * i, Palette.Wood);
-        foreach (float x in new[] { -2.95f, -1.45f, 0.10f })
+        for (int i = 0; i < 3; i++) b.Slab(-half, half, 0.43f, 0.46f, -0.165f + 0.115f * i, -0.065f + 0.115f * i, Palette.Wood);
+        foreach (float x in new[] { -half + 0.15f, 0f, half - 0.15f })
         {
-            b.Box(V(0.05f, 0.42f, 0.05f), Palette.Metal, V(x, 0.21f, -1.74f));
-            b.Box(V(0.05f, 0.42f, 0.05f), Palette.Metal, V(x, 0.21f, -1.48f));
+            foreach (float z in new[] { -0.13f, 0.13f }) b.Box(V(0.05f, 0.42f, 0.05f), Palette.Metal, V(x, 0.21f, z));
+            b.Box(V(0.04f, 0.04f, 0.26f), Palette.Metal, V(x, 0.40f, 0f));
         }
-        Boots(b, V(-2.45f, 0f, -1.45f), Cloth[8], 12f);
-        Boots(b, V(-1.95f, 0f, -1.50f), Cloth[9], -160f);
-        // plecak, puszka po mandarynkach i zapomniana czapka na ławce
-        b.At(V(-2.55f, 0.46f, -1.62f), 14f);
-        b.Put(b.BallM, MeshKit.Mat(Cloth[3], 0.95f), ClassroomProps.Xf(V(0f, 0.19f, 0f), V(0.32f, 0.42f, 0.22f)));
-        b.Put(b.BallM, MeshKit.Mat(Cloth[3].Darkened(0.15f), 0.95f), ClassroomProps.Xf(V(0f, 0.12f, 0.09f), V(0.22f, 0.18f, 0.10f)));
-        b.At(V(-1.60f, 0.46f, -1.60f));
-        foreach (var (x, z) in new[] { (0f, 0f), (0.085f, 0.02f), (0.03f, 0.075f) }) b.Ball(0.075f, new Color("ef8a2c"), V(x, 0.036f, z));
     }
 
-    /// Kurtki, na których leży blondyn.
-    static void Pile(ClassroomProps.Batch b)
-    {
-        b.At(V(-0.62f, 0f, -0.52f), 4f);
-        foreach (var (p, s, c, yaw) in new[]
-        {
-            (V(0.35f, 0.045f, 0.02f), V(0.86f, 0.13f, 0.72f), 1, 12f), (V(-0.10f, 0.040f, -0.10f), V(0.95f, 0.11f, 0.66f), 0, -20f),
-            (V(0.10f, 0.036f, 0.20f), V(0.80f, 0.10f, 0.50f), 2, 32f), (V(0.62f, 0.035f, -0.14f), V(0.52f, 0.12f, 0.44f), 5, 0f),
-        }) b.Put(b.BallM, MeshKit.Mat(Cloth[c], 0.95f), ClassroomProps.Xf(p, s, V(0f, yaw, 0f)));
-        // rękawy rozrzucone po podłodze
-        b.Put(b.BallM, MeshKit.Mat(Cloth[1].Darkened(0.1f), 0.95f), ClassroomProps.Xf(V(0.72f, 0.030f, 0.34f), V(0.50f, 0.075f, 0.15f), V(0f, -24f, 0f)));
-        b.Put(b.BallM, MeshKit.Mat(Cloth[0].Darkened(0.1f), 0.95f), ClassroomProps.Xf(V(-0.46f, 0.030f, 0.30f), V(0.46f, 0.075f, 0.14f), V(0f, 36f, 0f)));
-    }
-
+    /// Tablica trzyma się na jednym gwoździu.
     void Sign()
     {
+        var board = MeshKit.Pivot(this, V(-2.30f, 2.12f, BackZ), "Tablica");
+        board.RotationDegrees = V(0f, 0f, -13f);
         var b = new ClassroomProps.Batch();
-        b.At(V(-1.35f, 1.98f, BackZ), 0f);
+        b.At(V(0.95f, -0.14f, 0f));
         b.Box(V(2.05f, 0.44f, 0.02f), new Color("f4efe0"), V(0f, 0f, 0.014f));
         b.Box(V(2.11f, 0.50f, 0.012f), new Color("4d6a5e"), V(0f, 0f, 0.007f));
-        b.Flush(this);
-        ClassroomProps.Text(this, "SZATNIA", 0.115f, new Color("a8302a"), V(-1.35f, 2.085f, BackZ + 0.027f), Vector3.Zero);
-        ClassroomProps.Text(this, "Za rzeczy i osoby pozostawione", 0.082f, Palette.Ink, V(-1.35f, 1.955f, BackZ + 0.027f), Vector3.Zero);
-        ClassroomProps.Text(this, "uczelnia nie odpowiada.", 0.082f, Palette.Ink, V(-1.35f, 1.850f, BackZ + 0.027f), Vector3.Zero);
+        b.Round(V(0.030f, 0.014f, 0.030f), Palette.MetalLight, V(-0.95f, 0.14f, 0.028f), V(90f, 0f, 0f), false);
+        b.Flush(board);
+        void Line(string text, float size, Color c, float y) => ClassroomProps.Text(board, text, size, c, V(0.95f, y - 0.14f, 0.027f), Vector3.Zero);
+        Line("SZATNIA", 0.115f, new Color("a8302a"), 0.105f);
+        Line("Za rzeczy i osoby pozostawione", 0.082f, Palette.Ink, -0.025f);
+        Line("uczelnia nie odpowiada.", 0.082f, Palette.Ink, -0.130f);
     }
 
     void BuildPeople()
     {
-        _kid = new StudentModel { Name = "Blondyn" };
+        _kid = new StudentModel { Name = "Sawi" };
         AddChild(_kid);
-        _kid.Build(PartyRoom.Blond());
+        _kid.Build(PartyRoom.Sawi());
         _kid.GetNode<Node3D>("Plecak").Visible = false;
         _hat = PartyProps.SantaHat(_kid.GetNode<Node3D>("Tulow/Glowa/Czaszka"), V(0.012f, 0.074f, 0.006f), 0.112f, 1f, "Czapka");
         _hat.RotationDegrees = V(-4f, 0f, -14f);
@@ -457,7 +445,7 @@ public partial class Cloakroom : Node3D, IModule
         _hatFloor.Position = V(-0.1f, 0.55f, -0.5f).Lerp(HatFloor, _act > CloakAct.Lift ? 1f : Smooth(0.2f, 0.75f, _t));
     }
 
-    // ================= blondyn =================
+    // ================= Sawi =================
 
     Transform3D Carried => new(new Basis(Vector3.Up, _yaw) * new Basis(Vector3.Right, -0.10f), _center + V(0f, Hang + 0.018f * Mathf.Sin(_men[0].Gait * 2f), 0f));
 
@@ -471,23 +459,26 @@ public partial class Cloakroom : Node3D, IModule
         m.Omega = 7f;
         bool talks = _kidTalk > 0f;
         float syl = talks ? 0.12f + 0.4f * Mathf.Abs(Mathf.Sin(c * 11f)) * (0.6f + 0.4f * Mathf.Sin(c * 3.1f)) : 0f;
-        // leży: ręka rozrzucona, druga na brzuchu, głowa w stronę kamery
-        Vector3 ll = V(-0.56f, 1.24f, 0.05f), rl = V(0.52f, 1.02f, 0.06f), lu = V(-0.62f, 1.40f, -0.10f), ru = V(0.62f, 1.40f, -0.10f);
-        if (talks && up < 0.5f) ll = V(-0.36f, 1.18f + 0.05f * Mathf.Sin(c * 3f), -0.42f);         // tłumaczy ręką sufitowi
+        // leży płasko: ręce rozrzucone po płytkach, nogi w rozkroku, głowa w stronę kamery
+        Vector3 ll = V(-0.60f, 1.32f, 0.085f), rl = V(0.50f, 0.98f, 0.085f), lu = V(-0.62f, 1.40f, -0.10f), ru = V(0.62f, 1.40f, -0.10f);
+        if (talks && up < 0.5f) rl = V(0.30f, 1.06f + 0.06f * Mathf.Sin(c * 3f), -0.42f);          // tłumaczy sufitowi dalszą ręką, żeby nie zasłaniać twarzy
         m.HandL(ll.Lerp(lu, up), V(-80f, 20f, 0f).Lerp(V(-40f, 60f, 0f), up), 0.2f);
         m.HandR(rl.Lerp(ru, up), V(-80f, -20f, 0f).Lerp(V(-40f, -60f, 0f), up), 0.3f);
-        m.Put(Ch.Lean, Mathf.Lerp(-2f + 1.6f * Mathf.Sin(c * 1.7f), 15f, up));
+        m.Lay = 1f - up;
+        m.AnkleL = V(-0.27f, -0.005f, 0.060f);
+        m.AnkleR = V(0.20f, 0.070f, 0.060f);                                                            // jedno kolano lekko w górze
+        m.Put(Ch.Lean, Mathf.Lerp(0f, 15f, up));
         m.Put(Ch.Side, up * 5f * Mathf.Sin(c * 1.9f));
         bool awake = talks && up > 0.5f;
         m.Put(Ch.LookYaw, Mathf.Lerp(38f + 4f * Mathf.Sin(c * 0.6f), awake ? 0f : 10f * Mathf.Sin(c * 1.5f), up));
         m.Put(Ch.LookPitch, Mathf.Lerp(8f, awake ? -14f : 46f, up));
         m.Put(Ch.LookRoll, Mathf.Lerp(-10f, 14f * Mathf.Sin(c * 1.3f), up));
-        m.Gait = c * 5.5f;
+        m.Gait = up > 0f ? _t * 5.5f : 0f;
         m.Stride = up * 0.10f;                                                                         // nóżki przebierają w powietrzu
         m.Face(talks ? 0.7f : 0.35f, talks ? syl : 0.14f + 0.12f * Mathf.Sin(c * 1.7f), talks ? 0.6f : 0f, -0.2f, talks ? 0.5f : 0.05f);
         m.Put(Ch.Cross, 0.9f);
         m.Stars = up > 0.9f ? 0f : 1f;
-        m.Transform = up <= 0f ? Lying : up >= 1f ? Carried : Lying.InterpolateWith(Carried, up);
+        m.Transform = up <= 0f ? Lying : up >= 1f ? Carried : Lying.InterpolateWith(Carried, up).Translated(V(0f, 0.06f * Mathf.Sin(up * Mathf.Pi), 0f));
     }
 
     // ================= wykładowcy =================

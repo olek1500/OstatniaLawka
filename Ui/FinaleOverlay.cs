@@ -12,6 +12,7 @@ public partial class FinaleOverlay : Control
     Label _big = null!, _small = null!, _hint = null!;
     SubtitleStrip _subs = null!;
     QuestionCard _question = null!;
+    HoleMarks _marks = null!;
     readonly StyleBoxFlat _hintBack = new() { ContentMarginLeft = 18f, ContentMarginRight = 18f, ContentMarginTop = 3f, ContentMarginBottom = 5f, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8, CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8 };
     float _subsY;
 
@@ -36,6 +37,9 @@ public partial class FinaleOverlay : Control
         _hint.HorizontalAlignment = HorizontalAlignment.Center;
         _hint.AddThemeStyleboxOverride("normal", _hintBack);
         AddChild(_hint);
+
+        _marks = UiKit.Place(new HoleMarks { Visible = false }, 0.5f, 0f, 0f, 0f, 0f, 0f);
+        AddChild(_marks);
 
         Bus.FinaleSaid += OnSaid;
         Bus.FinaleChoice += OnChoice;
@@ -121,6 +125,7 @@ public partial class FinaleOverlay : Control
         _big.Visible = _small.Visible = f.BigA > 0.003f;
         _big.Modulate = new Color(1f, 1f, 1f, f.BigA);
         _small.Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(f.BigA * 1.6f - 0.6f, 0f, 1f));
+        _marks.Tick(f.Marks);
         _question.Tick(dt);
         PlaceSubs(_question.Shown ? Drop - _question.Room - 6f : -BarH - 26f);
         _subs.Tick(dt);

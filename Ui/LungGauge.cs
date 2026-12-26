@@ -60,7 +60,7 @@ public partial class LungGauge : Control
         QueueRedraw();
     }
 
-    static string Fan => G.X.On ? "arkuszem" : "zeszytem";       // na egzaminie leży tylko test
+    static string Fan => G.X.On ? "arkuszem" : G.B.On ? "rękami" : "zeszytem";       // na egzaminie leży tylko test, na bramce nic
 
     /// Jedna najważniejsza rzecz do zrobienia teraz.
     public static string Hint(GameState s, out bool urgent)
@@ -69,6 +69,7 @@ public partial class LungGauge : Control
         bool pitch = G.B.On, attack = pitch && G.B.Phase is PitchPhase.Attack or PitchPhase.Shot;
         if (s.Coughing) { urgent = true; return "Kaszel!"; }
         if (attack && s.VapeRaise > 0.35f) { urgent = true; return "Puść LPM, idą na Ciebie!"; }     // z vape'em w ręku nic nie złapie
+        if (attack && s.Fanning) { urgent = true; return "Puść F, idą na Ciebie!"; }
         if (attack && ShotArrow.Jump && !_parried && !s.KeeperJump) { urgent = true; return ShotArrow.Up ? "Spacja: wyskocz!" : "Spacja: rzuć się!"; }
         if (G.L.On && Library(s, out string said, out urgent)) return said;
         if (G.P.On && Party(s, out string told, out urgent)) return told;
@@ -85,7 +86,7 @@ public partial class LungGauge : Control
             return urgent ? "PPM: wypuść, zaraz kaszel!" : "PPM: wypuść";
         }
         if (attack && G.B.Saves + G.B.Conceded < 2 && !s.KeeperJump) return "A i D: ruch na bramce";
-        if (pitch && s.Smoke > (s.GoalReached ? 0.25f : 0.4f)) return "Poczekaj, aż dym zniknie";     // na boisku nie ma zeszytu ani okna
+        if (pitch && s.Smoke > (s.GoalReached ? 0.25f : 0.4f)) return s.Fanning ? "" : $"F: machaj {Fan}";
         if (s.GoalReached) return s.Smoke >= 0.25f && !pitch ? $"F: machaj {Fan}, Q: okno" : "";
         if (s.Puffs == 0 && s.Goal < 0.01f && s.Watch < 0.05f) return "Przytrzymaj LPM: wdech";
         if (s.Smoke > 0.4f && !s.Fanning) return $"F: machaj {Fan}";

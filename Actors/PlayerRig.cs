@@ -383,6 +383,7 @@ public partial class PlayerRig : Node3D, IModule
         _aiming = _hiccups = _ventTube = false;
 
         _time = _phaseT = 0f;
+        _party = cfg.Where == Place.Party;
         var look = AimAt(Layout.PlayerEye, Home);
         _yaw.Set(look.X); _pitch.Set(look.Y);
         _hand.Set(0f); _fan.Set(0f); _surrender.Set(0f);
@@ -410,7 +411,7 @@ public partial class PlayerRig : Node3D, IModule
         ResetExam(cfg.Exam);
         ResetPitch(cfg.Where == Place.Pitch);
         ResetLibrary();
-        ResetParty();
+        ResetParty(_party);
         _left.Snap(0.22f, 0.18f, 0.22f, 0.2f, 0.3f);
 
         Publish();
@@ -541,7 +542,7 @@ public partial class PlayerRig : Node3D, IModule
         UpdatePouch(dt);
         UpdateHiccups(dt);
         if (G.L.On) UpdateBook(dt); else if (G.P.On) UpdatePour(dt); else UpdateTube(dt);
-        _fanning = i.Fan && !_aiming && _book < Handover && LeftFree;
+        _fanning = i.Fan && !_aiming && _book < Handover && LeftFree && !Jumping;
 
         // Wdech
         _wantRaise = i.Inhale && G.X.Writing <= 0f && !_latch && !i.Fan && !_aiming && _tube < Handover && _book < Handover && _coughT <= 0f && _ventT <= 0f && !Jumping && (_inhaling ? !exhaleEdge : _lung <= 0f);
@@ -960,10 +961,10 @@ public partial class PlayerRig : Node3D, IModule
         return new CamPose { Pos = pos, Yaw = a.X, Pitch = a.Y, Roll = 0.6f * Mathf.Sin(t * 0.23f), Fov = 58f };
     }
 
-    static CamPose IntroStart()
+    CamPose IntroStart()
     {
         var pos = new Vector3(-1.45f, 1.95f, 4.72f);
-        var a = AimAt(pos, G.P.On ? new Vector3(-1.75f, 0.9f, 0.4f) : Layout.BoardCenter);
+        var a = AimAt(pos, _party ? new Vector3(-1.75f, 0.9f, 0.4f) : Layout.BoardCenter);
         return new CamPose { Pos = pos, Yaw = a.X, Pitch = a.Y, Roll = -1.5f, Fov = 50f };
     }
 
@@ -1001,7 +1002,7 @@ public partial class PlayerRig : Node3D, IModule
         _tubeHand.Step(up ? 1f : 0f, up ? 17f : 24f, up ? 0.72f : 0.9f, dt);
         if (_pouchT >= 0f && _phoneHand.X < Handover) _pouchT += dt;   // najpierw lewa ręka chowa telefon
         if (_pouchT > PouchAnim || _fan.X > 0.97f || _surrender.X > 0.97f) _pouchT = -1f;
-        if (_fan.X > 0.02f) _fanPh = (_fanPh + dt * Mathf.Tau * 3.3f) % Mathf.Tau;
+        if (_fan.X > 0.02f) _fanPh = (_fanPh + dt * Mathf.Tau * (G.B.On ? WaveRate : 3.3f)) % Mathf.Tau;
         _surrender.Step(caught && HandsEmpty ? 1f : 0f, 9f, 0.62f, dt);
 
         float duck = Smooth(_duck);
@@ -1075,7 +1076,7 @@ public partial class PlayerRig : Node3D, IModule
         hand.Origin += Tremor(2.1f);
         var note = NoteRest;
 
-        if (Mathf.Abs(_fan.X) > 0.001f)
+        if (Mathf.Abs(_fan.X) > 0.001f && !G.B.On)      // na bramce macha się bez zeszytu, robi to PitchHand
         {
             var wave = _camT * FanPose(_fanPh);
             hand = Mix(hand, wave * HandOnNote, _fan.X);
@@ -1105,7 +1106,7 @@ public partial class PlayerRig : Node3D, IModule
         else if (G.P.On && ThermosInGrip) _left.Grip(0.62f, 0.64f, 0.68f, 0.45f, 0f, 24f, dt);
         else if (fist > 0.3f) _left.Grip(0.95f, 0.95f, 0.95f, 0.8f, 0f, 22f, dt);
         else if (reach > 0.3f) _left.Grip(0.15f, 0.20f, 0.25f, 0.10f, 0.7f, 16f, dt);
-        else if (_fanning) _left.Grip(0f, 0f, 0f, 0.45f, 0f, 20f, dt);
+        else if (_fanning && !G.B.On) _left.Grip(0f, 0f, 0f, 0.45f, 0f, 20f, dt);
         else if (_pouchT > 0.1f && _pouchT < 1.2f) _left.Grip(0.42f, 0.40f, 0.42f, 0.35f, 0.2f, 20f, dt);
         else if (_askVis > 0.5f) _left.Grip(0.30f, 0.32f, 0.36f, 0.3f, 0f, 14f, dt);   // nawet palce siedzą cicho
         else if (_duck > 0.4f) _left.Grip(0.55f, 0.55f, 0.55f, 0.30f, 0.2f, 18f, dt);

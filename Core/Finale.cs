@@ -428,8 +428,8 @@ public partial class Finale : Node3D, IModule
     IEnumerable<float> Substitute()
     {
         foreach (float t in Called()) yield return t;
-        yield return Prof($"Średnia {SaveData.AverageText}.");
-        yield return Prof("Pan zostanie.") + 0.3f;             // osobno, bo ta kwestia ma nagranie
+        yield return 0.7f;                       // przyszedł i patrzy, o średniej ani słowa
+        yield return Prof("Pan zostanie.") + 0.3f;
         G_.Students.StageDoor(Students.DoorAct.Worry);
         Shot(Peek, new Vector3(-0.15f, 1.5f, 1.6f), 48f, 2.4f);
         yield return 0.9f;
@@ -446,12 +446,12 @@ public partial class Finale : Node3D, IModule
         foreach (float t in _picked == 2 ? Beer() : Stay()) yield return t;
     }
 
-    /// Średnia za niska na etat: profesor podchodzi tylko po to, żeby to powiedzieć, i gracz idzie ze znajomymi.
+    /// Średnia za niska na etat: profesor podchodzi, patrzy, puszcza i gracz idzie ze znajomymi. O średniej nie mówi.
     IEnumerable<float> TooLow()
     {
         _kind = EndingKind.Piwo;
         foreach (float t in Called()) yield return t;
-        yield return Prof($"Średnia {SaveData.AverageText}. Od czterech proponuję etat.") + 0.2f;
+        yield return 0.7f;
         yield return Prof("Pan może iść.") + 0.2f;
         G_.Students.StageDoor(Students.DoorAct.Call);
         yield return You("Dziękuję. Już idę.");
