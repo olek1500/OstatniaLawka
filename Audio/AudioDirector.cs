@@ -1059,9 +1059,6 @@ public partial class AudioDirector : Node3D, IModule
         else At(_shout[word], at, db, pitch, 9f);
     }
 
-    /// Długi gwizdek trenera: mam cię.
-    public void CoachWhistle() { if (_whistle != null) At(_whistle[1], G.S.TeacherHead, -2f, 1f, 9f); }
-
     /// Koniec zajęć na boisku: dwa krótkie i długi zamiast dzwonka.
     void FinalWhistle(float t)
     {

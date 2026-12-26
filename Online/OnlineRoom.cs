@@ -225,7 +225,7 @@ public partial class OnlineRoom : Node3D
         _partner=-1;
         if (link.Match.Special)
         {
-            _game.ResetFor(Levels.All[_playingLevel] with {Online=true,Duration=LessonMatch.Duration});
+            _game.ResetFor(Levels.All[_playingLevel] with {Online=true,Duration=_playingLevel==LessonMatch.Gym ? LessonMatch.FDuration : LessonMatch.Duration});
             _game.Hud.Visible=false;
             _game.Hud.Online=true;
             _game.Hud.HideWindow();
@@ -279,7 +279,7 @@ public partial class OnlineRoom : Node3D
     void ArrangeHud(ClassLink link)
     {
         var m = link.Match;
-        bool student = !link.Teacher, library = _playingLevel == LessonMatch.Reading || _playingLevel == LessonMatch.Eve;     // na wigilii uczeń ma ten sam HUD co w czytelni
+        bool student = !link.Teacher, library = _playingLevel is LessonMatch.Reading or LessonMatch.Gym || _playingLevel == LessonMatch.Eve;     // na wigilii i na boisku gracz ma ten sam HUD co w czytelni
         static void Wrap(Label? label, float ay, float x, float bottom, float width, float height)
         {
             if (label == null) return;
@@ -404,7 +404,7 @@ public partial class OnlineRoom : Node3D
         if (!_playing || _escT > 0f) { Back(); return; }
         _escT = 2.5f;
         string text = _link is { Host: true } ? "Esc jeszcze raz zamknie pokój wszystkim." : "Esc jeszcze raz, żeby wyjść z pokoju.";
-        if (_playingLevel == 3) FieldNote(text, _escT); else Note(text, _escT);
+        Note(text, _escT);
     }
 
     public override void _ExitTree()
@@ -412,7 +412,6 @@ public partial class OnlineRoom : Node3D
         if (_playing) VoiceClear();
         ToolsClear();
         _link?.Dispose();
-        if (_fRoot == null) _fCam.Free();           // kamera WF trafia do drzewa dopiero z pierwszym meczem
         if (!_stashed) return;
         _stashed = false;
         Mode.Now = _difficulty;
@@ -524,7 +523,7 @@ public partial class OnlineRoom : Node3D
     static string Limits(ClassLink link)
     {
         var m = link.Match;
-        string text = m.Level == LessonMatch.Reading ? "W bibliotece prowadzi zawsze gracz." : m.Level == LessonMatch.Gym ? "1–2 bramkarzy, strzela trener AI." : "";
+        string text = m.Level == LessonMatch.Reading ? "W bibliotece prowadzi zawsze gracz." : m.Level == LessonMatch.Gym ? "1–2 bramkarzy. Trener AI nie gra, tylko pilnuje." : "";
         if (m.Level != LessonMatch.Gym && link.People > 2) text += " WF jest tylko dla 1–2 osób.";
         if (m.Map is 0 or 3 && !link.AiFits) text += " Prowadzący AI: najwyżej 4 osoby w pokoju.";
         return text.TrimStart();

@@ -15,7 +15,7 @@ internal sealed partial class LessonMatch
         if (Over || Stage != Phase.Playing || (uint)seat > Seats) return;
         if (Level==2) { if (code is >=90 and <120) StacksAct(seat,code,value); return; }
         if (Level==Eve) { if (code is >=90 and <120) EveAct(seat,code,value); return; }
-        if (Level==3) { if (code is >=90 and <120) FieldAct(seat,code,value); return; }
+        if (Level==3) return;           // na boisku wszystko jest w padzie
         if (seat < Seats && !Class[seat].Active) return;
         if (code is >=120 and <=121) { SocialAct(seat,code,value); return; }
         if (Coop && code is >=70 and <80) { CoopAct(seat,code,value); return; }
