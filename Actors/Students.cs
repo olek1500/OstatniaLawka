@@ -172,6 +172,7 @@ public partial class Students : Node3D, IModule
         _phase = G.S.Phase; _phaseT = 0f; _facing = false;
         _thumbWait = _thumbT = _coverT = _hintT = _curiousT = 0f;
         _covering = false;
+        ResetWhisper();
         _coughCd = 0f; _coughRoll = 0.8f;
 
         ShowSnitch(cfg.Snitch);
@@ -436,6 +437,7 @@ public partial class Students : Node3D, IModule
             }
         }
         TickBuddy(dt);
+        TickWhisper(dt);
         TickMood(dt);
         _lampOn = false;
         foreach (var a in _all)

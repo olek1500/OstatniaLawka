@@ -20,6 +20,7 @@ public partial class AudioDirector : Node3D, IModule
     static readonly float[] StepPitch = { 0.95f, 1.24f, 1.02f, 1.08f, 0.84f };
     static readonly Vector3 ClockPos = new(0f, 2.75f, -4.9f);
     static readonly Vector3 BellPos = new(3.8f, 2.6f, -1.5f);
+    static readonly Vector3 BuddyPos = new(0f, 1.1f, Layout.DeskZ[Layout.PlayerRow] + Layout.SeatBehindDesk);
     static readonly Vector3 SnitchPos = new(0f, 1.15f, 1.9f + Layout.SeatBehindDesk);
     static readonly Vector3 SnitchDesk = new(0f, 0.85f, 1.95f);
     // Dzwoni i pyta ktoś z obsady w Students: prawa kolumna albo środek drugiego rzędu. Bierzemy punkt pośrodku.
@@ -81,7 +82,8 @@ public partial class AudioDirector : Node3D, IModule
     Loop _phone = null!, _crackle = null!, _gale = null!, _murmur = null!, _fan = null!, _hiss = null!, _boil = null!, _snore = null!, _purr = null!, _cafe = null!;
     Loop _city = null!, _run = null!, _whiz = null!, _pub = null!, _pubTune = null!;
     Loop[] _evLoops = null!;                        // pętle zdarzeń: gasną razem z nimi
-    Speaker _teacherVoice = null!, _studentVoice = null!, _radioVoice = null!;
+    Speaker _teacherVoice = null!, _studentVoice = null!, _buddyVoice = null!, _radioVoice = null!;
+    AudioStreamPlayer _ownVoice = null!;            // gracz, tylko w zakończeniach
     Game? _game;
 
     float _volume = -1f;
@@ -134,6 +136,8 @@ public partial class AudioDirector : Node3D, IModule
         Bus.TeacherSaid += OnTeacherSaid;
         Bus.FinaleCue += OnFinaleCue;
         Bus.StudentSaid += OnStudentSaid;
+        Bus.BuddySaid += OnBuddySaid;
+        Bus.FinaleSaid += OnFinaleSaid;
         Bus.InhaleStarted += OnInhaleStarted;
         Bus.InhaleEnded += OnInhaleEnded;
         Bus.Puffed += OnPuffed;
@@ -173,6 +177,8 @@ public partial class AudioDirector : Node3D, IModule
         Bus.TeacherSaid -= OnTeacherSaid;
         Bus.FinaleCue -= OnFinaleCue;
         Bus.StudentSaid -= OnStudentSaid;
+        Bus.BuddySaid -= OnBuddySaid;
+        Bus.FinaleSaid -= OnFinaleSaid;
         Bus.InhaleStarted -= OnInhaleStarted;
         Bus.InhaleEnded -= OnInhaleEnded;
         Bus.Puffed -= OnPuffed;
@@ -324,6 +330,8 @@ public partial class AudioDirector : Node3D, IModule
 
         _teacherVoice = new Speaker(_syl, _rng, NewSpace(SfxBus, 7f), NewSpace(SfxBus, 7f));
         _studentVoice = new Speaker(_syl, _rng, NewSpace(SfxBus, 4f), NewSpace(SfxBus, 4f));
+        _buddyVoice = new Speaker(_syl, _rng, NewSpace(SfxBus, 3f));
+        _ownVoice = NewFlat(SfxBus);
         _radioVoice = new Speaker(_syl, _rng, NewSpace(RadioBus, 6f), NewSpace(RadioBus, 6f));
 
         _gale = NewLoop(wind, NewSpace(AmbientBus, 4f), 3f, 2f);
@@ -626,7 +634,7 @@ public partial class AudioDirector : Node3D, IModule
     void OnTeacherSaid(string text)
     {
         if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
-        if (Voices.Teacher(text) is { } spoken) { _teacherVoice.Play(spoken, Field ? 6f : 4f, 0.15f); return; }
+        if (Voices.Teacher(text) is { } spoken) { _teacherVoice.Play(spoken, Field ? 6f : Reading && G.S.Phase != GamePhase.Caught ? 3f : 4f, 0.15f); return; }
         if (Hushed(text)) return;
         _teacherVoice.Say(text, BossPitch, Field ? 1f : Reading && G.S.Phase != GamePhase.Caught ? LibrarianDb : -3f, G.S.Phase == GamePhase.Caught ? 0.55f : 0f);   // trener woła przez pół boiska
     }
@@ -648,6 +656,23 @@ public partial class AudioDirector : Node3D, IModule
         _studentAt = _ev == "pytanie" && !_evOn ? AskerPos : Phases.Away(G.S.Phase) ? StageVoice() : SnitchPos;
         if (Voices.Student(text) is { } spoken) { _studentVoice.Play(spoken, 1f, 0f); return; }
         _studentVoice.Say(text, 1.62f, -5f, 0f);
+    }
+
+    /// Szept bez nagrania zostaje samym napisem: bełkot z sylab nie umie szeptać.
+    void OnBuddySaid(string text)
+    {
+        if (_burst > BurstLimit || Voices.Buddy(text) is not { } spoken) return;
+        _buddyVoice.Play(spoken, 3f, 0f);
+    }
+
+    /// Gracz mówi z własnej głowy, więc bez kierunku. Każda następna kwestia sceny ucina poprzednią.
+    void OnFinaleSaid(string who, string what)
+    {
+        _ownVoice.Stop();
+        if (_burst > BurstLimit || who != "Ty" || Voices.You(what) is not { } spoken) return;
+        _ownVoice.Stream = spoken;
+        _ownVoice.VolumeDb = -4f;
+        _ownVoice.Play();
     }
 
     void OnInhaleStarted() => Flat(_led[0], -12f, R(0.98f, 1.03f));
@@ -1317,6 +1342,8 @@ public partial class AudioDirector : Node3D, IModule
         _drone.Target = 0f; _drone.Cut();
         _teacherVoice.Stop();
         _studentVoice.Stop();
+        _buddyVoice.Stop();
+        _ownVoice.Stop();
         _lastTeacher = G.S.TeacherPos;
         _path = _still = _tense = _pulseT = _bellT = 0f;
         _walking = false;
@@ -1354,6 +1381,7 @@ public partial class AudioDirector : Node3D, IModule
         TickCues(dt);
         _teacherVoice.Tick(dt, s.TeacherHead);
         _studentVoice.Tick(dt, _studentAt);
+        _buddyVoice.Tick(dt, BuddyPos);
         _radioVoice.Tick(dt, Layout.SpeakerPos);
         foreach (var l in _loops) l.Tick(dt);
     }

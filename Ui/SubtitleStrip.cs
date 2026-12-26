@@ -64,9 +64,9 @@ public partial class SubtitleStrip : VBoxContainer
         _teacherBox.Visible = true;
     }
 
-    public void Student(string what, float hold = Hold)
+    public void Student(string what, float hold = Hold, string? who = null)
     {
-        _studentName.Text = G.B.On ? "Z boiska:" : "Z sali:";
+        _studentName.Text = who ?? (G.B.On ? "Z boiska:" : "Z sali:");
         SetText(_studentText, what);
         _studentLeft = hold;
         _studentBox.Visible = true;
