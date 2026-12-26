@@ -365,9 +365,18 @@ public partial class Footballers : Node3D, IModule
         }
     }
 
+    /// WF online: w drugiej bramce stoi drugi gracz i to on rusza modelem. W solo null.
+    public System.Action<FootballerModel, float>? FarGuest;
+
     /// Bramkarz rywali chodzi po swojej linii za piłką. Gdy gra jest daleko od niego, nudzi się.
     void TickFarKeeper(float dt, bool frozen)
     {
+        if (FarGuest != null)
+        {
+            FarGuest(_all[FarKeeper], dt);
+            _farPos = _all[FarKeeper].Pos;
+            return;
+        }
         var b = G.B;
         float near = 1f - Mathf.SmoothStep(-24f, -17f, b.Ball.Z);
         var to = new Vector3(Mathf.Clamp(b.Ball.X * Mathf.Lerp(0.08f, 0.3f, near), -1.7f, 1.7f), 0f, FarKeeperZ + 0.35f * near) - _farPos;

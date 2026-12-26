@@ -81,10 +81,12 @@ Urządzenie wybrane w lobby obsługuje klawisz R:
 
 ## WF
 
-- Gra 1–2 bramkarzy przeciw trenerowi AI, który na zmianę strzela i notuje.
-- Wygrywacie, gdy przed dzwonkiem zrobicie komplet pełnych buchów: 17 w pojedynkę albo po 20 na głowę we dwóch. Osiem goli trenera albo dzwonek oznacza przegraną.
-- Trener, który zobaczy e-papierosa, daje kartkę: 6 sekund bez obrony i jeden buch mniej.
-- A i D ruch, LPM i PPM rzut w lewo i w prawo, Spacja wyskok, F buch. Z e-papierosem w ręce nie da się obronić strzału, więc we dwóch jeden kryje bramkę, a drugi robi buchy.
+- To mecz z gry solo: grają dwie drużyny AI po czterech zawodników, a trener AI chodzi przy linii i pilnuje. Lekcja trwa 100 sekund.
+- Sam stoisz w tej samej bramce co w solo, a drugiej broni AI. We dwóch każdy ma swoją bramkę, a akcje idą na obie równie często. Gdy ktoś wyjdzie, jego bramkę przejmuje AI.
+- **Cel:** każdy robi swoje osiem pełnych buchów i pozbywa się dymu przed dzwonkiem. Wpadka jednego kończy grę obu.
+- Zaciągaj się, gdy piłka jest pod drugą bramką. Gdy akcja idzie na Ciebie, schowaj urządzenie i broń, bo z zajętymi rękami nie złapiesz. Gol podnosi podejrzenia, obrona je obniża, ale wpadka jest dopiero wtedy, gdy trener coś zobaczy.
+- Trener patrzy na jedną bramkę naraz. Kolega jest ponad 30 metrów dalej i usłyszy tylko krzyk, a krzyk może ściągnąć wzrok trenera. Mikrofon nie jest potrzebny do wygranej.
+- **Sterowanie:** A i D ruch, Spacja skok w stronę ruchu (bez ruchu sam rzuca się za piłką), LPM wdech, PPM albo E wydech.
 
 ## Wigilia
 

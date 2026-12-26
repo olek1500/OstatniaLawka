@@ -48,19 +48,37 @@ public partial class PlayerRig
         return dx;
     }
 
+    /// Zasięg w lewo, w prawo i w górę w chwili t od wybicia; t ujemne = stoi. Na WF online gospodarz liczy z tego obronę każdego gracza.
+    internal static (float Left, float Right, float Top) KeeperReach(int jump, float t)
+    {
+        float down = JumpGo + JumpLie;
+        bool up = t >= 0f;
+        float arm = up && jump != 0 ? Smooth(t / 0.16f) * (1f - Smooth((t - down) / 0.25f)) : 0f;
+        float far = PitchState.Reach + JumpArm * arm, near = Mathf.Lerp(PitchState.Reach, 0.45f, arm);
+        float top = !up || t < 0.05f ? PitchState.TopStand
+            : jump == 0 ? (t < 0.52f ? TopJump : PitchState.TopStand)
+            : t < JumpGo ? TopJump : t < down + 0.25f ? TopLie : PitchState.TopStand;
+        return (jump < 0 ? far : near, jump > 0 ? far : near, top);
+    }
+
+    /// Skok dla WF online: strona i sekundy od wybicia, ujemne = stoi.
+    internal (int Side, float T) KeeperLeap => (_jumpSide, _jumpT);
+
+    /// Jak bardzo leży w skoku w bok (0..1) i jak wysoko jest w wyskoku. Tak samo rusza się model kolegi w drugiej bramce.
+    internal static (float Lie, float Lift) KeeperBody(int jump, float t)
+    {
+        if (t < 0f) return (0f, 0f);
+        if (jump != 0) return (LieTip(t), 0f);
+        float u = Mathf.Clamp(t / HopTime, 0f, 1f);
+        return (0f, HopRise * 4f * u * (1f - u));
+    }
+
     /// Dokąd bramkarz teraz sięga i gdzie ma dłonie ze złapaną piłką. Czyta to Football.
     void PublishReach()
     {
         var s = G.S;
         s.KeeperJump = Jumping;
-        float t = _jumpT, down = JumpGo + JumpLie;
-        float arm = Jumping && _jumpSide != 0 ? Smooth(t / 0.16f) * (1f - Smooth((t - down) / 0.25f)) : 0f;
-        float far = PitchState.Reach + JumpArm * arm, near = Mathf.Lerp(PitchState.Reach, 0.45f, arm);
-        s.KeeperLeft = _jumpSide < 0 ? far : near;
-        s.KeeperRight = _jumpSide > 0 ? far : near;
-        s.KeeperTop = !Jumping || t < 0.05f ? PitchState.TopStand
-            : _jumpSide == 0 ? (t < 0.52f ? TopJump : PitchState.TopStand)
-            : t < JumpGo ? TopJump : t < down + 0.25f ? TopLie : PitchState.TopStand;
+        (s.KeeperLeft, s.KeeperRight, s.KeeperTop) = KeeperReach(_jumpSide, _jumpT);
         var hold = BallHold + new Vector3(_keeperX, 0f, 0f);
         s.KeeperHold = hold.Lerp(new Vector3(_keeperX + 0.62f * _jumpSide, 0.24f, PitchState.KeeperZ - 0.50f), Lie);
     }

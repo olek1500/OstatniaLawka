@@ -17,7 +17,7 @@ internal struct ClassPad
 // Gospodarz symuluje rundę niezależnie od wybranej roli. Klient wysyła tylko gesty, wzrok i wybór miejsca.
 internal sealed partial class ClassLink : IDisposable
 {
-    const byte Version = 10, HelloTag = 0xD5;     // powitanie [znacznik, wersja] ma stały format w każdej wersji
+    const byte Version = 11, HelloTag = 0xD5;     // powitanie [znacznik, wersja] ma stały format w każdej wersji
     const int InSize = 21, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, CoopAt = ToolsAt + 48, CourseAt = CoopAt + 24, SocialAt = CourseAt + 32, SpecialAt = JobsAt, Head = SocialAt + 32, Per = 10, SeqAt = Head + Per * LessonMatch.Seats, AloudAt = SeqAt + 2, Size = AloudAt + 1;
     public const int Lecturer = LessonMatch.Seats;
     readonly TcpServer _server = new();
