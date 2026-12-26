@@ -743,9 +743,9 @@ public partial class Finale : Node3D, IModule
         ShowHand(k < 0.55f);
     }
 
-    internal void OnlineChalk(Vector3 eye, bool writing)
+    internal void OnlineChalk(Vector3 eye, bool writing, Vector3 tip = default)
     {
-        if (writing) PoseChalk(eye, G_.Room.ChalkTip() + new Vector3(0f, 0f, 0.004f));
+        if (writing) PoseChalk(eye, tip);
         ShowHand(writing);
     }
 

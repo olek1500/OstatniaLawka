@@ -114,6 +114,7 @@ public partial class OnlineRoom
     {
         HallClear();
         JobsClear();
+        ChalkClear();
         ExamClear();
         ToolsClear();
         _game.Finale.OnlineChalk(Vector3.Zero, false);
@@ -139,6 +140,7 @@ public partial class OnlineRoom
         s.TimeLeft = m.Left;
         s.BoardProgress = m.Board / LessonMatch.BoardSeconds;
 
+        if (student) ChalkView(m.Board,false);
         if (student) Sit(link, dt);
         else Lead(link, dt);
         React(link);                                // po Sit: własna wpadka ma pierwszeństwo przed końcem rundy
@@ -268,7 +270,7 @@ public partial class OnlineRoom
         {
             return new ClassPad
             {
-                Flags = _held ? LessonMatch.Write : (byte)0,
+                Trace = _written, Flags = _held ? LessonMatch.Write : (byte)0,
                 Yaw = Mathf.RadToDeg(Mathf.Wrap(_tYaw, -Mathf.Pi, Mathf.Pi)), Pitch = Mathf.RadToDeg(_tPitch), Pos = _tPos,
             };
         }
@@ -302,10 +304,13 @@ public partial class OnlineRoom
         bool want = on && m.Board + 0.001f < m.BoardLimit && _tPos.Y < LessonMatch.WriteZone && (Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsPhysicalKeyPressed(Key.Space));
         if (_held && !want) _turn = LessonMatch.TurnTime;
         _held = want;
+        _written = Mathf.Max(_written,m.Board);
+        TraceMouse(m,look,dt);
+        ChalkView(_written, _held);
         if (_held)
         {
             // Podchodzi do miejsca, w którym kończy się tekst, i staje tyłem do sali. Dopóki pisze, sali nie widzi.
-            var tip = _game.Room.ChalkTip();
+            var tip = _chalkPoint;
             var spot = new Vector2(Mathf.Clamp(tip.X - _teacher.ReachX, -2.75f, 2.1f), Layout.TeacherWriteZ);
             _tPos = _tPos.MoveToward(spot, LessonMatch.Speed * dt);
             _tYaw = Turned(_tYaw, 0f, 5.5f * dt);
@@ -340,7 +345,7 @@ public partial class OnlineRoom
         _cam.Position = new Vector3(_tPos.X, LessonMatch.EyeY + m.FloorY(_tPos.Y) + 0.018f * Mathf.Min(1f, pace) * Mathf.Sin(_bob * 2f), _tPos.Y);
         _cam.Rotation = new Vector3(_tPitch, _tYaw, 0f);
         _game.Finale.OnlineChalk(_cam.Position, _held && Mathf.Abs(_tYaw) < 0.55f
-            && _cam.Position.DistanceTo(_game.Room.ChalkTip()) < 1.15f);
+            && _cam.Position.DistanceTo(_chalkPoint) < 1.15f, _chalkPoint);
         s.CameraPos = _cam.Position;
         s.CameraForward = LessonMatch.LookDir(_tYaw, _tPitch);
         s.MouthPos = _cam.Position + new Vector3(0f, -0.12f, 0f);
@@ -411,9 +416,9 @@ public partial class OnlineRoom
         var t = _teacher;
         t.Neutral();
         t.HoldR = t.HoldL = TeacherModel.Hold.World;
-        t.ChalkInHand = true;
+        t.ChalkInHand = !m.Empty;
         t.Mouth = TeacherModel.Lip.Frown;
-        var tip = _game.Room.ChalkTip();
+        var tip = _chalkPoint;
         if (m.State == LessonMatch.Pose.Write)
         {
             // ręka na tablicy jak u prowadzącego AI

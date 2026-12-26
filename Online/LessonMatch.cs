@@ -8,8 +8,8 @@ namespace OstatniaLawka;
 internal sealed partial class LessonMatch
 {
     public const int Seats = 4;
-    public const float Duration = 300f;      // sekundy do dzwonka
-    public const float BoardSeconds = 60f;   // tyle pisania zapełnia tablicę
+    public const float Duration = 360f;      // sekundy do dzwonka
+    public const float BoardSeconds = 90f;   // tyle pisania zapełnia tablicę
     public const float Gain = 1f / 15f;          // cel za pełny buch, jak LevelConfig.GainPerPuff
     public const float GoalDone = 0.98f;
     // oddech jak w PlayerRig bez ulepszeń ze sklepiku
@@ -225,7 +225,13 @@ internal sealed partial class LessonMatch
         Turn = MathF.Max(0f, Turn - dt);
         if (_wrote && !hold) Turn = TurnTime;
         _wrote = hold;
-        if (writing) Board = MathF.Min(BoardLimit, Board + dt);
+        if (writing && Trace > Board)
+        {
+            float delta = MathF.Min(Trace - Board, dt * (Bonus > 0 ? 3.4f : 1.75f));
+            Bonus = MathF.Max(0, Bonus - delta * 0.5f);
+            Board = MathF.Min(BoardLimit, Board + delta);
+            if (BoardLimit - Board < 0.002f) Board = BoardLimit;
+        }
         State = writing ? Pose.Write : hold ? Pose.Back : Turn > 0f ? Pose.Turn
             : Pos.DistanceTo(before) > 0.3f * dt ? Pose.Walk : Pose.Stand;
     }

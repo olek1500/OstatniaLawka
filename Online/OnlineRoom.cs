@@ -122,7 +122,7 @@ public partial class OnlineRoom : Node3D
             _hud.AddChild(label);
             return label;
         }
-        _tag = Tag(16, 330, 21, UiKit.Paper);
+        _tag = Tag(16, 494, 21, UiKit.Paper);
         _note = Tag(70, 620, 21, UiKit.Note);
         _oral = Loose("", 26, 0.5f, -154);
         _oral.Visible = false;
@@ -164,12 +164,13 @@ public partial class OnlineRoom : Node3D
         _playing = true;
         _round = link.Round;
         // Sala z wybranej lekcji, z kapusiem i bez prowadzącego AI.
-        var cfg = Levels.All[link.Match.ExamMode ? 5 : 0] with { Duration = LessonMatch.Duration, GainPerPuff = LessonMatch.Gain, Snitch = true };
+        var cfg = Levels.All[link.Match.ExamMode ? 5 : 0] with { Board = Array.Empty<string>(), Duration = LessonMatch.Duration, GainPerPuff = LessonMatch.Gain, Snitch = true };
         _game.ResetFor(cfg);
         _game.Teacher.Visible = false;
         SeatClass(link);
         HallBegin(link);
         JobsBegin(link);
+        ChalkBegin(link.Match.Formula, link.Match.ExamMode);
         if (link.Match.ExamMode) ExamBegin(link); else ToolsBegin(link);
         _game.Player.Visible = student;
         _game.Hud.Online = true;
@@ -225,7 +226,7 @@ public partial class OnlineRoom : Node3D
         _link = null;
         if (_playing) EndRound();
         _title.Text = "Ostatnia ławka  /  Multiplayer";
-        _help.Text = "2–5 osób   •   Palenie lub Ściąganie, do 5 min   •   Kapuś AI\nZałóż pokój i wyślij znajomym kod albo wklej ich zaproszenie.\nGra testowa przez tymczasowy tunel Cloudflare.";
+        _help.Text = "2–5 osób   •   Palenie lub Ściąganie, do 6 min   •   Kapuś AI\nZałóż pokój i wyślij znajomym kod albo wklej ich zaproszenie.\nGra testowa przez tymczasowy tunel Cloudflare.";
         _options.Visible = _copy.Visible = _row.Visible = false;
         _copied = 0;
         _host.Visible = _ip.Visible = _join.Visible = true;
@@ -286,7 +287,7 @@ public partial class OnlineRoom : Node3D
         _start.Text = results ? "Rewanż" : "Zacznij zajęcia";
         _copy.Visible = link.Host;
         _copy.Disabled = link.Invite == "";
-        _copy.Text = _copy.Disabled ? "Tworzę zaproszenie…" : _copied > 0 ? "Kod skopiowany!" : "Kopiuj zaproszenie";
+        _copy.Text = _copy.Disabled ? "Czekam na tunel…" : _copied > 0 ? "Kod skopiowany!" : "Kopiuj zaproszenie";
         _options.Visible = _row.Visible = link.Seat >= 0;
         _map.Disabled = _mode.Disabled = !link.Host;
         _mode.Text = (m.ExamMode ? "Tryb  ·  Ściąganie" : "Tryb  ·  Palenie") + (link.Host ? "   ↔" : "");
@@ -314,8 +315,8 @@ public partial class OnlineRoom : Node3D
         }
         else
         {
-            _help.Text = link.Seat < 0 ? "Sprawdzam zaproszenie…" : link.Teacher
-                ? "Masz 5 minut. Wykonuj zadania w sali i zapisz tablicę. WASD ruch, E interakcja, LPM pisanie, PPM przyłapanie, Q odpytanie. " +
+            _help.Text = link.Seat < 0 ? link.Joining : link.Teacher
+                ? "Masz 6 minut. Wykonuj zadania w sali i zapisz tablicę. WASD ruch, E interakcja, LPM i ruch myszy po wzorze, PPM przyłapanie, Q odpytanie. " +
                   (m.ExamMode ? "Szukaj telefonów." : "Szukaj dymu. Spójrz na okno i wciśnij F, żeby kazać je zamknąć.")
                 : (m.ExamMode ? "Ściągnij odpowiedzi z telefonu i uzupełnij test." :
                   "LPM wdech, PPM wydech, Ctrl pod ławkę, F zeszyt, W okno, 1 spluwka. Cel to 15 pełnych buchów.") +
@@ -332,6 +333,7 @@ public partial class OnlineRoom : Node3D
 
     public void Handle(InputEvent e)
     {
+        if (_playing && LaptopInput(e)) return;
         if (_playing && e is InputEventMouseMotion motion)
         {
             if (Input.MouseMode == Input.MouseModeEnum.Captured) _look += motion.Relative;
@@ -403,12 +405,12 @@ public partial class OnlineRoom : Node3D
         if (!teacher) return;
 
         int left = Mathf.CeilToInt(m.Left);
-        _tag.Text = $"{left / 60}:{left % 60:00}   ·   Tablica {m.Board / LessonMatch.BoardSeconds:P0}";
-        _hint.Text = _held ? "Puść, żeby odwrócić się do sali"
+        _tag.Text = $"{left / 60}:{left % 60:00}   ·   Tablica {m.Board / LessonMatch.BoardSeconds:P0}   ·   Kreda {m.Chalk:P0}";
+        _hint.Text = _held ? "Prowadź mysz po żółtej strzałce   ·   Puść, by spojrzeć na salę"
             : m.Cooldown > 0f ? $"Fałszywy alarm. Wskażesz znowu za {m.Cooldown:0.0} s"
             : m.Board >= LessonMatch.BoardSeconds ? "Tablica zapisana. Pilnuj sali do dzwonka      PPM  wskaż winnego"
-            : m.Board + 0.001f >= m.BoardLimit ? "WASD  chodź      E  wykonaj zadanie      Q  odpytaj      PPM  złap"
-            : _tPos.Y < LessonMatch.WriteZone ? "LPM  pisz na tablicy      PPM  wskaż winnego"
+            : m.Board + 0.001f >= m.BoardLimit ? "WASD  chodź      E  weź kredę      Q  odpytaj      PPM  złap"
+            : _tPos.Y < LessonMatch.WriteZone ? "LPM + mysz  pisz po śladzie      PPM  wskaż winnego"
             : "WASD  chodź      PPM  wskaż winnego      przy tablicy LPM  pisz";
         _aim.Modulate = Aimed(link) >= 0 ? UiKit.Note : Colors.White;
     }

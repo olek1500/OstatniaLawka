@@ -44,7 +44,7 @@ internal sealed partial class LessonMatch
     {
         Verdict = (byte)(ok ? 1 : 2);
         AnswerTime = 2.5f;
-        if (!ok) Board = Math.Min(BoardLimit, Board + 5f);
+        if (!ok) Bonus = 5f;
     }
 
     void OralStep(float dt)
@@ -71,7 +71,7 @@ public partial class OnlineRoom
         _oral.Text = m.Verdict switch
         {
             1 => "Dobrze. Możesz siadać.",
-            2 => "Do powtórki. Prowadzący zyskuje do 5 s pisania.",
+            2 => "Do powtórki. Prowadzący pisze szybciej.",
             _ => (mine ? (m.CanSpeak ? "Odpowiedz" : "Najpierw wypuść dym!") : $"Ławka {m.Asked + 1}") +
                  $"   ·   {m.AnswerTime:0.0} s\n{m.Question}"
         };

@@ -13,9 +13,10 @@ internal sealed class ClassTunnel : IDisposable
     const string Domain = ".trycloudflare.com";
     readonly Process _process = new();
     volatile string _slug = "";
+    volatile bool _registered;
     bool _started;
     public string Secret { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(12));
-    public string Invite => _slug == "" ? "" : _slug + "#" + Secret;
+    public string Invite => !_registered || _slug == "" ? "" : _slug + "#" + Secret;
     public bool Dead => _started && _process.HasExited;
 
     public static bool Parse(string code, out string url, out string secret)
@@ -54,7 +55,11 @@ internal sealed class ClassTunnel : IDisposable
 
     void OnLine(object sender, DataReceivedEventArgs e)
     {
-        if (e.Data == null || _slug != "") return;
+        if (e.Data == null) return;
+        // Cloudflared wypisuje adres jeszcze przed rejestracją połączenia.
+        if (e.Data.Contains("Registered tunnel connection", StringComparison.OrdinalIgnoreCase))
+            _registered = true;
+        if (_slug != "") return;
         var match = Regex.Match(e.Data, @"https://([a-z0-9-]{1,63})\.trycloudflare\.com\b");
         if (match.Success) _slug = match.Groups[1].Value;
     }

@@ -10,15 +10,15 @@ namespace OstatniaLawka;
 internal struct ClassPad
 {
     public byte Flags, Lung;
-    public float Yaw, Pitch;
+    public float Yaw, Pitch, Trace;
     public Vector2 Pos;
 }
 
 // Gospodarz symuluje rundę niezależnie od wybranej roli. Klient wysyła tylko gesty, wzrok i wybór miejsca.
 internal sealed class ClassLink : IDisposable
 {
-    const byte Version = 5;
-    const int InSize = 17, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, Head = ToolsAt + 48, Per = 10, Size = Head + Per * LessonMatch.Seats;
+    const byte Version = 6;
+    const int InSize = 19, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, Head = ToolsAt + 48, Per = 10, Size = Head + Per * LessonMatch.Seats;
     public const int Lecturer = LessonMatch.Seats;
     readonly TcpServer _server = new();
     readonly ClassTunnel _tunnel = new();
@@ -37,7 +37,11 @@ internal sealed class ClassLink : IDisposable
     float _send, _opening;
     int _next = 2, _choice = -1;
     byte _round, _callSeq, _callSeat;
-    string _secret = "";
+    string _secret = "", _url = "";
+    float _retryIn, _joining;
+    int _retries;
+    public string Joining => _retries == 0 ? "Sprawdzam zaproszenie…" :
+        $"Tunel jeszcze nie odpowiada. Ponawiam połączenie ({_retries}/4)…";
 
     sealed class Connection : IDisposable
     {
@@ -65,6 +69,12 @@ internal sealed class ClassLink : IDisposable
             return Error.Ok;
         }
         if (!ClassTunnel.Parse(code!, out var url, out _secret)) return Error.InvalidParameter;
+        _url = url;
+        return Connect(url);
+    }
+
+    Error Connect(string url)
+    {
         var c = new Connection();
         _connections.Add(c);
         return c.Socket.ConnectToUrl(url);
@@ -165,7 +175,7 @@ internal sealed class ClassLink : IDisposable
         if (role < 0) return false;
         _pads[role] = new ClassPad
         {
-            Flags = data[3], Lung = data[14],
+            Flags = data[3], Lung = data[14], Trace = Word(data,17) / 65535f * LessonMatch.BoardSeconds,
             Yaw = Mathf.Clamp(Short(data, 4) / 100f, -180f, 180f), Pitch = Mathf.Clamp(Short(data, 6) / 100f, -89f, 89f),
             Pos = new Vector2(Short(data, 8) / 1000f, Short(data, 10) / 1000f),
         };
@@ -202,6 +212,7 @@ internal sealed class ClassLink : IDisposable
         Match.InPos = t.Pos;
         Match.InYaw = Mathf.DegToRad(t.Yaw);
         Match.InPitch = Mathf.DegToRad(t.Pitch);
+        Match.Trace = t.Trace;
         Match.InWrite = (t.Flags & LessonMatch.Write) != 0;
         // Wzrok jest potrzebny od razu, pozycję dogania Step z ograniczeniem prędkości.
         Match.Yaw = Match.InYaw;
@@ -238,10 +249,29 @@ internal sealed class ClassLink : IDisposable
 
     public void Tick(float dt, ClassPad pad)
     {
+        if (!Host && Seat < 0)
+        {
+            _joining += dt;
+            if (_joining >= 40f)
+            {
+                ErrorText = "Pokój nie odpowiada. Poproś gospodarza o nowy kod.";
+                return;
+            }
+            if (_retryIn > 0f)
+            {
+                _retryIn -= dt;
+                if (_retryIn > 0f) return;
+                if (Connect(_url) != Error.Ok)
+                {
+                    ErrorText = "Nie można połączyć się z tunelem. Sprawdź sieć i kod.";
+                    return;
+                }
+            }
+        }
         if (Host)
         {
             if (_tunnel.Dead || (Invite == "" && (_opening += dt) > 65))
-                ErrorText = "Tunel nie działa. Sprawdź internet i spróbuj ponownie.";
+                ErrorText = "Tunel nie działa. Sprawdź sieć i utwórz nowe lobby.";
             if (_server.IsConnectionAvailable())
             {
                 var stream = _server.TakeConnection();
@@ -256,7 +286,18 @@ internal sealed class ClassLink : IDisposable
             if (Poll(c, dt)) continue;
             c.Dispose();
             _connections.RemoveAt(j);
-            if (!Host) ErrorText = "Brak połączenia. Sprawdź kod, wolne miejsca i czy trwa runda.";
+            if (!Host)
+            {
+                // Ponawiaj tylko nieudany handshake. Po wysłaniu klucza host mógł już przydzielić miejsce.
+                if (!c.SentKey && Seat < 0 && _retries < 4)
+                {
+                    _retryIn = 2f * ++_retries;
+                    return;
+                }
+                ErrorText = !c.SentKey ? "Tunel niedostępny. Poproś gospodarza o nowe lobby i świeży kod."
+                    : Seat < 0 ? "Sprawdź kod, wersję gry i wolne miejsca. Runda mogła już się zacząć."
+                    : "Utracono połączenie z gospodarzem.";
+            }
             else if (c.Id != 0)
             {
                 _roles[Array.IndexOf(_roles, c.Id)] = 0;
@@ -288,6 +329,7 @@ internal sealed class ClassLink : IDisposable
                 b[0] = Version; b[1] = _round; b[2] = (byte)(_choice + 1); b[3] = pad.Flags;
                 Put(b, 4, pad.Yaw * 100f); Put(b, 6, pad.Pitch * 100f);
                 Put(b, 8, pad.Pos.X * 1000f); Put(b, 10, pad.Pos.Y * 1000f);
+                PutWord(b,17,pad.Trace / LessonMatch.BoardSeconds * 65535f);
                 b[12] = _callSeq; b[13] = _callSeat; b[14] = pad.Lung;
                 if (_actions.TryPeek(out var action)) { b[15] = action.Code; b[16] = action.Value; }
                 if (c.Socket.Send(b) == Error.Ok && b[15] != 0) _actions.Dequeue();

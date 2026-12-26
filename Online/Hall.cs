@@ -42,8 +42,8 @@ public partial class OnlineRoom
         var m = link.Match;
         _hallT += dt;
         _vent.Rotation = new Vector3(0, -0.75f * (m.ExamMode ? 0f : m.WinAmt), 0);
-        _source.Text = m.Job <= LessonMatch.JobBeam ? "HDMI 1     •     BRAK SYGNAŁU" : "HDMI 1     •     POŁĄCZONO";
-        _slide.Text = m.Job <= LessonMatch.JobBeam ? "A U L A    M A G N A"
+        _source.Text = m.Job == LessonMatch.JobBeam ? "HDMI 1     •     BRAK SYGNAŁU" : "HDMI 1     •     POŁĄCZONO";
+        _slide.Text = m.Job == LessonMatch.JobBeam ? "A U L A    M A G N A"
             : m.ExamMode ? $"EGZAMIN     /     {m.XOpen} z 10" : "ANALIZA   MATEMATYCZNA\n∫  x² dx   =   x³ / 3  +  C";
         _hallFrame++;
         for (int i = _hallFrame % 3; i < _crowd.Count; i += 3)
