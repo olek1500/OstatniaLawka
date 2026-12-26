@@ -18,15 +18,19 @@ public partial class OnlineRoom : Node3D
     HBoxContainer _row = null!;
     InkButton _copy = null!;
     float _copied;
-    HBoxContainer _options = null!;
-    InkButton _prev = null!, _mode = null!, _map = null!, _teams = null!, _swap = null!;
-    Label _rule = null!;
+    HBoxContainer _maps = null!, _options = null!, _details = null!, _events = null!;
+    readonly InkButton[] _mapTabs = new InkButton[LessonMatch.Maps], _event = new InkButton[4];
+    InkButton _task = null!, _hallBtn = null!, _whoLeads = null!, _more = null!, _device = null!, _rivalry = null!, _snitchBtn = null!, _rate = null!, _swap = null!;
+    Label _rule = null!, _summary = null!;
+    bool _open;                 // rozwinięte szczegóły sali
     int _lead;                  // kto ostatnio dostał prowadzenie z „Zamień role”
     float _escT;
     Difficulty _difficulty;
     byte _playingLevel;
     bool _wasCoop;
-    static readonly string[] Subjects = {"Analiza","Mechanika","Biblioteka","WF","Termodynamika","Automatyka","Wigilia","Egzamin"};
+    static readonly string[] MapName = { "Sala", "Biblioteka", "WF", "Wigilia" };
+    static readonly string[] EventName = { "Gość", "Lista", "Awaria", "Światło" }, EventLong = { "gość przy drzwiach", "lista obecności", "awaria rzutnika", "zgaszone światło" };
+    static readonly string[] RateName = { "brak", "rzadko", "zwykle", "często" };
 
     // Runda: celownik, czas i krótkie podpowiedzi. Student ma do tego zwykły HUD z gry solo.
     Control _hud = null!;
@@ -80,29 +84,46 @@ public partial class OnlineRoom : Node3D
             _copied = 2;
         });
         box.AddChild(_copy);
-        _options = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        box.AddChild(_options);
-        _prev = UiKit.Btn("‹", false, () => ChangeLesson(-1), 26);
-        _mode = UiKit.Btn("", false, () => ChangeLesson(1), 21);
-        _map = UiKit.Btn("", false, () => {
-            if (_link is { Host: true } l && !_playing && !l.Match.Special) l.Match.Aula = !l.Match.Aula;
-        }, 21);
-        _teams = UiKit.Btn("", false, () => {
-            if (_link is not { Host:true } l || _playing || l.Match.Special) return;
-            var m=l.Match;
-            bool nextRival = m.Coop || (!m.Rival && m.Count==4 && l.Occupied(4));
-            l.SelectLesson(m.Level,!m.Rival && !nextRival);
-            m.Rival=nextRival;
-        },20);
-        foreach (var b in new[] { _mode, _teams, _map })
+        HBoxContainer Line()
         {
-            b.CustomMinimumSize = new Vector2(255, 52);
-            b.AddThemeColorOverride("font_disabled_color", UiKit.InkSoft);      // klient też ma przeczytać wybór gospodarza
-            _options.AddChild(b);
+            var line = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            box.AddChild(line);
+            return line;
         }
-        _prev.CustomMinimumSize = new Vector2(48, 52);
-        _options.AddChild(_prev);
-        _options.MoveChild(_prev, 0);
+        InkButton Option(HBoxContainer line, float width, Action<RoomSetup> edit)
+        {
+            var b = UiKit.Btn("", false, () => { if (!_playing) _link?.Change(edit); }, 20);
+            b.CustomMinimumSize = new Vector2(width, 46);
+            b.AddThemeColorOverride("font_disabled_color", UiKit.InkSoft);      // klient też ma przeczytać wybór gospodarza
+            line.AddChild(b);
+            return b;
+        }
+        _maps = Line();
+        for (int i = 0; i < _mapTabs.Length; i++)
+        {
+            int map = i;
+            _mapTabs[i] = Option(_maps, 190, s => s.Map = map);
+            _mapTabs[i].AddThemeFontSizeOverride("font_size", 25);
+        }
+        _options = Line();
+        _task = Option(_options, 205, s => s.Exam = !s.Exam);
+        _hallBtn = Option(_options, 185, s => s.Aula = !s.Aula);
+        _whoLeads = Option(_options, 205, s => s.Ai = !_link!.Match.Coop);
+        _more = UiKit.Btn("", false, () => _open = !_open, 20);
+        _more.CustomMinimumSize = new Vector2(205, 46);
+        _options.AddChild(_more);
+        _details = Line();
+        _device = Option(_details, 270, s => s.Device = s.Device switch { 0 => LessonMatch.Mechanika, LessonMatch.Mechanika => LessonMatch.Termodynamika, LessonMatch.Termodynamika => LessonMatch.Automatyka, _ => 0 });
+        _rivalry = Option(_details, 270, s => s.Rival = !s.Rival);
+        _snitchBtn = Option(_details, 200, s => s.Snitch = !s.Snitch);
+        _events = Line();
+        _rate = Option(_events, 245, s => s.Rate = (byte)((s.Rate + 1) % RateName.Length));
+        for (int i = 0; i < _event.Length; i++)
+        {
+            int bit = 1 << i;
+            _event[i] = Option(_events, 145, s => s.Events ^= (byte)bit);
+        }
+        _summary = Text(20, UiKit.InkSoft, UiKit.Plain);
         _rule = Text(20, UiKit.InkSoft, UiKit.Plain);
         _row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         box.AddChild(_row);
@@ -110,7 +131,7 @@ public partial class OnlineRoom : Node3D
         {
             int role = i;
             var button = _places[i] = UiKit.Btn("", false, () => _link?.Choose(role), 20);
-            button.CustomMinimumSize = new Vector2(i == 4 ? 205 : 125, 56);
+            button.CustomMinimumSize = new Vector2(i == 4 ? 205 : 125, 50);
             button.AddThemeColorOverride("font_disabled_color", UiKit.InkSoft);
             _row.AddChild(button);
         }
@@ -125,8 +146,11 @@ public partial class OnlineRoom : Node3D
             b.CustomMinimumSize = new Vector2(330, 56);
             go.AddChild(b);
         }
+        var foot = Line();
+        _copy.Reparent(foot);
         _back = UiKit.Btn("Wróć do menu", false, Back);
-        box.AddChild(_back);
+        foot.AddChild(_back);
+        foreach (var b in new[] { _copy, _back }) b.CustomMinimumSize = new Vector2(330, 46);
 
         _hud = UiKit.Full(new Control { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false });
         root.AddChild(_hud);
@@ -255,7 +279,7 @@ public partial class OnlineRoom : Node3D
     void ArrangeHud(ClassLink link)
     {
         var m = link.Match;
-        bool student = !link.Teacher, library = _playingLevel == 2;
+        bool student = !link.Teacher, library = _playingLevel == LessonMatch.Reading || _playingLevel == LessonMatch.Eve;     // na wigilii uczeń ma ten sam HUD co w czytelni
         static void Wrap(Label? label, float ay, float x, float bottom, float width, float height)
         {
             if (label == null) return;
@@ -331,8 +355,8 @@ public partial class OnlineRoom : Node3D
         _link = null;
         if (_playing) EndRound();
         _title.Text = "Ostatnia ławka  /  Multiplayer";
-        _help.Text = "2–5 osób   •   7 lekcji   •   drużyny, rywalizacja i kooperacja   •   Kapuś AI\nZałóż pokój i wyślij znajomym kod albo wklej ich zaproszenie.\nGra testowa przez tymczasowy tunel Cloudflare.";
-        _options.Visible = _rule.Visible = _copy.Visible = _row.Visible = _swap.Visible = false;
+        _help.Text = "1–5 osób   •   sala, biblioteka, WF i wigilia   •   prowadzi gracz albo AI\nZałóż pokój i wyślij znajomym kod albo wklej ich zaproszenie.\nGra testowa przez tymczasowy tunel Cloudflare.";
+        _maps.Visible = _options.Visible = _details.Visible = _events.Visible = _summary.Visible = _rule.Visible = _copy.Visible = _row.Visible = _swap.Visible = false;
         _copied = _lead = 0;
         _host.Visible = _ip.Visible = _join.Visible = true;
         _start.Visible = false;
@@ -394,24 +418,14 @@ public partial class OnlineRoom : Node3D
         foreach (ItemId id in Enum.GetValues<ItemId>()) Inventory.Set(id, _bag[(int)id]);
     }
 
-    /// Kolejna lekcja. Kooperacja nie ma biblioteki i WF, bo tam prowadzi człowiek.
-    void ChangeLesson(int step)
-    {
-        if (_link is not { Host: true } link || _playing) return;
-        var m = link.Match;
-        int next = m.Level;
-        do next = (next + step + Subjects.Length) % Subjects.Length;
-        while (m.Coop && next == 2);
-        link.SelectLesson(next, m.Coop);
-    }
-
     /// Dlaczego nie można jeszcze zacząć; pusty tekst = można.
     static string Missing(ClassLink link)
     {
         var m = link.Match;
+        if (m.Count > link.Places) return "Na WF są najwyżej 2 osoby. Wybierz inną mapę.";
         if (m.Count == 0) return m.Coop ? "Czekamy na graczy." : "Potrzeba co najmniej jednego studenta. Wyślij znajomym zaproszenie.";
         if (!m.Coop && !link.Occupied(ClassLink.Lecturer)) return $"Ktoś musi zająć miejsce: {LeadName(m).ToLowerInvariant()}.";
-        return m.Rival && m.Count < 2 ? "Każdy na siebie: potrzeba co najmniej dwóch studentów." : "";
+        return m.Rival && m.Count < 2 ? "Rywalizacja: potrzeba co najmniej dwóch studentów." : "";
     }
 
     void StartRound()
@@ -441,32 +455,35 @@ public partial class OnlineRoom : Node3D
         if (rematch) StartRound();
     }
 
-    static string LeadName(LessonMatch m) => m.Coop ? "Prowadzący AI" : m.Level == 2 ? "Bibliotekarz" : m.Level == 3 ? "Trener" : "Prowadzący";
+    static string LeadName(LessonMatch m) => m.Level == LessonMatch.Reading ? "Bibliotekarz" : m.Level == LessonMatch.Gym ? "Trener AI"
+        : (m.Level == LessonMatch.Eve ? "Opiekun" : "Prowadzący") + (m.Coop ? " AI" : "");
 
     /// Kto wygrał, jednym zdaniem.
-    static string Verdict(LessonMatch m) => m.TeacherWon ? $"Wygrywa {(m.Coop ? "prowadzący AI" : LeadName(m).ToLowerInvariant())}!"
+    static string Verdict(LessonMatch m) => m.TeacherWon ? $"Wygrywa {char.ToLowerInvariant(LeadName(m)[0])}{LeadName(m)[1..]}!"
         : m.Rival ? m.Winner >= 0 ? $"Wygrywa gracz {m.Winner + 1}!" : "Nikt nie zaliczył, prowadzący też nie zdążył."
-        : m.Coop ? "Wygrywa cała sala!" : m.Level == 2 ? "Wygrywają czytelnicy!" : m.Level == 3 ? "Wygrywają bramkarze!" : "Wygrywają studenci!";
+        : m.Level == LessonMatch.Reading ? "Wygrywają czytelnicy!" : m.Level == LessonMatch.Gym ? m.Count > 1 ? "Wygrywają bramkarze!" : "Wygrywa bramkarz!"
+        : m.Level == LessonMatch.Eve ? "Wygrywa klasa!" : m.Coop ? "Wygrywa cała sala!" : "Wygrywają studenci!";
 
-    /// Cel i sterowanie dla wybranej lekcji, wariantu i roli.
+    /// Cel i sterowanie dla wybranej mapy, ustawień i roli.
     static string Brief(LessonMatch m, bool teacher)
     {
-        const string voice = "V mów do osób w pobliżu   ·   F1–F5 wycisz gracza   ·   Esc wyjdź";
-        if (m.Level == 2)
+        const string voice = "Mikrofon otwarty: szept słyszą sąsiedzi, głos cała sala. V wycisz siebie   ·   F1–F5 wycisz gracza   ·   Esc wyjdź";
+        if (m.Level == LessonMatch.Reading)
             return (teacher ? "Podstempluj wszystkie karty do dzwonka albo rozdaj sali komplet upomnień. Słuchaj, skąd bulgocze.\nWASD ruch · LPM stempluj za ladą · PPM przyłap z bliska · E podnieś książkę"
                 : "Zbierzcie wspólny cel z buchów, zanim skończą się upomnienia. Rzucona książka odciąga bibliotekarza od lady.\nLPM wdech · PPM wydech · Ctrl pod ławkę · F wachluj · 1 przytrzymaj i puść, by rzucić książką") + "\n" + voice;
-        if (m.Level == 3)
-            return (teacher ? $"Strzel {LessonMatch.FGoalsNeed} goli przed dzwonkiem. Gwizdek karze bramkarza z e-papierosem.\nWASD ruch · LPM przytrzymaj i puść, by strzelić · PPM w zamachu to zwód · Q gwizdek"
-                : $"Zbierzcie {LessonMatch.FPtsNeed} punktów za obrony i buchy albo dotrwajcie do dzwonka. {LessonMatch.FGoalsNeed} goli kończy mecz.\nA / D ruch · LPM / PPM rzut w lewo / w prawo · Spacja wyskok · F buch") + "\n" + voice;
+        if (m.Level == LessonMatch.Gym)
+            return $"Zbierzcie {LessonMatch.FPtsNeed} punktów za obrony i buchy albo dotrwajcie do dzwonka. {LessonMatch.FGoalsNeed} goli trenera kończy mecz.\nA / D ruch · LPM / PPM rzut w lewo / w prawo · Spacja wyskok · F buch\n{voice}";
+        if (m.Level == LessonMatch.Eve) return EveBrief(teacher) + "\n" + voice;
 
         string aim = teacher
-            ? m.ExamMode ? "Zapisz tablicę pytaniami przed dzwonkiem i łap ściągających." : "Zapisz całą tablicę przed dzwonkiem i łap palących na gorącym uczynku."
+            ? m.ExamMode ? "Zapisz tablicę pytaniami przed dzwonkiem, nasłuchuj rozmów i łap ściągających." : "Zapisz całą tablicę przed dzwonkiem i łap palących na gorącym uczynku."
             : m.ExamMode ? $"Uzupełnij {LessonMatch.XCount} odpowiedzi, w tym {LessonMatch.XPass} dobrych, i schowaj telefon."
+                + (m.Count > 1 ? " Twój telefon ma tylko część odpowiedzi, o resztę spytaj szeptem." : "")
             : $"Zrób {Mathf.RoundToInt(1f / LessonMatch.Gain)} pełnych buchów, opróżnij płuca i pozbądź się dymu.";
-        string team = m.Coop ? "Kooperacja: zaliczyć muszą wszyscy, jedna wpadka kończy grę."
-            : m.Rival ? teacher ? "Każdy na siebie: studenci donoszą na siebie nawzajem, ale liczy się tylko dowód." : "Każdy na siebie: wygrywa pierwsze zaliczenie, a celny donos daje premię."
-            : m.Count == 0 ? "Drużyny: studenci wygrywają, gdy zaliczy co najmniej połowa." : $"Drużyny: studenci wygrywają, gdy zaliczy {m.Need} z {m.Count}.";
-        string course = (m.Course, teacher) switch
+        string team = m.Rival ? teacher ? "Studenci grają każdy na siebie i donoszą, ale liczy się tylko dowód." : "Każdy gra na siebie: wygrywa pierwsze zaliczenie, a celny donos daje premię."
+            : m.Coop ? "Zaliczyć muszą wszyscy, jedna wpadka kończy grę."
+            : m.Count == 0 ? "Studenci wygrywają, gdy zaliczy co najmniej połowa." : $"Studenci wygrywają, gdy zaliczy {m.Need} z {m.Count}.";
+        string device = (m.Course, teacher) switch
         {
             (LessonMatch.Mechanika, true) => "\nR przy biurku kieruje snop rzutnika na rząd ławek: widać w nim każdy dym, ale ekran zasłania tablicę.",
             (LessonMatch.Mechanika, _) => "\nSnop rzutnika odsłania dym. R w snopie: lusterko w oczy prowadzącego, R poza nim: „Nieostre!”.",
@@ -476,16 +493,21 @@ public partial class OnlineRoom : Node3D
             (LessonMatch.Automatyka, _) => "\nDetektor słucha najgłośniejszej ławki. R stuka długopisem i ściąga podejrzenie na Ciebie.",
             _ => "",
         };
-        string keys = teacher ? "WASD ruch · LPM + mysz pisz · E zadanie · PPM złap · Q odpytaj" + (m.ExamMode ? "" : " · F każ zamknąć okno")
-            : (m.ExamMode ? "PPM telefon · LPM przepisz · 1–4 zaznacz A–D" : "LPM wdech · PPM wydech · Ctrl pod ławkę · F zeszyt · W okno · 1 spluwka") + " · Z / X odpowiedz"
-                + (m.Rival ? "\nT wybierz rywala · N donieś" : "\nT wybierz kolegę · G pomóż") + (m.Coop ? " · H zagadaj prowadzącego · Y ucisz kapusia" : "");
-        return $"{aim}\n{team}{course}\n{keys}\n{voice}";
+        string keys = teacher ? "WASD ruch · LPM + mysz pisz · E kreda i zadania · PPM złap · Q odpytaj" + (m.ExamMode ? "" : " · F każ zamknąć okno")
+            : (m.ExamMode ? "PPM telefon · LPM przepisz · 1–4 zaznacz A–D" : "LPM wdech · PPM wydech · Ctrl pod ławkę · F zeszyt · W okno" + (m.SnitchOn ? " · 1 spluwka" : "")) + " · Z / X odpowiedz"
+                + (m.Rival ? "\nT wybierz rywala · N donieś" : "\nT wybierz kolegę") + (m.ExamMode ? " · G + 1–4 pokaż odpowiedź na palcach" : m.Rival ? "" : " · G pomóż") + (m.Coop ? " · H zagadaj prowadzącego" + (m.SnitchOn ? " · Y ucisz kapusia" : "") : "");
+        return $"{aim}\n{team}{device}\n{keys}\n{voice}";
     }
+
+    static string EveBrief(bool teacher) => teacher
+        ? "Podziel się opłatkiem z gośćmi i uczniami przed dzwonkiem albo wyczerp zapas upomnień klasy. Pomyłka kosztuje opłatek.\nWASD ruch · przytrzymaj LPM: rozmowa albo opłatek · PPM wskaż ucznia, gdy widzisz dowód"
+        : "Napełnijcie kubeczki i zróbcie wspólny cel z buchów, zanim skończą się upomnienia. Termos jest jeden na cały stół.\n1 przytrzymaj i puść przy kresce · T podaj termos · R poproś o termos · H zagadaj opiekuna\nLPM wdech · PPM wydech · Ctrl pod stół · F wachluj";
 
     static string Outcome(LessonMatch m)
     {
-        if (m.Level == 2) return m.StacksResult();
-        if (m.Level == 3)
+        if (m.Level == LessonMatch.Reading) return m.StacksResult();
+        if (m.Level == LessonMatch.Eve) return m.EveResult();
+        if (m.Level == LessonMatch.Gym)
             return (m.TeacherWon ? "Trener strzelił komplet goli." : m.Left <= 0f ? "Bramka wytrzymała do dzwonka." : "Bramkarze zebrali komplet punktów.") + "\n" + m.FieldResult();
         string why = m.End switch
         {
@@ -499,13 +521,64 @@ public partial class OnlineRoom : Node3D
                 + (m.Rival ? $"   ·   trafne donosy {m.Tips[i]}" : $"   ·   pomoc {m.Assists[i]}")).Where(s => s != ""));
     }
 
-    /// Czego w tym ustawieniu nie da się wybrać i dlaczego.
+    /// Czego teraz nie da się wybrać i dlaczego.
     static string Limits(ClassLink link)
     {
         var m = link.Match;
-        if (m.Special) return "Ta lekcja jest zawsze drużynowa, ma własną salę i potrzebuje żywego prowadzącego.";
-        if (m.Coop) return "Kooperacja pomija bibliotekę i WF, bo tam prowadzi człowiek.";
-        return m.Count == Seats && link.Occupied(ClassLink.Lecturer) ? "Kooperacja mieści 4 osoby, więc przy pięciu jest niedostępna." : "";
+        string text = m.Level == LessonMatch.Reading ? "W bibliotece prowadzi zawsze gracz." : m.Level == LessonMatch.Gym ? "1–2 bramkarzy, strzela trener AI." : "";
+        if (m.Level != LessonMatch.Gym && link.People > 2) text += " WF jest tylko dla 1–2 osób.";
+        if (m.Map is 0 or 3 && !link.AiFits) text += " Prowadzący AI: najwyżej 4 osoby w pokoju.";
+        return text.TrimStart();
+    }
+
+    static string Summary(LessonMatch m)
+    {
+        string events = string.Join(", ", EventLong.Where((_, i) => (m.EventMask & 1 << i) != 0));
+        return $"Urządzenie: {DeviceName(m)}   ·   Rywalizacja: {YesNo(m.Rival)}   ·   Kapuś: {YesNo(m.SnitchOn)}\nWydarzenia: "
+            + (m.EventRate == 0 || events == "" ? "brak" : $"{RateName[m.EventRate]} ({events})");
+    }
+
+    static string YesNo(bool on) => on ? "tak" : "nie";
+    static string DeviceName(LessonMatch m) => m.Course switch { LessonMatch.Mechanika => "rzutnik", LessonMatch.Termodynamika => "czajnik", LessonMatch.Automatyka => "detektor", _ => "brak" };
+
+    /// Mapa i jej ustawienia. Widać tylko te, które na tej mapie coś zmieniają; klient ma je wyłączone, ale czytelne.
+    void ShowSetup(ClassLink link, bool seated)
+    {
+        var m = link.Match;
+        bool host = link.Host, room = m.Map == 0, open = host && _open && room;
+        void Set(InkButton b, string text, bool on)
+        {
+            b.Disabled = !host || !on;
+            b.Text = text + (b.Disabled ? "" : "  ↔");
+        }
+        _maps.Visible = seated;
+        for (int i = 0; i < _mapTabs.Length; i++)
+        {
+            _mapTabs[i].Text = MapName[i];
+            _mapTabs[i].Disabled = !host || !link.Fits(i);
+            if (_mapTabs[i].Primary != (m.Map == i)) { _mapTabs[i].Primary = m.Map == i; _mapTabs[i].QueueRedraw(); }
+        }
+        _options.Visible = seated && m.Map is 0 or 3;
+        _task.Visible = _hallBtn.Visible = room;
+        _more.Visible = room && host;
+        _more.Text = open ? "Mniej ustawień" : "Więcej ustawień";
+        Set(_task, m.ExamMode ? "Zadanie: test" : "Zadanie: palenie", true);
+        Set(_hallBtn, m.Aula ? "Układ: aula" : "Układ: sala", true);
+        Set(_whoLeads, (room ? "Prowadzi: " : "Opiekun: ") + (m.Coop ? "AI" : "gracz"), m.Coop || link.AiFits);
+        _details.Visible = _events.Visible = seated && open;
+        Set(_device, m.ExamMode ? "Urządzenie: brak (test)" : $"Urządzenie: {DeviceName(m)}", !m.ExamMode);
+        Set(_rivalry, $"Rywalizacja: {YesNo(m.Rival)}", true);
+        Set(_snitchBtn, $"Kapuś: {YesNo(m.SnitchOn)}", true);
+        Set(_rate, $"Wydarzenia: {RateName[m.EventRate]}", true);
+        for (int i = 0; i < _event.Length; i++)
+        {
+            _event[i].Disabled = !host || m.EventRate == 0;
+            _event[i].Text = $"{EventName[i]}: {YesNo((m.EventMask & 1 << i) != 0)}";
+        }
+        _summary.Visible = seated && room && !open;
+        _summary.Text = Summary(m);
+        _rule.Text = seated ? Limits(link) : "";
+        _rule.Visible = _rule.Text != "";
     }
 
     void Lobby()
@@ -523,29 +596,22 @@ public partial class OnlineRoom : Node3D
         _copy.Visible = link.Host;
         _copy.Disabled = link.Invite == "";
         _copy.Text = _copy.Disabled ? "Czekam na tunel…" : _copied > 0 ? "Kod skopiowany!" : "Kopiuj zaproszenie";
-        _options.Visible = _row.Visible = seated;
-        _prev.Visible = link.Host;
-        _mode.Disabled = !link.Host;
-        _teams.Disabled = !link.Host || m.Special;
-        _map.Disabled = !link.Host || m.Special;
-        _mode.Text = $"{m.Level + 1}/{Subjects.Length}  {Subjects[m.Level]}" + (link.Host ? "  ›" : "");
-        _teams.Text = (m.Coop ? "Wspólnie kontra AI" : m.Rival ? "Każdy na siebie" : "Drużyny") + (_teams.Disabled ? "" : "  ↔");
-        _map.Text = (m.Level == 2 ? "Czytelnia" : m.Level == 3 ? "Boisko" : m.Aula ? "Mapa: Aula" : "Mapa: Sala") + (_map.Disabled ? "" : "  ↔");
-        _rule.Text = seated ? Limits(link) : "";
-        _rule.Visible = _rule.Text != "";
+        _row.Visible = seated;
+        ShowSetup(link, seated);
         for (int i = 0; i < _places.Length; i++)
         {
             var b = _places[i];
+            b.Visible = i == 4 || i < link.Places || link.Occupied(i);
             b.Disabled = m.Coop && i==4 || !link.Host && link.Occupied(i);
             b.Primary = link.Seat == i;
-            b.Text = (i == 4 ? (m.Coop ? "AI" : LeadName(m)) : $"Gracz {i + 1}") + (b.Primary ? " • Ty" : link.Occupied(i) ? " •" : "");
+            b.Text = (i == 4 ? LeadName(m) : $"Gracz {i + 1}") + (b.Primary ? " • Ty" : link.Occupied(i) && !(m.Coop && i == 4) ? " •" : "");
         }
         _title.Text = results ? Verdict(m)
-            : !seated ? "Łączenie…" : $"Lobby   •   {m.Count + (!m.Coop && link.Occupied(4) ? 1 : 0)}/{(m.Coop ? 4 : 5)} graczy";
+            : !seated ? "Łączenie…" : $"Lobby   •   {m.Count + (!m.Coop && link.Occupied(4) ? 1 : 0)}/{link.Places + (m.Coop ? 0 : 1)} graczy";
         _help.Text = !seated ? link.Joining : results ? Outcome(m) : Brief(m, link.Teacher);
         _status.Text = link.Notice != "" ? link.Notice : !seated ? "" : missing != "" ? missing
             : link.Host ? "Kliknij zajęte miejsce, by zamienić się rolami. Kropka oznacza gracza."
-            : "Lekcję, wariant i mapę wybiera gospodarz. Ty wybierz wolne miejsce.";
+            : "Mapę i ustawienia wybiera gospodarz. Ty wybierz wolne miejsce.";
 
         // Po rundzie fokus mógł trafić do niewidocznego menu gry; klawiatura ma zostać na kartce.
         var focus = GetViewport().GuiGetFocusOwner();
