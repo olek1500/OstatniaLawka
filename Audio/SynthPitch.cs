@@ -497,101 +497,29 @@ public static class SynthPitch
         return Shot(o, 0.8f, 0.0005f, 0.2f);
     }
 
-    /// Gwar knajpy: dziesięć rozmów, dwa śmiechy i szkło. Jaśniejszy i gęstszy niż pomruk sali po ciemku.
+    /// Tło knajpy: cichy szum sali i co chwilę lekki szelest ubrań. Bez głosów i bez muzyki, bo zagłuszały rozmowę przy stole.
     public static float[] PubLoop()
     {
-        int n = 6 * SR, fade = 11025;
+        int n = 10 * SR, fade = 11025;
         float[] x = new float[n + fade];
-        for (int v = 0; v < 10; v++)
+        var r = new Rnd(4610);
+        var hp = new Svf(160f, 0.7f); var lp = new Svf(900f, 0.6f);
+        for (int i = 0; i < x.Length; i++) { hp.Step(r.N()); lp.Step(hp.Hi); x[i] = lp.Lo; }
+        float[] o = Level(Seam(x, fade), 0.012f);
+        for (int k = 0; k < 7; k++)
         {
-            var r = new Rnd(4610 + v);
-            var f1 = new Svf(500f, 4f); var f2 = new Svf(1300f, 6f);
-            float ph = r.U(), f0 = r.R(100f, 235f), beat = 0f, am = 0f, goal = 0f, a = 500f, b = 1300f, ga = 500f, gb = 1300f, own = r.R(0.45f, 1f), hiss = 0f;
-            for (int i = 0; i < x.Length; i++)
-            {
-                if (beat <= 0f)
-                {
-                    beat = r.R(0.10f, 0.22f) * SR; goal = r.U() < 0.2f ? 0f : r.R(0.35f, 1f);
-                    ga = r.R(320f, 780f); gb = r.R(850f, 2100f); f0 *= r.R(0.92f, 1.09f);
-                    if (f0 < 92f) f0 = 118f; else if (f0 > 260f) f0 = 205f;
-                    if (r.U() < 0.3f) hiss = 0.10f;                          // tu i tam przebija się "s"
-                }
-                beat--;
-                if ((i & 63) == 0) { am += (goal - am) * 0.05f; a += (ga - a) * 0.06f; b += (gb - b) * 0.06f; f1.Set(a, 4f); f2.Set(b, 6f); hiss *= 0.965f; }
-                ph += f0 / SR; if (ph >= 1f) ph -= 1f;
-                float g = Glottis(ph) * am + (hiss > 0.004f ? hiss * r.N() : 0f);
-                f1.Step(g); f2.Step(g);
-                x[i] += (f1.Bd + f2.Bd * 0.9f) * own;
-            }
-        }
-        var lp = new Svf(1900f, 0.6f);
-        for (int i = 0; i < x.Length; i++) { lp.Step(x[i]); x[i] = lp.Lo; }
-        float[] o = Level(Seam(x, fade), 0.12f);
-        var q = new Rnd(4630);
-        for (int k = 0; k < 2; k++)
-        {
-            // śmiech przy sąsiednim stoliku: sześć krótkich "ha", coraz niżej
-            float p = k == 0 ? 205f : 268f, t = 0f;
-            float[] g = Buf(1.1f);
-            for (int h = 0; h < 6; h++) { Voice(g, t, 0.09f, p * (1.12f - 0.05f * h), p * (1f - 0.05f * h), A, A, 0.22f, 1f - 0.11f * h, q); t += q.R(0.125f, 0.15f); }
-            AddWrap(o, g, (int)((k == 0 ? 1.2f : 4.3f) * SR), 0.14f / Peak(g));
-        }
-        for (int k = 0; k < 9; k++)
-        {
-            float[] g = Buf(0.35f);
-            float f = q.R(1500f, 2900f);
-            Mode(g, 0, f, 1f, q.R(0.02f, 0.06f), 0f); Mode(g, 0, f * 1.83f, 0.5f, 0.02f, 0f); Mode(g, 0, f * 0.21f, 0.4f, 0.02f, 0f);
-            AddWrap(o, g, (int)(q.U() * (n - 1)), q.R(0.02f, 0.075f));
-        }
-        return Level(o, 0.13f);
-    }
-
-    const int PubBeat = 20000;                                              // ćwierćnuta przy 132 BPM, równo w próbkach
-
-    /// Walczyk z głośnika w rogu knajpy: własna melodia, 8 taktów w G-dur, bas, gitara i harmonia. Stłumiony, bo gra zza ludzi.
-    public static float[] PubTune()
-    {
-        int n = 24 * PubBeat;
-        float[] o = new float[n];
-        float[] root = new float[] { 43, 40, 45, 38, 43, 48, 38, 43 };
-        float[] ch = new float[] { 59, 62, 67,  59, 64, 67,  57, 60, 64,  57, 60, 66,  59, 62, 67,  60, 64, 67,  57, 60, 66,  59, 62, 67 };
-        // takt, ćwierćnuta, nuta, długość w ćwierćnutach
-        float[] tune = new float[] {
-            0, 0f, 71, 2f,    0, 2f, 74, 1f,    1, 0f, 71, 1.5f,  1, 1.5f, 69, 0.5f,  1, 2f, 67, 1f,
-            2, 0f, 72, 2f,    2, 2f, 76, 1f,    3, 0f, 74, 1f,    3, 1f, 72, 1f,      3, 2f, 69, 1f,
-            4, 0f, 71, 2f,    4, 2f, 67, 1f,    5, 0f, 76, 1.5f,  5, 1.5f, 74, 0.5f,  5, 2f, 72, 1f,
-            6, 0f, 69, 1f,    6, 1f, 66, 1f,    6, 2f, 69, 1f,    7, 0f, 67, 2.6f };
-        float[][] bass = new float[128][], gtr = new float[128][];
-        for (int b = 0; b < 8; b++)
-        {
-            int m = (int)root[b];
-            if (bass[m] == null) bass[m] = Pluck(m, 0.36f, 0.6f, 0.8f, 41);
-            AddWrap(o, bass[m], b * 3 * PubBeat, 0.8f);
-            for (int q = 1; q < 3; q++)
-                for (int v = 0; v < 3; v++)
-                {
-                    int c = (int)ch[b * 3 + v];
-                    if (gtr[c] == null) gtr[c] = Pluck(c, 0.16f, 0.5f, 0.4f, 42);
-                    AddWrap(o, gtr[c], (b * 3 + q) * PubBeat + v * 200, 0.22f);
-                }
-        }
-        for (int k = 0; k < tune.Length; k += 4)
-        {
-            float f = Freq(tune[k + 2]), a = 0f, b = 0f;
-            float[] g = Buf(tune[k + 3] * PubBeat / SR * 0.96f);
+            float[] g = Buf(r.R(0.45f, 0.95f));
+            var h = new Svf(r.R(1100f, 1700f), 0.7f); var l = new Svf(r.R(3200f, 4600f), 0.6f);
+            float am = 0f, goal = 0f;
             for (int i = 0; i < g.Length; i++)
             {
-                // dwa stroiki harmonii rozstrojone o włos
-                a += f / SR; if (a >= 1f) a -= 1f;
-                b += f * 1.007f / SR; if (b >= 1f) b -= 1f;
-                g[i] = ((a < 0.3f ? 0.7f : -0.3f) + (b < 0.3f ? 0.7f : -0.3f)) * 0.5f * MathF.Min(1f, i / 1300f) * MathF.Min(1f, (g.Length - i) / 2600f);
+                if (i % 900 == 0) goal = r.R(0.25f, 1f);                    // materiał ociera się nierówno
+                am += (goal - am) * 0.003f;
+                h.Step(r.N()); l.Step(h.Hi);
+                g[i] = l.Lo * am * MathF.Sin(MathF.PI * i / g.Length);
             }
-            AddWrap(o, g, (int)((tune[k] * 3f + tune[k + 1]) * PubBeat), 0.24f);
+            AddWrap(o, g, (int)((k + r.R(0.1f, 0.8f)) / 7f * n), r.R(0.05f, 0.09f) / Peak(g));
         }
-        // Pierwszy obieg tylko rozpędza filtry, więc koniec pętli trafia w początek.
-        var hp = new Svf(150f, 0.7f); var lp = new Svf(1500f, 0.7f); var l2 = new Svf(1900f, 0.7f);
-        for (int i = n - 6000; i < n; i++) { hp.Step(o[i]); lp.Step(hp.Hi); l2.Step(lp.Lo); }
-        for (int i = 0; i < n; i++) { hp.Step(o[i]); lp.Step(hp.Hi); l2.Step(lp.Lo); o[i] = l2.Lo; }
-        return Level(o, 0.12f);
+        return o;
     }
 }

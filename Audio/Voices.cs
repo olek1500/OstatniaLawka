@@ -24,6 +24,9 @@ public static class Voices
     /// Gracz. Odzywa się tylko w zakończeniach.
     public static AudioStream? You(string line) => Find("ty", line);
 
+    /// Kwestia nagrana głosem kapusia: napis podpisuje się wtedy "Kapuś".
+    public static bool IsSnitch(string line) => Find("kapus", line) != null;
+
     public static AudioStream? Student(string line)
     {
         foreach (var who in Pupils) if (Find(who, line) is { } w) return w;

@@ -255,7 +255,7 @@ public partial class PlayOverlay : Control
 
     public void StudentLine(string text)
     {
-        if (Visible) _subs.Student(text, Mathf.Max(SubtitleStrip.Hold, Voices.Length(Voices.Student(text)) + 0.8f));
+        if (Visible) _subs.Student(text, Mathf.Max(SubtitleStrip.Hold, Voices.Length(Voices.Student(text)) + 0.8f), Voices.IsSnitch(text) ? "Kapuś:" : null);
     }
 
     public void BuddyLine(string text)

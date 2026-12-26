@@ -143,9 +143,20 @@ public partial class Students : Node3D, IModule
         _snitch.Near = _snitchStandIn.Near;
 
         Bus.Puffed += OnPuffed;
+        Bus.TeacherSaid += HearTeacher;
+        Bus.StudentSaid += HearStudent;
+        Bus.BuddySaid += HearBuddy;
+        Bus.Announced += HearRadio;
     }
 
-    public override void _ExitTree() => Bus.Puffed -= OnPuffed;
+    public override void _ExitTree()
+    {
+        Bus.Puffed -= OnPuffed;
+        Bus.TeacherSaid -= HearTeacher;
+        Bus.StudentSaid -= HearStudent;
+        Bus.BuddySaid -= HearBuddy;
+        Bus.Announced -= HearRadio;
+    }
 
     Actor Seat(int col, int row, StudentLook look, Act[] habits, float shiftX = 0f)
     {
@@ -173,6 +184,7 @@ public partial class Students : Node3D, IModule
         _thumbWait = _thumbT = _coverT = _hintT = _curiousT = 0f;
         _covering = false;
         ResetWhisper();
+        ResetRemarks();
         _coughCd = 0f; _coughRoll = 0.8f;
 
         ShowSnitch(cfg.Snitch);
@@ -438,6 +450,7 @@ public partial class Students : Node3D, IModule
         }
         TickBuddy(dt);
         TickWhisper(dt);
+        TickRemarks(dt);
         TickMood(dt);
         _lampOn = false;
         foreach (var a in _all)
@@ -575,12 +588,14 @@ public partial class Students : Node3D, IModule
                         : phone && vape ? "Panie profesorze, a on ściąga i jeszcze dymi!"
                         : phone ? "Panie profesorze, a on ma telefon!" : "Panie profesorze, a on tu dymi!");
                     Bus.RaiseNoise(1f, "snitch");
+                    RemarkAfterReport();
                 }
                 else if (_stepT <= 0f)
                 {
                     Go(SnitchStep.Idle, G.Rand(7f, 13f));
                     s.SnitchWatching = false;
                     _snitchDebug = false;
+                    RemarkAfterBlank();
                 }
                 break;
             case SnitchStep.Report:
@@ -660,6 +675,7 @@ public partial class Students : Node3D, IModule
         else if (_phase == GamePhase.TimeUp && _phaseT > a.EndDelay) { Pack(a, _phaseT - a.EndDelay); crouch = false; }
         else if (_phase == GamePhase.Won && a.Buddy) Applaud(a);
         else if (a.Snitch && _step != SnitchStep.Idle) SnitchPose(a);
+        else if (a.Snitch && _remarkT > 0f) RemarkPose(a);
         else if (a == _phoneBy) PhonePanic(a);
         else if (a == _askBy) LongQuestion(a);
         else if (a.HitT > 0f) { if (a.Buddy) Wag(a); else Ouch(a); }
