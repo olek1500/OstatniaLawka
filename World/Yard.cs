@@ -4,9 +4,10 @@ using Ch = OstatniaLawka.StudentModel.Ch;
 
 namespace OstatniaLawka;
 
-/// Co robi gracz przed uczelnią. Ride: jedzie aleją. Glide: bateria padła, toczy się na plac i wpada w poślizg. Buried: tkwi głową w zaspie.
+/// Co robi gracz przed uczelnią. Ride: jedzie aleją. Dodge: jedzie, a gracz omija dziury. Stop: hamuje pod sklepem i schodzi z hulajnogi.
+/// Enter: wchodzi do sklepu. Fridge: bierze energola z lodówki. Leave: wychodzi z puszką. Gulp: otwiera ją i pije. Glide: bateria padła, toczy się na plac i wpada w poślizg. Buried: tkwi głową w zaspie.
 /// Stand: otrzepuje się ze śniegu. Walk: idzie do drzwi.
-public enum YardAct { Ride, Glide, Buried, Stand, Walk }
+public enum YardAct { Ride, Dodge, Stop, Enter, Fridge, Leave, Gulp, Glide, Buried, Stand, Walk }
 
 /// Plac przed uczelnią i przyjazd Kukirinem, scena otwarcia. Stoi w Layout.YardOrigin, ma własne słońce i niebo.
 /// Kamerę i kwestie prowadzi Finale, tu są tylko obrazy i drogi. Drogi liczą się też bez obrazu, żeby testy szły tym samym tempem.
@@ -20,6 +21,10 @@ public partial class Yard : Node3D, IModule
     /// Prędkość na liczniku 25 km/h.
     public const float Fast = 6.94f;
     const float FlyTime = 0.46f, Pace = 1.35f, VapeTime = 3.6f, GlideZ = 8.8f, IceZ = 2.2f, LaneX = 0.35f;
+
+    // mini gierka: aleja jest z górki, więc hulajnoga się rozpędza
+    const float DodgeFrom = 110f, DodgeTo = 52.5f, DodgeSlow = 4.3f, DodgeFast = 6.1f, Side = 1.62f, SideSpeed = 2.7f, SideAccel = 17f, HopTime = 0.36f, FrontWheel = 0.62f;
+    const float BrakeFrom = 9f, BrakeSpeed = 5.4f, BrakeX = -0.35f, StepOff = 0.55f;
 
     // poślizg: krzywa Béziera od krawędzi lodu do zaspy
     static readonly Vector3 SlideA = V(LaneX, 0f, IceZ), SlideB = V(LaneX - 0.35f, 0f, -1.6f), SlideC = V(1.15f, 0f, -3.6f), SlideD = V(2.55f, 0f, -4.75f);
@@ -54,6 +59,10 @@ public partial class Yard : Node3D, IModule
     Vector3 _pos;
     Transform3D _hit = Transform3D.Identity, _hitMe = Transform3D.Identity;
     int _percent = 9;
+    readonly bool[] _met = new bool[YardHoles.All.Length], _hitHole = new bool[YardHoles.All.Length];
+    float _vx, _hop, _jolt, _door, _doorGoal;
+    Node3D _holes = null!;
+    YardShop.Parts _shop = null!;
 
     // ================= publiczne API =================
 
@@ -61,6 +70,12 @@ public partial class Yard : Node3D, IModule
 
     /// Ujęcia dla Finale, w układzie świata.
     public static Vector3 Kerb => World(V(-1.35f, 0.22f, 63f));
+    /// Pod sklepem: cały front z ulicy i front zza ramienia gracza.
+    public static Vector3 ShopWide => World(V(2.75f, 1.75f, 41.2f));
+    public static Vector3 ShopLook => World(V(-5.2f, 1.95f, 44.35f));
+    public static Vector3 ShopNear => World(V(0.35f, 1.60f, 47.2f));
+    public static Vector3 ShopSign => World(V(-6.2f, 2.72f, 43.9f));
+    public static Vector3 ShopDoor => World(YardShop.DoorAt + V(0f, 1.4f, 0f));
     public static Vector3 Gate => World(V(-7.2f, 2.3f, 12.5f));
     public static Vector3 GateLook => World(V(1.0f, 1.9f, -8f));
     public static Vector3 IceSide => World(V(-2.3f, 1.15f, -0.5f));
@@ -78,10 +93,17 @@ public partial class Yard : Node3D, IModule
 
     /// Miejsce hulajnogi na ziemi, w układzie świata.
     public Vector3 RidePos => World(_pos);
+    /// Punkt, za którym jedzie kamera mini gierki: na boki idzie tylko trochę, więc widać, że gracz skręca. jolt trzęsie po wjechaniu w dziurę.
+    public Vector3 Trail => World(V(0.55f * _pos.X, -0.055f * _jolt * Mathf.Sin(_t * 46f), _pos.Z));
+    /// Ile dziur już minął, ile z nich zaliczył i jak poszło po kolei: v ominięta, x zaliczona, kropka jeszcze przed nim.
+    public int Hits { get; private set; }
+    public string Marks { get; private set; } = "";
     public Vector3 Face => World(_built ? _me.Transform * _me.HeadCenter : _pos + V(0f, 1.6f, 0f));
     /// 0..1 dla silnika: prędkość, dopóki jest prąd.
     public float Motor { get; private set; }
     public bool Staged => _staged;
+    /// Trwa mini gierka: G.In.Move skręca.
+    public bool Dodging => _staged && _act == YardAct.Dodge && !Done;
     public bool Sliding => _act == YardAct.Glide && _pos.Z < IceZ;
     /// Bieżący ruch dobiegł końca.
     public bool Done { get; private set; }
@@ -93,8 +115,10 @@ public partial class Yard : Node3D, IModule
         if (on == _staged) return;
         _staged = on;
         Visible = on && _built;
-        Motor = _speed = _time = _vapeT = _mouth = _caw = _slip = 0f;
+        Motor = _speed = _time = _vapeT = _mouth = _caw = _slip = _door = _doorGoal = 0f;
         _eyes = false;
+        Marks = "";
+        Stocked = false;
         if (!on) return;
         _power = true;
         _percent = 9;
@@ -116,20 +140,31 @@ public partial class Yard : Node3D, IModule
     public void Act(YardAct act, float z = 0f, float lane = LaneX)
     {
         if (act == YardAct.Buried && _built) { _hit = _ride.Root.Transform; _hitMe = _me.Transform; }
-        bool jump = act != YardAct.Buried;
+        bool goesOn = act == YardAct.Gulp && _act == YardAct.Leave && Done, jump = act != YardAct.Buried && !goesOn;      // łyk zaczyna się tam, gdzie doszedł
         _act = act;
         _t = _dist = 0f;
         Done = act is YardAct.Ride or YardAct.Stand;
+        _hop = _jolt = _vx = 0f;
         switch (act)
         {
             case YardAct.Ride: _speed = Fast; _lane = lane; _pos = V(lane, 0f, z); _yaw = _roll = _steer = 0f; break;
+            case YardAct.Dodge:
+                _speed = DodgeSlow; _pos = V(LaneX, 0f, DodgeFrom); _yaw = _roll = _steer = 0f;
+                Hits = 0;
+                Array.Clear(_met);
+                Array.Clear(_hitHole);
+                Tally();
+                break;
+            case YardAct.Stop: _speed = BrakeSpeed; _pos = V(BrakeX, 0f, YardShop.StopAt.Z + BrakeFrom); _yaw = _roll = _steer = 0f; break;
+            case >= YardAct.Enter and <= YardAct.Gulp: Shopper(act, goesOn); break;
             case YardAct.Glide: _speed = 5.6f; _pos = V(LaneX, 0f, GlideZ); _yaw = _roll = _steer = _slip = 0f; break;
             case YardAct.Buried: _speed = 0f; _pos = SlideD; break;
-            case YardAct.Stand or YardAct.Walk: _speed = 0f; _pos = Spot; _yaw = Heading(0f); break;
+            case YardAct.Stand or YardAct.Walk: _speed = 0f; _pos = Spot; _yaw = Heading(Way, 0f); break;
         }
         if (!_built) return;
         if (act < YardAct.Buried) _ride.Root.Transform = OnGround();
         _snowOnMe.Visible = _snowOnHead.Visible = act >= YardAct.Stand;
+        _holes.Visible = act == YardAct.Dodge;
         _portal.Open(0f);
         if (!jump) return;
         for (int n = 0; n < 12; n++) { Pose(0.05f); _me.Animate(0.05f); }
@@ -157,6 +192,9 @@ public partial class Yard : Node3D, IModule
 
     public void Caw() => _caw = 0.9f;
 
+    /// Drzwi sklepu.
+    public void Shop(bool open) => _doorGoal = open ? 1f : 0f;
+
     public void SetClock(int h, int m) => _clockTo = h + m / 60f;
 
     // ================= budowa =================
@@ -173,14 +211,18 @@ public partial class Yard : Node3D, IModule
         var s = new PitchProps.Sheets();
         _portal = YardProps.University(b, s, this);
         YardProps.Alley(b, s, this);
+        _shop = YardShop.Build(b, s, this);
         b.Flush(this);
         PitchProps.Quiet(MeshKit.Add(this, s.Bake(), PitchProps.FacadeMaterial(), Vector3.Zero, null, "Bloki"));
+        _holes = YardHoles.Build(this, ToSun);
+        _holes.Visible = false;
         _flakes = YardProps.Flakes(this);
         _steam = new YardProps.Puffs(this, 260, true, 0f, 1.9f, "Para");
         _crumbs = new YardProps.Puffs(this, 170, false, 6.5f, 0.5f, "Grudki");
         _ride = new YardProps.Scooter(this);
         _crow = new YardProps.CrowBird(this, YardProps.SignAt + V(-0.08f, YardProps.SignY + 0.53f, 0.05f), 118f);
         BuildMe();
+        BuildShopping();
         BuildHands();
     }
 
@@ -318,20 +360,20 @@ public partial class Yard : Node3D, IModule
         return len;
     }
 
-    static Vector3 Along(float dist)
+    static Vector3 Along(Vector3[] way, float dist)
     {
-        for (int k = 1; k < Way.Length; k++)
+        for (int k = 1; k < way.Length; k++)
         {
-            float d = Way[k - 1].DistanceTo(Way[k]);
-            if (dist <= d) return Way[k - 1].Lerp(Way[k], dist / d);
+            float d = way[k - 1].DistanceTo(way[k]);
+            if (dist <= d) return way[k - 1].Lerp(way[k], dist / d);
             dist -= d;
         }
-        return Way[^1];
+        return way[^1];
     }
 
-    static float Heading(float dist)
+    static float Heading(Vector3[] way, float dist)
     {
-        var d = Along(dist + 0.4f) - Along(Mathf.Max(0f, dist - 0.2f));
+        var d = Along(way, dist + 0.4f) - Along(way, Mathf.Max(0f, dist - 0.2f));
         return Mathf.Atan2(-d.X, -d.Z);
     }
 
@@ -350,6 +392,7 @@ public partial class Yard : Node3D, IModule
         _time += dt;
         _mouth = Mathf.Max(0f, _mouth - dt);
         _caw = Mathf.Max(0f, _caw - dt);
+        _door = Mathf.MoveToward(_door, _doorGoal, dt / 0.7f);
         _clock = Mathf.MoveToward(_clock, _clockTo, dt * 0.12f);
         Move(dt);
         Motor = Mathf.MoveToward(Motor, _power && _act <= YardAct.Glide ? _speed / Fast : 0f, dt * (_power ? 2.5f : 1.8f));
@@ -380,6 +423,9 @@ public partial class Yard : Node3D, IModule
                 _roll = 0.045f * Mathf.Sin(_dist * 0.16f);
                 _steer = 1.6f * -turn + 0.02f * Mathf.Sin(_time * 7f);
                 break;
+            case YardAct.Dodge: Dodge(dt); break;
+            case YardAct.Stop: Brake(dt); break;
+            case >= YardAct.Enter and <= YardAct.Gulp: Errands(dt); break;
             case YardAct.Glide:
             {
                 _speed = Mathf.Max(3.9f, _speed - (Sliding ? 0.75f : 0.4f) * dt);
@@ -405,9 +451,9 @@ public partial class Yard : Node3D, IModule
             case YardAct.Walk:
                 _speed = MeshKit.Damp(_speed, Pace, 5f, dt);
                 _dist += _speed * dt;
-                _pos = Along(_dist);
+                _pos = Along(Way, _dist);
                 _pos.Y = YardProps.FloorY * Smooth(-11.15f, -12.15f, _pos.Z);
-                float to = Heading(_dist);
+                float to = Heading(Way, _dist);
                 _yaw = MeshKit.Damp(_yaw, _yaw + Mathf.Wrap(to - _yaw, -Mathf.Pi, Mathf.Pi), 5f, dt);
                 if (_dist >= Length(Way)) Done = true;
                 break;
@@ -415,6 +461,80 @@ public partial class Yard : Node3D, IModule
         if (!_built) return;
         if (_act <= YardAct.Glide) _ride.Roll((_pos - was).Length());
         else if (_act == YardAct.Buried) _ride.Roll(5.5f * Mathf.Exp(-_t * 0.55f) * dt);      // koła kręcą się jeszcze w powietrzu
+    }
+
+    /// Mini gierka: G.In.Move skręca, dziura podrzuca i zabiera prędkość. Kto nic nie robi, też dojedzie.
+    void Dodge(float dt)
+    {
+        float along = Mathf.Clamp((DodgeFrom - _pos.Z) / (DodgeFrom - DodgeTo), 0f, 1f);
+        _speed = Mathf.MoveToward(_speed, Mathf.Lerp(DodgeSlow, DodgeFast, along), 3.2f * dt);
+        _dist += _speed * dt;
+        _pos.Z -= _speed * dt;
+        float turn = Mathf.Clamp(G.In.Move, -1f, 1f);
+        _vx = Mathf.MoveToward(_vx, turn * SideSpeed, SideAccel * dt);
+        float x = Mathf.Clamp(_pos.X + _vx * dt, -Side, Side);
+        if (x == _pos.X) _vx = 0f;
+        _pos.X = x;
+        _hop = Mathf.Max(0f, _hop - dt);
+        _jolt = MeshKit.Damp(_jolt, 0f, 4.5f, dt);
+        float lean = _vx / SideSpeed;
+        _yaw = MeshKit.Damp(_yaw, -Mathf.Atan2(_vx, _speed) * 0.8f, 16f, dt);
+        _roll = MeshKit.Damp(_roll, -0.17f * lean + 0.10f * _jolt * Mathf.Sin(_t * 31f), 14f, dt);
+        _steer = MeshKit.Damp(_steer, -0.30f * lean + 0.35f * _jolt * Mathf.Sin(_t * 37f), 18f, dt);
+
+        float wheelX = _pos.X - FrontWheel * Mathf.Sin(_yaw), wheelZ = _pos.Z - FrontWheel * Mathf.Cos(_yaw);
+        bool news = false;
+        for (int i = 0; i < _met.Length; i++)
+        {
+            if (_met[i]) continue;
+            var h = YardHoles.All[i];
+            if (YardHoles.Inside(h, wheelX, wheelZ))
+            {
+                _met[i] = _hitHole[i] = news = true;
+                Hits++;
+                _hop = HopTime;
+                _jolt = 1f;
+                _speed *= 0.55f;
+                if (_built) Splash(V(h.X, 0.02f, h.Z));
+            }
+            else if (_pos.Z < h.Z - h.Rz) _met[i] = news = true;
+        }
+        if (news) Tally();
+        if (_pos.Z <= DodgeTo) Done = true;
+    }
+
+    void Tally()
+    {
+        var s = new System.Text.StringBuilder(_met.Length);
+        for (int i = 0; i < _met.Length; i++) s.Append(_hitHole[i] ? 'x' : _met[i] ? 'v' : '.');
+        Marks = s.ToString();
+    }
+
+    /// Hamuje równo do zera przy krawędzi alei, potem schodzi z podestu w stronę sklepu.
+    void Brake(float dt)
+    {
+        float left = _pos.Z - YardShop.StopAt.Z;
+        if (left <= 0.01f) { _speed = 0f; if (_slip < 1f) _slip = Mathf.Min(1f, _slip + dt / StepOff); else Done = true; return; }
+        _speed = Mathf.Max(0.25f, BrakeSpeed * Mathf.Sqrt(Mathf.Clamp(left / BrakeFrom, 0f, 1f)));
+        float step = Mathf.Min(left, _speed * dt), k = 1f - (left - step) / BrakeFrom, was = _pos.X;
+        _dist += step;
+        _pos.Z -= step;
+        _pos.X = Mathf.Lerp(BrakeX, YardShop.StopAt.X, Smooth(0f, 1f, k));
+        _yaw = -Mathf.Atan2(_pos.X - was, Mathf.Max(step, 0.0001f));
+        _roll = -0.5f * _yaw * (1f - k);
+        _steer = 0.35f * _yaw;
+        _slip = 0f;
+    }
+
+    /// Lodowa kałuża i żwir spod koła.
+    void Splash(Vector3 at)
+    {
+        for (int i = 0; i < 26; i++)
+        {
+            float a = Dice(0f, Mathf.Tau), r = Dice(0.5f, 1.7f);
+            _crumbs.Emit(at + V(Dice(-0.2f, 0.2f), 0f, Dice(-0.2f, 0.2f)), V(Mathf.Cos(a) * r, Dice(1.0f, 2.9f), Mathf.Sin(a) * r - 1.8f), Dice(0.012f, 0.045f), 0f, Dice(0.4f, 0.8f), new Color(i % 3 == 0 ? "3a3a40" : "d3e4f0"));
+        }
+        for (int i = 0; i < 5; i++) _steam.Emit(at, V(Dice(-0.8f, 0.8f), Dice(0.3f, 0.9f), Dice(-1.6f, -0.4f)), 0.12f, 0.55f, 0.6f, new Color("e8f0f7"), 0.35f);
     }
 
     /// Para z ust i z papierosa, śnieg spod kół i z zaspy.
@@ -428,7 +548,8 @@ public partial class Yard : Node3D, IModule
                 _steam.Emit(lips + V(Dice(-0.02f, 0.02f), Dice(-0.02f, 0.02f), Dice(-0.05f, 0.05f)), ahead * (_speed * 0.80f + Dice(0.2f, 0.9f)) + V(Dice(-0.35f, 0.15f), Dice(-0.10f, 0.28f), 0f), 0.09f, Dice(0.50f, 1.0f), Dice(1.3f, 2.2f), new Color("fbfcff"), 0.80f);
         }
         _drip += dt;
-        if (_drip > 0.05f && _act <= YardAct.Glide)
+        Fizz(dt);
+        if (_drip > 0.05f && _act <= YardAct.Glide && _speed > 0.3f)
         {
             _drip = 0f;
             var wheel = _ride.Root.Transform * V(0f, 0.03f, 0.60f);
@@ -468,8 +589,10 @@ public partial class Yard : Node3D, IModule
     Transform3D OnGround()
     {
         // hulajnoga przechyla się wokół śladu kół
-        float bump = _act == YardAct.Ride ? 0.004f * Mathf.Sin(_dist * 5.3f) + 0.003f * Mathf.Sin(_dist * 12.1f) : 0f;
-        return new(new Basis(Vector3.Up, _yaw) * new Basis(Vector3.Back, _roll), _pos + V(0f, Mathf.Max(0f, bump), 0f));
+        float bump = _act is YardAct.Ride or YardAct.Dodge ? 0.004f * Mathf.Sin(_dist * 5.3f) + 0.003f * Mathf.Sin(_dist * 12.1f) : 0f;
+        // dziura: przód wpada, potem całość podskakuje
+        float u = 1f - _hop / HopTime, hop = _hop > 0f ? Mathf.Sin(u * Mathf.Pi) : 0f, nose = _hop > 0f ? 0.20f * Mathf.Sin(u * Mathf.Tau) * (1f - u) : 0f;
+        return new(new Basis(Vector3.Up, _yaw) * new Basis(Vector3.Back, _roll) * new Basis(Vector3.Right, -nose), _pos + V(0f, Mathf.Max(0f, bump) + 0.17f * hop, 0f));
     }
 
     // ================= gracz =================
@@ -500,6 +623,43 @@ public partial class Yard : Node3D, IModule
                 if (_vapeT > 0f) Smoke(m, VapeTime - _vapeT);
                 break;
             }
+            case YardAct.Dodge:
+            {
+                m.Transform = _ride.Root.Transform * new Transform3D(Basis.Identity, V(0f, YardProps.Scooter.DeckY, 0.075f));
+                Hold(m, 1f, 1f);
+                m.Gait = 0f; m.Stride = 0.135f;
+                float lean = _vx / SideSpeed;
+                m.Put(Ch.Lean, 11f + 9f * _jolt);
+                m.Put(Ch.Side, -7f * lean);
+                m.Put(Ch.LookPitch, 7f);
+                m.Put(Ch.LookYaw, -14f * lean);
+                m.AddPitch = 0.7f * Mathf.Sin(_dist * 5.3f) + 9f * _jolt * Mathf.Sin(_t * 27f);
+                m.Put(Ch.Lid, 0.95f);
+                if (_jolt > 0.25f) m.Face(-0.6f, 0.5f, 0.8f, 0.6f, 1.2f);
+                m.Omega = 14f;
+                break;
+            }
+            case YardAct.Stop:
+            {
+                // jedną nogą na ziemię, drugą obok: hulajnoga stoi oparta o prawą rękę
+                float off = Smooth(0f, 1f, _slip), hop = 0.05f * Mathf.Sin(_slip * Mathf.Pi);
+                var on = _ride.Root.Transform * new Transform3D(Basis.Identity, V(0f, YardProps.Scooter.DeckY, 0.075f));
+                var by = new Transform3D(new Basis(Vector3.Up, _yaw + Mathf.DegToRad(38f)), _pos + V(-0.40f, 0f, 0.02f));
+                m.Transform = on.InterpolateWith(by, off).Translated(V(0f, hop, 0f));
+                m.Gait = off * Mathf.Pi; m.Stride = Mathf.Lerp(0.135f, 0.05f, off);
+                Hold(m, 1f - off, 1f);
+                if (off > 0f)
+                {
+                    m.HandL(LeftGrip(m).Lerp(V(-0.285f, 0.735f, -0.05f), off), V(-14f, 4f, 0f).Lerp(V(-78f, 10f, 0f), off), 0.4f);
+                    m.HandR((m.Transform.AffineInverse() * _ride.Grip(1f) + V(0f, 0.030f, 0.066f)).Lerp(LeftGrip(m), off), V(-14f, -4f, 0f), 0.82f);
+                }
+                m.Put(Ch.Lean, Mathf.Lerp(3f, 1f, off));
+                m.Put(Ch.LookYaw, Mathf.Lerp(18f, 46f, off));
+                m.Put(Ch.LookPitch, Mathf.Lerp(2f, talks ? -4f : -12f, off));
+                m.Face(0.1f, syl, 0.35f * off, 0.1f, 0.92f);
+                break;
+            }
+            case >= YardAct.Enter and <= YardAct.Gulp: PoseShopper(m, dt, syl); break;
             case YardAct.Glide:
             {
                 m.Transform = _ride.Root.Transform * new Transform3D(Basis.Identity, V(0f, YardProps.Scooter.DeckY, 0.075f));
@@ -611,11 +771,13 @@ public partial class Yard : Node3D, IModule
         _bag.Visible = body;
         _bag.Transform = _trunk.Transform * new Transform3D(Basis.Identity.Scaled(V(1.02f, 1.02f, 1f)), V(0f, 0.030f, 0.215f));
         _vape.Visible = _act == YardAct.Ride && _vapeT > 0f;
+        ShowCan();
         Scarf(body);
         Hands();
 
         var look = _act >= YardAct.Buried ? _act == YardAct.Buried ? HipIn + V(0f, 0.6f, 0f) : _me.Transform * _me.HeadCenter : _pos + V(0f, 1.4f, 0f);
         _crow.Look(look, 0.38f * Mathf.Sin(_time * 0.9f) * Smooth(0.2f, 0.6f, Mathf.Sin(_time * 0.45f)), _caw > 0f ? Mathf.Abs(Mathf.Sin(_caw * 7f)) : 0f);
+        _shop.Open(Smooth(0f, 1f, _door));
         _portal.Open(_act == YardAct.Walk ? Smooth(5.75f, 6.75f, _dist) : 0f);
     }
 

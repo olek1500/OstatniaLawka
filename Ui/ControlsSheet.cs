@@ -3,7 +3,7 @@ using Godot;
 namespace OstatniaLawka;
 
 /// Ściąga ze sterowaniem: narysowane klawisze i myszka z podpisami. Czwarty wiersz tylko dla tego, co gracz ma i co go spotka.
-/// Egzamin i WF mają własne, zawsze z czwartym wierszem: telefon, litery i próg zdania albo ruch na bramce, skok i jedna rada.
+/// Egzamin i WF mają własne, zawsze z czwartym wierszem: telefon, litery i próg zdania albo ruch na bramce, skok, machanie rękami i jedna rada.
 /// W bibliotece w czwartym wierszu są książki, a na Wigilii termos.
 public partial class ControlsSheet : Control
 {
@@ -86,11 +86,12 @@ public partial class ControlsSheet : Control
         MouseShort(Row * 2f, 0, "LPM", "wdech", cap);
         MouseRow(Row * 3f, 1, "PPM", "E", 44f, "wydech", cap);
 
-        // prawa kolumna: pauza, saszetka (jeśli jest w plecaku) i rada na dole
+        // prawa kolumna: machanie, pauza, saszetka (jeśli jest w plecaku) i rada na dole
         UiKit.Pen(this, new Vector2(x - 20f, 6f), new Vector2(x - 20f, H + ExtraH - 14f), UiKit.InkFaint, 2f, 7);
-        KeyShort(x, 0f, "Esc", 62f, "pauza", 210f);
-        if (_pouch) KeyShort(x, Row, "2", 62f, "saszetka", 210f);
-        float note = _pouch ? 220f : 184f;
+        KeyShort(x, 0f, "F", 62f, "machaj rękami", 226f);
+        KeyShort(x, Row, "Esc", 62f, "pauza", 72f);
+        if (_pouch) KeyShort(x + 162f, Row, "2", 44f, "saszetka", 94f);
+        const float note = 220f;
         DrawSetTransform(new Vector2(x + 142f, note), 0.018f, Vector2.One);
         UiKit.Sheet(this, new Rect2(-148f, -62f, 296f, 124f), UiKit.Note, 0f);
         for (int i = 0; i < PitchTip.Length; i++)
@@ -99,7 +100,7 @@ public partial class ControlsSheet : Control
         UiKit.Tape(this, new Vector2(x + 144f, note - 62f), 84f, 26f, -0.05f);
     }
 
-    static readonly string[] PitchTip = { "Zaciągaj się, gdy piłka", "jest daleko.", "Z vape'em w ręku", "nic nie złapiesz." };
+    static readonly string[] PitchTip = { "Zaciągaj się i machaj,", "gdy piłka jest daleko.", "Z zajętymi rękami", "nic nie złapiesz." };
 
     void DrawExtras()
     {

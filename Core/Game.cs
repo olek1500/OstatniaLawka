@@ -220,7 +220,11 @@ public partial class Game : Node3D
         _answer = _mark = 0;
         _look = Vector2.Zero;
         bool capture = p is GamePhase.Playing or GamePhase.Intro or GamePhase.Ending;
-        if (!Phases.Away(p) && p != GamePhase.Paused) Player.Cam.Current = true;
+        if (!Phases.Away(p) && p != GamePhase.Paused)
+        {
+            if (Phases.Away(old)) Player.Tick(0f);      // po scence kamera od razu stoi na miejscu, bez klatki ze starego ujęcia
+            Player.Cam.Current = true;
+        }
         if (_dev == null) Input.MouseMode = capture ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
         Bus.RaisePhase(old, p);
     }
@@ -292,9 +296,9 @@ public partial class Game : Node3D
         _phaseTime += dt;
         if (G.B.On)
         {
-            // Na bramce nie ma okna, zeszytu, ławki ani spluwki.
+            // Na bramce nie ma okna, ławki ani spluwki. Zostaje F, tylko macha się samymi rękami.
             var i = G.In;
-            i.WindowPressed = i.Fan = i.Duck = i.Tube = false;
+            i.WindowPressed = i.Duck = i.Tube = false;
         }
         Events.Tick(dt);
         Player.Tick(dt);

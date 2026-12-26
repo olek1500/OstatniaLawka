@@ -583,13 +583,15 @@ void fragment() {
         float R(float lo, float hi) => lo + (float)r.NextDouble() * (hi - lo);
         var twig = new CylinderMesh { TopRadius = 0.32f, BottomRadius = 0.5f, Height = 1f, RadialSegments = 6, Rings = 1 };
         var bark = MeshKit.Mat(new Color("5a4a40"));
+        var none = new ClassroomProps.Batch();                // drzewa z miejsca po sklepie: losują się jak zawsze, ale nikt ich nie sadzi
         for (int i = 0; i < 12; i++)
             foreach (float side in new[] { -1f, 1f })
             {
                 float z = 13f + i * 8.4f + (side > 0f ? 4.2f : 0f) + R(-0.6f, 0.6f), k = R(0.85f, 1.12f);
-                b.At(V(side * R(4.5f, 5.0f), 0f, z), R(0f, 360f));
-                b.Put(b.BallM, PitchProps.SnowMat, ClassroomProps.Xf(Vector3.Zero, V(1.4f, 0.30f, 1.4f)), false);
-                PitchProps.Branch(b, twig, bark, Vector3.Zero, V(0.04f, 1f, 0.03f).Normalized(), 2.5f * k, 0.15f * k, 4, side < 0f, r);
+                var t = side < 0f && Mathf.Abs(z - YardShop.Z) < 12f ? none : b;
+                t.At(V(side * R(4.5f, 5.0f), 0f, z), R(0f, 360f));
+                t.Put(b.BallM, PitchProps.SnowMat, ClassroomProps.Xf(Vector3.Zero, V(1.4f, 0.30f, 1.4f)), false);
+                PitchProps.Branch(t, twig, bark, Vector3.Zero, V(0.04f, 1f, 0.03f).Normalized(), 2.5f * k, 0.15f * k, 4, side < 0f, r);
             }
         foreach (var (x, z, k) in new[] { (-10.5f, 2f, 1.15f), (11.5f, 1f, 1.1f), (-14f, -7f, 1f), (13.5f, -9f, 0.95f) })
         {
@@ -601,7 +603,8 @@ void fragment() {
         b.At(Vector3.Zero);
         for (float z = 8.6f; z < 112f; z += R(0.9f, 1.7f))
         {
-            PitchProps.Heap(b, V(-2.65f - R(0f, 0.35f), 0f, z), R(0.9f, 1.4f), R(0.26f, 0.62f), R(1.2f, 2.3f));
+            // przy dojściu do sklepu odśnieżone
+            PitchProps.Heap(Mathf.Abs(z - YardShop.Z) < 2.2f ? none : b, V(-2.65f - R(0f, 0.35f), 0f, z), R(0.9f, 1.4f), R(0.26f, 0.62f), R(1.2f, 2.3f));
             PitchProps.Heap(b, V(2.65f + R(0f, 0.35f), 0f, z + R(-0.4f, 0.4f)), R(0.9f, 1.4f), R(0.26f, 0.62f), R(1.2f, 2.3f));
         }
         for (float z = 7.5f; z > -10.5f; z -= R(1.0f, 1.8f))

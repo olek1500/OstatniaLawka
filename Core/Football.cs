@@ -76,6 +76,7 @@ public sealed class Football : IModule
     float _coachT, _coachFor, _gaze, _caughtT;
     Vector3 _coach;
     bool _said;
+    float _waved;                                // jak długo gracz macha na dym; ujemne = koledzy już to skomentowali
 
     public Football(Game g) => _g = g;
     public void Build() { }
@@ -105,6 +106,7 @@ public sealed class Football : IModule
         _coachT = _gaze = _caughtT = 0f;
         _coachFor = 6f;
         _said = false;
+        _waved = 0f;
         if (b.On) PublishCoach(TeacherState.Writing);
     }
 
@@ -399,7 +401,7 @@ public sealed class Football : IModule
         var b = G.B;
         var s = G.S;
         bool miss = Mathf.Abs(b.Target.X) > PitchState.HalfGoal;
-        bool busy = s.VapeRaise > 0.35f || s.Coughing;
+        bool vape = s.VapeRaise > 0.35f || s.Coughing, busy = vape || s.Fanning;      // kto macha na dym, ten też nie łapie
         float side = b.Target.X - s.KeeperX;
         bool high = b.Target.Y > s.KeeperTop, reach = !high && side >= -s.KeeperLeft && side <= s.KeeperRight;
         if (s.Phase != GamePhase.Playing)
@@ -429,7 +431,7 @@ public sealed class Football : IModule
         {
             b.Conceded++;
             Begin(PitchPhase.Goal, 3f);
-            _g.Rules.Blame(GoalBlame, busy ? Rules.GoalBusy : Rules.GoalIn);
+            _g.Rules.Blame(GoalBlame, vape ? Rules.GoalBusy : Rules.GoalIn);
             Bus.RaiseToast(busy ? "Gol. Z zajętymi rękami nie złapiesz." : high && !s.KeeperJump ? "Gol nad rękami. Do takich trzeba skoczyć." : "Gol. Wszyscy patrzą na Ciebie.");
         }
         _from = b.Ball;
@@ -457,6 +459,18 @@ public sealed class Football : IModule
         _turn = _turn == 0 && G.Chance(OurChance) ? 1 : 0;       // nasi nigdy dwa razy z rzędu
         Begin(PitchPhase.Far, G.Rand(FarMin, FarMax));
         Bus.RaisePitch(PitchPhase.Far);
+    }
+
+    static readonly string[] WaveLines = { "Czego machasz? I tak nie podam!", "Widzę cię! Nie musisz machać!", "On do nas macha czy odlatuje?" };
+
+    /// Koledzy z pola biorą machanie do siebie. Raz na lekcję, i to dopiero, gdy ktoś macha na serio.
+    void HearWave(float dt)
+    {
+        if (_waved < 0f || !G.S.Fanning) return;
+        _waved += dt;
+        if (_waved < 0.9f || !G.B.Quiet) return;
+        _waved = -1f;
+        Bus.RaiseStudentSaid(WaveLines[G.Rng.Next(WaveLines.Length)]);
     }
 
     // ---------- trener ----------
@@ -538,6 +552,7 @@ public sealed class Football : IModule
             TickPhase(dt);
             MoveMen(dt);
             TickCoach(dt);
+            HearWave(dt);
             return;
         }
         if (s.Phase == GamePhase.Caught)

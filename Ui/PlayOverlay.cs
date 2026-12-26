@@ -18,6 +18,7 @@ public partial class PlayOverlay : Control
     NoiseCard _noise = null!;
     CupsCard _cups = null!;
     BallCard _ball = null!;
+    WaveCard _wave = null!;
     ShotArrow _arrow = null!;
     SnitchMark _snitch = null!;
     InspectorMark _inspector = null!;
@@ -51,6 +52,7 @@ public partial class PlayOverlay : Control
         _noise = UiKit.Place(new NoiseCard(), 0f, 1f, 26f, -WindowCard.H - NoiseCard.H - 40f, NoiseCard.W, NoiseCard.H);
         _cups = UiKit.Place(new CupsCard(), 0f, 1f, 26f, -WindowCard.H - CupsCard.H - 40f, CupsCard.W, CupsCard.H);
         _ball = UiKit.Place(new BallCard(), 0f, 1f, 26f, -BallCard.H - 26f, BallCard.W, BallCard.H);
+        _wave = UiKit.Place(new WaveCard(), 0f, 1f, 26f, -BallCard.H - WaveCard.H - 40f, WaveCard.W, WaveCard.H);
         _arrow = new ShotArrow();
         _snitch = UiKit.Place(new SnitchMark(), 1f, 0f, -SnitchMark.W - 18f, 164f, SnitchMark.W, SnitchMark.H);
         _sensor = UiKit.Place(new SensorCard(), 1f, 0f, -SensorCard.W - 18f, 278f, SensorCard.W, SensorCard.H);
@@ -62,7 +64,7 @@ public partial class PlayOverlay : Control
         _question = new QuestionCard();
         _paper = UiKit.Place(new ExamCard(), 0f, 0f, 26f, 26f, ExamCard.W, ExamCard.H);
         _hint = UiKit.Place(new ExamHint(), 0.5f, 1f, -ExamHint.W * 0.5f, -ExamHint.H - 14f, ExamHint.W, ExamHint.H);
-        foreach (var c in new Control[] { _aim, _arrow, _paper, _hint, _goal, _bell, _lung, _window, _noise, _cups, _ball, _snitch, _sensor, _inspector, _tube, _pouches, _banner, _question }) _live.AddChild(c);
+        foreach (var c in new Control[] { _aim, _arrow, _paper, _hint, _goal, _bell, _lung, _window, _noise, _cups, _ball, _wave, _snitch, _sensor, _inspector, _tube, _pouches, _banner, _question }) _live.AddChild(c);
         StackItems();
 
         _eyes = UiKit.Place(new TeacherEyes(), 0.5f, 0f, -TeacherEyes.W * 0.5f, 0f, TeacherEyes.W, TeacherEyes.H);
@@ -145,13 +147,14 @@ public partial class PlayOverlay : Control
         _eyes.Loud = _exam || _pitch;
         _paper.Visible = _exam;
         _goal.Visible = !_exam;
-        _ball.Visible = _pitch;
+        _ball.Visible = _wave.Visible = _pitch;
         _window.Visible = !_pitch;
         _noise.Visible = _library;
         _cups.Visible = _party;
         PlaceLungs();
         _paper.Reset();
         _ball.Reset();
+        _wave.Reset();
         _arrow.Reset();
         _inspector.Reset();
         _hint.Reset(cfg);
@@ -231,6 +234,7 @@ public partial class PlayOverlay : Control
         {
             _arrow.Tick(dt);        // pierwsza, bo kartka i płuca czytają z niej, dokąd leci strzał
             _ball.Tick(dt);
+            _wave.Tick(dt);
         }
         else
         {
@@ -257,7 +261,7 @@ public partial class PlayOverlay : Control
 
     public void StudentLine(string text)
     {
-        if (Visible) _subs.Student(text, Mathf.Max(SubtitleStrip.Hold, Voices.Length(Voices.Student(text)) + 0.8f), Voices.IsSnitch(text) ? "Kapuś:" : null);
+        if (Visible) _subs.Student(text, Mathf.Max(SubtitleStrip.Hold, Voices.Length(Voices.Student(text)) + 0.8f), Voices.IsSnitch(text) ? "Kapuś:" : G.P.On && Party.SaysSawi(text) ? "Sawi:" : null);
     }
 
     public void BuddyLine(string text)

@@ -37,7 +37,8 @@ public sealed class FinaleState
     public float RookIn, RookOut;    // 0..1 głośność wdechu i wydechu studenta za plecami
     public Vector3 RookAt = Layout.PlayerEye;
     public float Ride;               // 0..1 prędkość hulajnogi w scenie otwarcia (wysokość i głośność silnika)
-    public void Reset() { Fade = Bars = BigA = Music = RookIn = RookOut = Ride = 0f; Big = Small = Hint = ""; }
+    public string Marks = "";        // omijanie dziur: v ominięta, x zaliczona, kropka jeszcze przed graczem; puste = nie gramy
+    public void Reset() { Fade = Bars = BigA = Music = RookIn = RookOut = Ride = 0f; Big = Small = Hint = Marks = ""; }
 }
 
 /// Każdy moduł gry (węzeł) implementuje ten interfejs. Kolejność wywołań pilnuje Game.cs.
@@ -89,7 +90,7 @@ public sealed class GameState
     public float BreathHeld;          // sekundy wstrzymywania oddechu
     public bool Exhaling;
     public float Duck;                // 0 = siedzi, 1 = pod ławką
-    public bool Fanning;              // macha zeszytem
+    public bool Fanning;              // macha zeszytem, na WF rękami
     public bool Coughing;
     public Vector3 MouthPos = Layout.PlayerEye + new Vector3(0, -0.12f, -0.12f);
     public Vector3 CameraPos = Layout.PlayerEye;

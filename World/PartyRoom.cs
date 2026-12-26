@@ -88,7 +88,7 @@ public partial class PartyRoom : Node3D, IModule
         var k = Palette.Skin;
         return new StudentLook[]
         {
-            Blond(),
+            Sawi(),
             new() { Style = StudentHair.Bun, Cut = StudentTop.Pattern, Skin = k[0], Hair = h[5], Top = c[7], Accent = c[5], Trousers = c[1], Bag = c[0], Wide = 0.92f, Tall = 0.97f },
             new() { Style = StudentHair.Beanie, Skin = k[1], Hair = h[1], Top = c[0], Accent = c[2], Trousers = c[6], Bag = c[1], Beard = true, Brow = 1.55f, Wide = 1.05f, Tall = 0.98f },
             new() { Style = StudentHair.Short, Cut = StudentTop.Crew, Skin = k[2], Hair = h[0], Top = c[1], Accent = c[5], Trousers = c[6], Bag = c[3], Tall = 1.03f },
@@ -100,8 +100,8 @@ public partial class PartyRoom : Node3D, IModule
         };
     }
 
-    /// Mały blondyn, bohater wieczoru: trzeci rok, metr sześćdziesiąt w kapeluszu. Ten sam leży potem w szatni.
-    public static StudentLook Blond() => new()
+    /// Sawi, mały blondyn i bohater wieczoru: trzeci rok, metr sześćdziesiąt w kapeluszu. Ten sam leży potem w szatni.
+    public static StudentLook Sawi() => new()
     {
         Style = StudentHair.Short, Cut = StudentTop.Crew, Skin = Palette.Skin[0], Hair = new Color("e3c26c"), Top = new Color("2f7a5a"), Accent = new Color("f1ede2"),
         Trousers = Palette.Clothes[6], Bag = Palette.Clothes[2], Wide = 0.90f, Tall = 0.86f,
@@ -145,7 +145,7 @@ public partial class PartyRoom : Node3D, IModule
             g.Has = HasCup(i) ? 1f : 0f;
         }
         for (int n = 0; n < 24; n++)
-            for (int i = 0; i < _guests.Length; i++) { Pose(i, 0.05f); _guests[i].M.Animate(0.05f); }
+            for (int i = 0; i < _guests.Length; i++) { Pose(i, 0.05f, false); _guests[i].M.Animate(0.05f); }
         PoseCups();
     }
 
@@ -156,7 +156,7 @@ public partial class PartyRoom : Node3D, IModule
         for (int i = 0; i < _guests.Length; i++)
         {
             Live(i, dt);
-            Pose(i, dt);
+            Pose(i, dt, G.S.Phase == GamePhase.Caught);
             _guests[i].M.Animate(dt);
         }
         PoseCups();
@@ -218,7 +218,7 @@ public partial class PartyRoom : Node3D, IModule
         g.LaughT = Mathf.Max(0f, g.LaughT - dt);
         g.Laugh = MeshKit.Damp(g.Laugh, g.LaughT > 0f ? 1f : 0f, 8f, dt);
         g.Has = Mathf.MoveToward(g.Has, HasCup(i) ? 1f : 0f, dt / 0.3f);
-        float drunk = Mathf.Clamp(G.P.Cups[i] * (i == PartyPlan.Blond ? 0.34f : 0.16f), 0f, i == PartyPlan.Blond ? 1f : 0.5f);
+        float drunk = Mathf.Clamp(G.P.Cups[i] * (i == PartyPlan.Sawi ? 0.34f : 0.16f), 0f, i == PartyPlan.Sawi ? 1f : 0.5f);
         g.Drunk = Mathf.MoveToward(g.Drunk, drunk, 0.12f * dt);
         if ((g.EyesIn -= dt) > 0f) return;
         g.EyesIn = Rand(1.4f, 3.8f);
@@ -227,15 +227,16 @@ public partial class PartyRoom : Node3D, IModule
         if (_vis.NextDouble() < 0.16 + 0.2 * g.Drunk) g.LaughT = Rand(0.8f, 1.8f);
     }
 
-    void Pose(int i, float dt)
+    /// caught: wpadka, wszyscy patrzą na gracza. Przy resecie faza jest jeszcze z poprzedniej próby, więc podaje ją wołający.
+    void Pose(int i, float dt, bool caught)
     {
         var g = _guests[i];
         var m = g.M;
         g.Clock += dt;
         float c = g.Clock, drunk = g.Drunk;
         var s = G.S;
-        bool caught = s.Phase == GamePhase.Caught, carol = Carol, talks = Chatting(i) && s.Phase == GamePhase.Playing;
-        bool asleep = i == PartyPlan.Blond && drunk > 0.93f && !caught && !carol;
+        bool carol = Carol, talks = Chatting(i) && s.Phase == GamePhase.Playing;
+        bool asleep = i == PartyPlan.Sawi && drunk > 0.93f && !caught && !carol;
         m.Neutral();
         m.Pen = m.Props = false;
 
@@ -282,7 +283,7 @@ public partial class PartyRoom : Node3D, IModule
         Mood(g, i, c, talks, carol, asleep, caught, mouth);
         m.Omega = sips ? 11f : g.Laugh > 0.2f || carol ? 10f : 7f;
         m.Zeta = sips ? 0.95f : 0.85f;
-        m.Stars = i == PartyPlan.Blond && drunk > 0.62f && !caught ? Mathf.Clamp((drunk - 0.62f) * 4f, 0f, 1f) : 0f;
+        m.Stars = i == PartyPlan.Sawi && drunk > 0.62f && !caught ? Mathf.Clamp((drunk - 0.62f) * 4f, 0f, 1f) : 0f;
     }
 
     void Mood(Guest g, int i, float c, bool talks, bool carol, bool asleep, bool caught, float mouth)
@@ -299,7 +300,7 @@ public partial class PartyRoom : Node3D, IModule
             m.Face(0.5f, 0.08f + 0.5f * syl * word, 0.35f + 0.35f * word, -0.1f, 0.95f);
         }
         else m.Face(Mathf.Lerp(0.45f, 1f, Mathf.Max(g.Laugh, 0.6f * drunk)), 0.65f * g.Laugh * (0.6f + 0.4f * Mathf.Sin(c * 11f)), 0.2f + 0.4f * g.Laugh, -0.1f, Mathf.Lerp(lid, 0.35f, 0.7f * g.Laugh));
-        m.Put(Ch.Cross, i == PartyPlan.Blond && !asleep ? 0.8f * Mathf.Clamp((drunk - 0.5f) * 3f, 0f, 1f) : 0f);
+        m.Put(Ch.Cross, i == PartyPlan.Sawi && !asleep ? 0.8f * Mathf.Clamp((drunk - 0.5f) * 3f, 0f, 1f) : 0f);
     }
 
     /// Głowa i trochę tułowia w stronę punktu; czego szyja nie dociągnie, dociągają źrenice.
