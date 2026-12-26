@@ -10,7 +10,8 @@ internal sealed partial class LessonMatch
 {
     public const byte ActDevice = 80, ActPupil = 81;          // R prowadzącego i R studenta
     public const byte Mechanika = 1, Termodynamika = 4, Automatyka = 5;
-    public const float LampTime = 18f, BoilTime = 14f, ScanTime = 12f, CoverOn = 0.5f, Inspectable = 0.5f, KettleReach = 2.4f;
+    public const float LampTime = 18f, BoilTime = 14f, ScanTime = 12f, CoverOn = 0.5f, Inspectable = 0.5f, KettleReach = 2.7f;
+    const float AutoLamp = 12f;              // w kooperacji nikt nie gasi lampy ręcznie, więc świeci krócej
     public static readonly Vector2 KettleAt = new(Layout.KettlePos.X, Layout.KettlePos.Z);
 
     public byte CMode;                       // rzutnik: rząd 1..3, czajnik i detektor: 1 = działa
@@ -19,7 +20,8 @@ internal sealed partial class LessonMatch
     public float CT, CCool, CDazzle;         // czas pracy urządzenia, blokada, oślepienie prowadzącego
     // na ławkę: odsłonięty dym / zasłona z pary / podejrzenie, odpoczynek sztuczki, stukanie
     public readonly float[] CSus = new float[Seats], CWait = new float[Seats], CTap = new float[Seats];
-    float _cBoard, _cBoil, _cAuto;
+    float _cBoard, _cBoil, _cAuto, _cWarm;   // _cWarm: lampa się rozgrzewa albo lustro obraca, snop jeszcze niczego nie zdradza
+    const float WarmOn = 2.5f, WarmTurn = 1.2f, HazeSeen = 0.15f;
 
     public static int Lane(int seat) => Spots[seat].Col + 1;
     public bool Lit(int seat) => Course == Mechanika && CMode == Lane(seat) && CAux == 0;
@@ -27,13 +29,15 @@ internal sealed partial class LessonMatch
     static bool Dirty(Pupil p) => p.Lung > 0.02f || p.Has(Raised) || p.High + p.Low > 0.06f;
     Vector2 Flat(int seat) { var e = Eye(seat); return new Vector2(e.X, e.Z); }
     void Tell(int kind, int seat) { CLast = (byte)(kind * 8 + seat); CEv++; }
-    void Halt(float cool) { CMode = 0; CT = 0f; CCool = cool; }
+    /// Ekran jest opuszczony: na tablicy nie da się pisać.
+    bool Screened => Course == Mechanika && CMode != 0;
+    void Halt(float cool) { CMode = 0; CT = 0f; CCool = cool; _cAuto = Course == Mechanika ? Rand(25f, 45f) : Rand(14f, 26f); }
 
     public void CoursesStart()
     {
         CMode = 0;
         CAux = Course == Termodynamika ? (byte)(Coop ? 2 : 3) : (byte)0;
-        CT = CCool = CDazzle = _cBoil = 0f;
+        CT = CCool = CDazzle = _cBoil = _cWarm = 0f;
         _cBoard = Board;
         _cAuto = Rand(8f, 14f);
         Array.Clear(CSus); Array.Clear(CWait); Array.Clear(CTap);
@@ -51,58 +55,64 @@ internal sealed partial class LessonMatch
             if (Course == Mechanika) CAux = 0;
             Tell(2, Seats);
         }
+        if (Screened && Job == JobBeam) { Halt(0f); CAux = 0; Tell(2, Seats); }     // zepsuty rzutnik nie świeci
         if (Coop) CoursesAuto(dt);
         switch (Course)
         {
-            case Mechanika: Beam(); break;
+            case Mechanika: Beam(dt); break;
             case Termodynamika: Steam(dt); break;
             case Automatyka: Listen(dt); break;
         }
     }
 
-    /// Bez żywego prowadzącego urządzeniami steruje sala: rzutnik goni najgęstszy dym, detektor sam się uzbraja i kontroluje.
+    /// Bez żywego prowadzącego urządzeniami steruje sala: rzutnik zagląda tam, gdzie prowadzący coś podejrzewa, detektor sam się uzbraja i kontroluje.
     void CoursesAuto(float dt)
     {
         _cAuto -= dt;
         if (Course == Mechanika)
         {
+            if (CMode == 0 && !AutoFree(AutoLamp)) return;
             if (CAux != 0) { if (_cAuto <= 0f) CAux = 0; return; }
             if (_cAuto > 0f || CCool > 0f) return;
-            _cAuto = 6f;
             int lane = 0;
             float top = -1f;
             for (int i = 0; i < Seats; i++)
             {
                 var p = Class[i];
-                float v = p.Active ? p.High + p.Low + Rand(0f, 0.05f) : -1f;
+                float v = p.Active ? _aiSus[i] + Rand(0f, 0.5f) : -1f;
                 if (v > top) { top = v; lane = Lane(i); }
             }
             if (lane == 0) return;
-            if (CMode == 0) { CT = LampTime; Tell(1, Seats); }
-            CMode = (byte)lane;
+            if (CMode == 0) { CT = AutoLamp; Tell(1, Seats); }
+            _cAuto = 6f;
+            Point((byte)lane);
         }
         else if (Course == Automatyka)
         {
-            if (CMode == 0 && CCool <= 0f) { CMode = 1; CT = ScanTime; Tell(1, Seats); }
+            if (CMode == 0 && _cAuto <= 0f && CCool <= 0f && AutoFree(ScanTime)) { CMode = 1; CT = ScanTime; Tell(1, Seats); }
             for (int i = 0; i < Seats; i++) if (CSus[i] >= 1f) Inspect(i);
         }
     }
 
-    // Ekran zasłania tablicę, więc przy włączonym rzutniku pisanie stoi. W snopie widać nawet rzadki dym i ten spod ławki.
-    void Beam()
+    /// Urządzenie rusza samo tylko wtedy, gdy zdąży skończyć przed następnym wydarzeniem: nigdy dwa naraz.
+    bool AutoFree(float time) => Job == JobDone && !Empty && (_nextJob == _jobCount || _untilJob > time + 2f);
+
+    // Ekran zasłania tablicę, więc przy włączonym rzutniku pisanie stoi. W snopie widać nawet rzadki dym i ten spod ławki, ale dopiero gdy lampa się rozgrzeje.
+    void Beam(float dt)
     {
+        _cWarm = MathF.Max(0f, _cWarm - dt);
         if (CMode != 0) Board = MathF.Min(Board, _cBoard); else _cBoard = Board;
         if (CDazzle > 0f) Cooldown = MathF.Max(Cooldown, CDazzle);
         for (int i = 0; i < Seats; i++)
         {
             var p = Class[i];
-            float haze = Lit(i) && p.Active ? p.High + p.Low : 0f;
+            float haze = Lit(i) && p.Active && _cWarm <= 0f ? p.High + p.Low : 0f;
             CSus[i] = MathF.Tanh(2.2f * haze);
-            if (haze > 0.07f) p.Hot = Linger;
+            if (haze > HazeSeen) p.Hot = Linger;
         }
     }
 
-    // Para gęstnieje przy oknie; wachlujący w parze student pcha ją do sąsiadów. Z daleka prowadzący nic w niej nie widzi.
+    // Para gęstnieje przy oknie; wachlujący w parze student pcha ją do sąsiadów, a nad ławką bez gracza przechodzi sama. Z daleka prowadzący nic w niej nie widzi.
     void Steam(float dt)
     {
         _cBoil = Mathf.MoveToward(_cBoil, CMode, dt / (CMode != 0 ? 2f : 3f));
@@ -111,7 +121,7 @@ internal sealed partial class LessonMatch
         for (int pass = 0; pass < 2; pass++)
             for (int i = 0; i < Seats; i++)
             {
-                if (!Class[i].Active || !Class[i].Has(Fanning) || want[i] < CoverOn) continue;
+                if (want[i] < CoverOn || Class[i].Active && !Class[i].Has(Fanning)) continue;
                 for (int j = 0; j < Seats; j++)
                     if (j != i && Chair(i).DistanceTo(Chair(j)) < 3.1f) want[j] = MathF.Max(want[j], 0.85f * want[i]);
             }
@@ -157,16 +167,22 @@ internal sealed partial class LessonMatch
         else if (code == ActPupil && (uint)seat < Seats && Class[seat].Active && CWait[seat] <= 0f) Trick(seat);
     }
 
+    void Point(byte lane)
+    {
+        if (lane != CMode) _cWarm = CMode == 0 ? WarmOn : WarmTurn;
+        CMode = lane;
+    }
+
     void Device(byte value)
     {
         switch (Course)
         {
             case Mechanika:                  // pilot na biurku: value = rząd, na który patrzy prowadzący (0 = żaden)
-                if (!AtDesk || value > 3) break;
+                if (!AtDesk || value > 3 || Job == JobBeam) break;
                 if (CAux != 0) { CAux = 0; Tell(1, Seats); }
-                else if (CMode == 0) { if (value != 0 && CCool <= 0f) { CMode = value; CT = LampTime; Tell(1, Seats); } }
+                else if (CMode == 0) { if (value != 0 && CCool <= 0f) { Point(value); CT = LampTime; Tell(1, Seats); } }
                 else if (value == 0 || value == CMode) { Halt(4f); Tell(2, Seats); }
-                else CMode = value;
+                else Point(value);
                 break;
             case Termodynamika:              // wtyczkę trzeba wyciągnąć osobiście
                 if (CMode == 0 || !NearKettle) break;
@@ -322,13 +338,22 @@ public partial class OnlineRoom
             }
         }
 
+        if (m.Aula && m.Course == LessonMatch.Termodynamika)
+        {
+            // Wyposażenie sali jest w auli ukryte: czajnik stoi na blacie obok ławki przy oknie, w zasięgu z przejścia.
+            var kettle = ClassroomProps.Kettle(root);
+            foreach (var part in kettle.Root.GetChildren())
+                if (part is Node3D n && n != kettle.Pot) n.Visible = false;
+            kettle.Root.Position = new Vector3(-3.4f, m.Desk(0).Y + 0.025f, Layout.DeskZ[3]) - Layout.KettlePos;
+        }
+
         // uchylne lustro pod obiektywem rzutnika: kieruje drugi snop na wybrany rząd ławek
-        _cHead = MeshKit.Pivot(root, RoomFx.BeamFrom + new Vector3(0f, -0.14f, 0.12f), "Lustro");
+        _cHead = MeshKit.Pivot(root, (m.Aula ? new Vector3(0f, 3.98f, 0.1f) : RoomFx.BeamFrom + new Vector3(0f, -0.14f, 0.12f)), "Lustro");
         MeshKit.Box(_cHead, new Vector3(0.2f, 0.13f, 0.015f), new Color("dfe9ff"), new Vector3(0f, 0f, 0.03f), new Vector3(-20f, 0f, 0f));
         MeshKit.Cyl(_cHead, 0.012f, 0.012f, 0.14f, new Color("23262e"), new Vector3(0f, 0.07f, 0.03f));
         _cSpot = new SpotLight3D
         {
-            SpotRange = 9f, SpotAngle = 17f, SpotAttenuation = 0.6f, SpotAngleAttenuation = 3f, LightColor = new Color("eef3ff"),
+            SpotRange = m.Aula ? 11f : 9f, SpotAngle = 17f, SpotAttenuation = 0.6f, SpotAngleAttenuation = 3f, LightColor = new Color("eef3ff"),
             LightVolumetricFogEnergy = 10f, LightSpecular = 0.1f, ShadowEnabled = false, Visible = false,
         };
         _cHead.AddChild(_cSpot);
@@ -412,15 +437,15 @@ public partial class OnlineRoom
                 if (on)
                 {
                     _cAimX = MeshKit.Damp(_cAimX, Layout.DeskX[m.CMode - 1], 5f, dt);
-                    _cHead.LookAt(new Vector3(_cAimX, 0.9f, 2.7f), Vector3.Up);
+                    _cHead.LookAt(new Vector3(_cAimX, 0.9f + m.FloorY(2.7f), 2.7f), Vector3.Up);
                     _cSpot.SpotAngle = MeshKit.Damp(_cSpot.SpotAngle, blur ? 34f : 17f, 6f, dt);
                     _cSpot.LightEnergy = blur ? 0.5f + 0.25f * Mathf.Sin(_courseClock * 23f) : 2.4f * (1f + 0.03f * Mathf.Sin(_courseClock * 31f));
                 }
                 veil = boss ? 0.94f * Mathf.Clamp(m.CDazzle / 1.2f, 0f, 1f) : 0f;
                 if (boss)
                 {
-                    tip = m.Coop ? "" : blur ? m.AtDesk ? "R  wyostrz obraz" : "Obraz nieostry! Wróć do biurka i wyostrz go (R)"
-                        : on ? $"Snop na rzędzie {CLane[m.CMode]}  ·  lampa {m.CT:0} s  ·  ekran zasłania tablicę" + (m.AtDesk ? "  ·  R  przestaw albo zgaś" : "")
+                    tip = m.Coop ? "" : m.Job == LessonMatch.JobBeam ? "Rzutnik nie działa. Napraw go na laptopie" : blur ? m.AtDesk ? "R  wyostrz obraz" : "Obraz nieostry! Wróć do biurka i wyostrz go (R)"
+                        : on ? $"Snop na rzędzie {CLane[m.CMode]}  ·  lampa {m.CT:0} s  ·  {(m.Aula ? "snop świeci po tablicy" : "ekran zasłania tablicę")}" + (m.AtDesk ? "  ·  R  przestaw albo zgaś" : "")
                         : cool > 0 ? $"Lampa rzutnika stygnie {cool} s"
                         : !m.AtDesk ? "Pilot rzutnika leży na biurku"
                         : lane > 0 ? $"R  skieruj snop na rząd {CLane[lane]}" : "Spójrz na rząd ławek i wciśnij R";

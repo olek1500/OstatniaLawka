@@ -25,7 +25,10 @@ internal sealed partial class LessonMatch
     float _aiYaw, _aiPitch, _aiT, _aiReact, _aiWait, _aiFix, _aiPatrolIn;
     int _aiFocus, _aiLooks;                      // _aiFocus: ławka, Seats = okno, -1 = przed siebie
     byte _aiSaid;
-    bool _aiAsk;
+    bool _aiAsk, _aiGo;                          // _aiGo: już ruszył do kredy albo obowiązku
+
+    /// Tyle przygląda się dowodowi, zanim wskaże: kolega zdąży wcisnąć H. Telefon chowa się od razu, więc na egzaminie jest szybszy.
+    float React() => ExamMode ? Rand(0.42f, 0.65f) : Rand(0.9f, 1.3f);
 
     public void CoopStart()
     {
@@ -37,11 +40,11 @@ internal sealed partial class LessonMatch
         _aiAt = _aiGoal = Spawn;
         _aiYaw = Mathf.Pi; _aiPitch = 0f;
         _aiT = Rand(5f, 8f);
-        _aiReact = Rand(0.42f, 0.65f);
+        _aiReact = React();
         _aiWait = -1f;
         _aiPatrolIn = Rand(30f, 45f);
         _aiSaid = Said;
-        _aiAsk = false;
+        _aiAsk = _aiGo = false;
     }
 
     public void CoopAct(int seat, byte code, byte value)
@@ -58,7 +61,7 @@ internal sealed partial class LessonMatch
                 _aiSee[i] = 0f;
                 if (i != seat) _aiSus[i] *= 0.3f;
             }
-            _aiReact = Rand(0.3f, 0.42f);
+            _aiReact = Rand(0.5f, 0.7f);
             _aiAsk = AskWait <= 0f;
             if (!_aiAsk) Bonus = MathF.Max(Bonus, 2.5f);
         }
@@ -103,6 +106,7 @@ internal sealed partial class LessonMatch
             {
                 case Ai.Errand: Scan(2, -1); break;         // wrócił do zajęć: najpierw rzut oka na salę
                 case Ai.Write:
+                    if (Screened) { Scan(2, -1); break; }       // ekran zasłania tablicę: zostaje mu patrzenie na salę
                     _aiGoal = new Vector2(Mathf.Lerp(-2.4f, 1.1f, Board / BoardSeconds), -4.25f);
                     _aiFocus = -1;
                     int loud = Top();
@@ -125,7 +129,7 @@ internal sealed partial class LessonMatch
     void Notice(float dt)
     {
         var look = LookDir(_aiYaw, _aiPitch);
-        bool facing = Facing;
+        bool facing = Facing, view = false;
         for (int i = 0; i < Seats; i++)
         {
             var p = Class[i];
@@ -140,6 +144,7 @@ internal sealed partial class LessonMatch
             if (p.Has(Coughing)) _aiSus[i] = MathF.Max(_aiSus[i], MathF.Min(1.1f, _aiSus[i] + 0.9f * dt));
             _aiSus[i] = MathF.Min(_aiSus[i], 1.5f);
             bool locked = i == _aiFocus && sees && proof && Miss(i, Head, look) < 0.45f;
+            view |= locked;
             _aiSee[i] = locked ? _aiSee[i] + dt : MathF.Max(0f, _aiSee[i] - 2f * dt);
         }
         if (Said != _aiSaid)
@@ -153,11 +158,11 @@ internal sealed partial class LessonMatch
         bool aimed = (uint)f < Seats && facing && Miss(f, Head, look) < 0.6f;
         Suspect = aimed ? f : -1;
         Stare = aimed ? Mathf.Clamp(_aiSee[f] / _aiReact, 0f, 1f) : 0f;
-        if (!aimed || _aiSee[f] < _aiReact || Cooldown > 0f || Busy) return;
+        if (!aimed || !view || _aiSee[f] < _aiReact || Cooldown > 0f || Busy) return;
         Yaw = _aiYaw; Pitch = _aiPitch;
         Accuse(f);
         _aiSee[f] = _aiSus[f] = 0f;
-        _aiReact = Rand(0.42f, 0.65f);
+        _aiReact = React();
         _aiT = MathF.Max(_aiT, 1.2f);
     }
 
@@ -245,15 +250,21 @@ internal sealed partial class LessonMatch
             return true;
         }
         int job = Empty ? 0 : Job;
-        if (job >= JobDone) { _aiWait = -1f; return false; }
-        if (_aiWait < 0f) _aiWait = job == JobLight ? Rand(0.8f, 1.6f) : Rand(1.5f, 4f);   // zanim się zorientuje
-        if ((_aiWait -= dt) > 0f || !Quiet) return false;
+        if (job >= JobDone) { _aiWait = -1f; _aiGo = false; return false; }
+        if (!_aiGo)
+        {
+            if (_aiWait < 0f) _aiWait = job == JobLight ? Rand(0.8f, 1.6f) : Rand(1.5f, 4f);   // zanim się zorientuje
+            _aiWait = MathF.Max(0f, _aiWait - dt);
+            if (_aiWait > 0f || !Quiet) return false;
+            _aiGo = true;
+        }
         _ai = Ai.Errand; _aiGoal = JobSpot[job]; _aiFocus = -1;
         if (Pos.DistanceTo(JobSpot[job]) < JobReach * 0.8f)
         {
             JobsAct(Seats, job == 0 ? ActRefill : ActUse, (byte)job);
             _aiFix = Rand(6f, 10f);
             _aiWait = -1f;
+            _aiGo = false;
         }
         return true;
     }
@@ -368,14 +379,15 @@ public partial class OnlineRoom
         CoopClear();
         _coop = new CanvasLayer { Layer = 13 };
         AddChild(_coop);
-        _cMood = CoopLabel(18, 84f, 110f);
-        _cWarn = CoopLabel(26, 116f, 152f);
-        _cNote = CoopLabel(20, 176f, 204f);
-        _cHelp = CoopLabel(17, -118f, -64f, HorizontalAlignment.Left);
+        // pod oczami prowadzącego (do 140) i dookoła kartki z komunikatem (176-220), nad pytaniem z odpytywania (296)
+        _cMood = CoopLabel(18, 144f, 170f);
+        _cWarn = CoopLabel(24, 220f, 252f);
+        _cNote = CoopLabel(18, 268f, 294f);
+        _cHelp = CoopLabel(17, -162f, -108f, HorizontalAlignment.Left);
         _cHelp.AnchorTop = _cHelp.AnchorBottom = 1f;
         _cBar = new ColorRect { Color = new Color(0f, 0f, 0f, 0.55f), MouseFilter = Control.MouseFilterEnum.Ignore };
         _cBar.AnchorLeft = _cBar.AnchorRight = 0.5f;
-        _cBar.OffsetLeft = -130f; _cBar.OffsetRight = 130f; _cBar.OffsetTop = 156f; _cBar.OffsetBottom = 166f;
+        _cBar.OffsetLeft = -130f; _cBar.OffsetRight = 130f; _cBar.OffsetTop = 256f; _cBar.OffsetBottom = 266f;
         _coop.AddChild(_cBar);
         _cFill = new ColorRect { Color = new Color("ff5a3c"), MouseFilter = Control.MouseFilterEnum.Ignore };
         _cFill.Position = new Vector2(2f, 2f);
