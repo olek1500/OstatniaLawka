@@ -766,11 +766,22 @@ public partial class Finale : Node3D, IModule
         bool atBoard = _turn < 0.1f && _board < 1f;
         Vector3 want = atBoard ? tip + new Vector3(0f, 0f, 0.004f) : _at + new Vector3(0.30f, -0.42f, -0.62f);
         _handAt = dt <= 0f || _handAt == Vector3.Zero ? want : MeshKit.Damp(_handAt, want, atBoard ? 26f : 7f, dt);
-        var basis = HandModel.Frame(Vector3.Zero, new Vector3(-0.58f, 0.40f, -0.71f), new Vector3(-0.75f, -0.62f, 0.1f), 1f).Basis;
-        _hand.Root.Transform = new Transform3D(basis, _handAt - basis * ChalkEnd);
-        Vector3 elbow = _hand.Elbow, up = _at + new Vector3(0.34f, -0.52f, -0.08f) - elbow;
-        _arm.Transform = new Transform3D(Basis.LookingAt(up, Vector3.Up) * Basis.FromScale(new Vector3(1f, 1f, up.Length())), elbow);
+        PoseChalk(_at, _handAt);
         ShowHand(k < 0.55f);
+    }
+
+    internal void OnlineChalk(Vector3 eye, bool writing, Vector3 tip = default)
+    {
+        if (writing) PoseChalk(eye, tip);
+        ShowHand(writing);
+    }
+
+    void PoseChalk(Vector3 eye, Vector3 tip)
+    {
+        var basis = HandModel.Frame(Vector3.Zero, new Vector3(-0.58f, 0.40f, -0.71f), new Vector3(-0.75f, -0.62f, 0.1f), 1f).Basis;
+        _hand.Root.Transform = new Transform3D(basis, tip - basis * ChalkEnd);
+        Vector3 elbow = _hand.Elbow, up = eye + new Vector3(0.34f, -0.52f, -0.08f) - elbow;
+        _arm.Transform = new Transform3D(Basis.LookingAt(up, Vector3.Up) * Basis.FromScale(new Vector3(1f, 1f, up.Length())), elbow);
     }
 
     void ShowHand(bool on)

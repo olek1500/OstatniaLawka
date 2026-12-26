@@ -29,9 +29,22 @@ public partial class PlayerRig
         return new Transform3D(b, spout - b.Y * ThermosH);
     }
 
-    void BuildParty()
+    /// Multiplayer: termos jest jeden na stół, więc rig rysuje go tylko wtedy, gdy stoi przed lokalnym graczem.
+    public bool ThermosHere { set => _thermos.Visible = value; }
+
+    /// Gdzie jest termos przy uniesieniu k (0 = stoi, 1 = leje), w układzie ławki z gry solo.
+    public static Transform3D ThermosAt(float k)
     {
-        _thermos = MeshKit.Pivot(this, PartyPlan.Thermos, "Termos");
+        if (k < ThermosGrab) return ThermosRest;
+        float up = Smooth((k - ThermosGrab) / (ThermosTilt - ThermosGrab)), tilt = Smooth((k - ThermosTilt) / (1f - ThermosTilt));
+        var pose = Mix(ThermosRest, ThermosHigh, up);
+        pose.Origin += new Vector3(0f, 0.05f * Mathf.Sin(up * Mathf.Pi), 0f);
+        return Mix(pose, ThermosPour, tilt);
+    }
+
+    public static Node3D MakeThermos(Node3D parent)
+    {
+        var _thermos = MeshKit.Pivot(parent, PartyPlan.Thermos, "Termos");
         var steel = MeshKit.NewMat(new Color("aeb6bd"), 0.32f, 0.75f);
         var green = MeshKit.NewMat(new Color("2f6b4a"), 0.5f);
         void Ring(float r0, float r1, float y0, float y1, Material m) => MeshKit.Add(_thermos, new CylinderMesh { BottomRadius = r0, TopRadius = r1, Height = y1 - y0, RadialSegments = 28 }, m, new Vector3(0f, (y0 + y1) * 0.5f, 0f));
@@ -44,7 +57,12 @@ public partial class PlayerRig
         MeshKit.Box(_thermos, new Vector3(0.052f, 0.030f, 0.004f), Palette.Paper, new Vector3(0f, 0.118f, ThermosR - 0.0005f), new Vector3(0f, 0f, -4f));
         var tag = new Label3D { Text = "HERBATA", FontSize = 40, PixelSize = 0.00026f, Modulate = Palette.Ink, OutlineSize = 0, Shaded = true, Position = new Vector3(0f, 0.118f, ThermosR + 0.0022f), RotationDegrees = new Vector3(0f, 0f, -4f) };
         _thermos.AddChild(tag);
+        return _thermos;
+    }
 
+    void BuildParty()
+    {
+        _thermos = MakeThermos(this);
         var water = MeshKit.NewMat(new Color(0.86f, 0.94f, 1f, 0.72f), 0.08f);
         water.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
         water.EmissionEnabled = true;
@@ -98,10 +116,7 @@ public partial class PlayerRig
             _thermos.Transform = ThermosRest;
             return Mix(rest, ThermosRest * grab, Smooth(_bookVis / ThermosGrab));
         }
-        float up = Smooth((_bookVis - ThermosGrab) / (ThermosTilt - ThermosGrab)), tilt = Smooth((_bookVis - ThermosTilt) / (1f - ThermosTilt));
-        var pose = Mix(ThermosRest, ThermosHigh, up);
-        pose.Origin += new Vector3(0f, 0.05f * Mathf.Sin(up * Mathf.Pi), 0f);
-        pose = Mix(pose, ThermosPour, tilt);
+        var pose = ThermosAt(_bookVis);
         if (G.P.Pouring) pose.Origin += new Vector3(0f, 0.0016f * Mathf.Sin(_time * 31f), 0f);
         _thermos.Transform = pose;
         return pose * grab;

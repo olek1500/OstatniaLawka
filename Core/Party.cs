@@ -88,6 +88,8 @@ public static class PartyPlan
         return Lane[i - 1].Lerp(Lane[i], Mathf.Clamp((u - Along[i - 1]) / (Along[i] - Along[i - 1]), 0f, 1f));
     }
 
+    /// Multiplayer: przesuwa dźwięk termosu i kubeczków przed innego gracza. W grze solo zawsze Identity.
+    public static Transform3D Place = Transform3D.Identity;
     /// Miejsca pustych kubeczków przed graczem; pierwszy jest pod termosem.
     public static readonly Vector3[] CupAt = { new(-2.27f, TopY, 3.09f), new(-2.10f, TopY, 2.95f), new(-1.94f, TopY, 2.83f) };
     /// Gdzie stoi termos, gdy nikt nie leje.
@@ -125,12 +127,12 @@ public sealed class Party : IModule
     const float CatchTime = 1.25f, Jolt = 0.16f;
     public const string Id = "oplatek";
 
-    static readonly string[] OrderLines = { "Mnie też dolej.", "Podasz herbatkę?", "Jeszcze pół.", "Tej samej herbaty.", "Zimno tu. Dolej.", "Barszczyku z termosu!" };
-    static readonly string[] ThanksLines = { "Dobra ta herbata.", "Uch. Mocna herbata.", "O, z cytryną.", "Zdrowie roku!", "To na pewno kompot?", "Ciepło mi w uszy." };
-    static readonly string[] SawiLines = { "Ja nie jestem pijany.", "Kocham was wszystkich.", "Ta choinka się rusza.", "Kto kręci salą?", "Jeszcze jedną i śpiewam." };
+    internal static readonly string[] OrderLines = { "Mnie też dolej.", "Podasz herbatkę?", "Jeszcze pół.", "Tej samej herbaty.", "Zimno tu. Dolej.", "Barszczyku z termosu!" };
+    internal static readonly string[] ThanksLines = { "Dobra ta herbata.", "Uch. Mocna herbata.", "O, z cytryną.", "Zdrowie roku!", "To na pewno kompot?", "Ciepło mi w uszy." };
+    internal static readonly string[] SawiLines = { "Ja nie jestem pijany.", "Kocham was wszystkich.", "Ta choinka się rusza.", "Kto kręci salą?", "Jeszcze jedną i śpiewam." };
     /// Kwestie Sawiego są podpisane, żeby było wiadomo, kto potem leży w szatni.
     public static bool SaysSawi(string text) => Array.IndexOf(SawiLines, text) >= 0;
-    static readonly string[] ShareLines = { "Zdrowia. I żeby pan zdał.", "Czego panu życzyć? Obecności.", "Spokojnych świąt. Niespokojnej sesji." };
+    internal static readonly string[] ShareLines = { "Zdrowia. I żeby pan zdał.", "Czego panu życzyć? Obecności.", "Spokojnych świąt. Niespokojnej sesji." };
 
     readonly Game _g;
     float _u, _to, _speed, _gaze, _sightTo, _yawTo, _nextCup, _talkIn, _replyIn, _sayCd, _guestCd, _alarm;

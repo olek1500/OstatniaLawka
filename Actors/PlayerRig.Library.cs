@@ -97,13 +97,13 @@ public partial class PlayerRig
     {
         _throwAge = 0f;
         _book = 0f;
-        Bus.RaiseBookThrown(_camT * ThrowFrom, BookVelocity(-_camT.Basis.Z));
+        Bus.RaiseBookThrown(Position + _camT * ThrowFrom, BookVelocity(-_camT.Basis.Z));
     }
 
     void PublishLibrary()
     {
         G.L.Raise = _book;
-        G.L.AimFrom = _camT * ThrowFrom;
+        G.L.AimFrom = Position + _camT * ThrowFrom;
         G.L.AimVel = BookVelocity(-_camT.Basis.Z);
     }
 
@@ -144,20 +144,20 @@ public partial class PlayerRig
         bool aim = _aiming && _book > 0.75f && _phase == GamePhase.Playing;
         if (_aimRoot.Visible != aim) _aimRoot.Visible = aim;
         if (!aim) return;
-        var from = _camT * ThrowFrom;
+        var from = Position + _camT * ThrowFrom;               // w multiplayerze gracz siedzi też przy innych ławkach
         var vel = BookVelocity(-_camT.Basis.Z);
         var f = LibraryPlan.Fly(from, vel, G.S.TeacherPos);
         for (int k = 0; k < _aimDot.Length; k++)
         {
             float t = f.Time * (k + 1.6f + 0.6f * Mathf.PosMod(_time * 1.4f, 1f)) / (_aimDot.Length + 1.6f);
             var p = LibraryPlan.At(from, vel, t);
-            _aimDot[k].Position = p;
+            _aimDot[k].Position = p - Position;
             _aimDot[k].Scale = Vector3.One * Mathf.Clamp(0.35f + 0.16f * p.DistanceTo(from), 0.3f, 1.3f);
         }
-        Vector3 d = f.Rest - Layout.PlayerDesk;
+        Vector3 d = f.Rest - Layout.PlayerDesk - Position;
         float far = new Vector2(d.X, d.Z).Length();              // blisko: usłyszy, skąd; trochę dalej: idąc po książkę, zobaczy i gracza
         _ringMat.AlbedoColor = f.Kind is BookHit.Boss or BookHit.Student || far < Library.CloseBy ? Palette.Red : far < Library.InSight ? new Color("f0b43a") : new Color("9fd07a");
-        _aimRing.Position = f.Rest + new Vector3(0f, 0.012f, 0f);
+        _aimRing.Position = f.Rest - Position + new Vector3(0f, 0.012f, 0f);
         _aimRing.Scale = Vector3.One * (1.25f + 0.08f * Mathf.Sin(_time * 6f));
     }
 }

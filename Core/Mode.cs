@@ -38,7 +38,7 @@ public static class Mode
     /// Sceny spoza planu zajęć (napisy, "pięć lat później") wracają bez zmian.
     public static LevelConfig Apply(LevelConfig c)
     {
-        if (c.Index < 0 || c.Index >= Levels.All.Length || Levels.All[c.Index].Subject != c.Subject) return c;
+        if (c.Online || c.Index < 0 || c.Index >= Levels.All.Length || Levels.All[c.Index].Subject != c.Subject) return c;
         var b = Levels.All[c.Index];
         if (Now == Difficulty.Normal) return b;
         float write = Pick(1.2f, 1f, 0.86f), scan = Pick(0.9f, 1f, 1.12f);

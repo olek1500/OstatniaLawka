@@ -59,14 +59,14 @@ public sealed class PitchState
 /// Logika meczu i trenera, bez obrazu. Trener pisze w pola prowadzącego (Gaze, Teacher, TeacherPos, TeacherHead), bo Teacher na WF ma wolne.
 public sealed class Football : IModule
 {
-    // Do strojenia
-    const float FarMin = 5.5f, FarMax = 9f, AttackMin = 2.7f, AttackMax = 3.4f, FlightMin = 0.55f, FlightMax = 0.78f;
-    const float OnTarget = 0.88f, PassSpeed = 15f, RunSpeed = 5.6f;
-    const float GoalBlame = 0.26f, SaveCalm = 0.10f;
-    const float OurChance = 0.36f, OurGoalChance = 0.5f, OurSaveChance = 0.55f;   // co ile spokojnych chwil atakują nasi, ile z tego goli, ile reszty broni bramkarz
-    const int OurGoalPoints = 60;
-    const float CoachTell = 0.85f, CoachMin = 5f, CoachMax = 9f, CoachScanMin = 1.1f, CoachScanMax = 2f;
-    const float CoachX = 7.6f, CoachH = 1.72f;
+    // Do strojenia. WF online (Online/Field.cs) liczy z tych samych liczb.
+    internal const float FarMin = 5.5f, FarMax = 9f, AttackMin = 2.7f, AttackMax = 3.4f, FlightMin = 0.55f, FlightMax = 0.78f;
+    internal const float OnTarget = 0.88f, PassSpeed = 15f, RunSpeed = 5.6f;
+    internal const float GoalBlame = 0.26f, SaveCalm = 0.10f;
+    internal const float OurChance = 0.36f, OurGoalChance = 0.5f, OurSaveChance = 0.55f;   // co ile spokojnych chwil atakują nasi, ile z tego goli, ile reszty broni bramkarz
+    internal const int OurGoalPoints = 60;
+    internal const float CoachTell = 0.85f, CoachMin = 5f, CoachMax = 9f, CoachScanMin = 1.1f, CoachScanMax = 2f;
+    internal const float CoachX = 7.6f, CoachH = 1.72f;
 
     readonly Game _g;
     int _owner = -1, _to = -1;                   // kto ma piłkę, do kogo leci podanie

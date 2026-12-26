@@ -12,6 +12,7 @@ public sealed record LevelConfig
     public int Set;                             // wystrój sali, głos i pula pytań, 0..4
     public Place Where;                         // sala, boisko, czytelnia albo Wigilia
     public bool Inspector;                      // po jednej trzeciej lekcji przychodzi hospitant
+    public bool Online;                         // runda multiplayer: liczby podał OnlineRoom, tryb trudności ich nie rusza
     public bool Adaptive;                       // prowadzący uczy się rytmu gracza (Regulator)
     public string Subject = "", Tagline = "";
     public float Duration = 90;                 // sekundy lekcji

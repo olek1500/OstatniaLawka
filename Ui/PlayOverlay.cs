@@ -85,7 +85,7 @@ public partial class PlayOverlay : Control
 
     // na egzaminie płuca są niżej, bo podpowiedź ma własne miejsce, a napisy stają tuż nad nimi
     const float SubsY = -LungGauge.H - 22f, ExamSubsY = -180f, EyesZoom = 0.25f;
-    const float SideToastX = 308f, SideToastY = 116f;      // komunikaty obok telefonu: środek tyle od prawej krawędzi, tyle w dół
+    const float SideToastX = 308f, SideToastY = 116f, OnlineToastY = 150f;      // komunikaty obok telefonu: środek tyle od prawej krawędzi, tyle w dół
 
     /// Telefon zajmuje środek kadru i wzrok gracza.
     bool PhoneOut => _exam && G.S.PhoneRaise > 0.5f;
@@ -108,8 +108,8 @@ public partial class PlayOverlay : Control
     /// Komunikaty schodzą pod kartkę zdarzenia, a przy wyjętym telefonie uciekają na prawo od niego.
     void PushToasts()
     {
-        float side = Mathf.SmoothStep(0f, 1f, _zoom);
-        float x = side > 0f ? side * (Size.X * 0.5f - SideToastX) : 0f, y = Mathf.Lerp(_banner.Push + _banner.Shift, SideToastY, side);
+        float side = _online ? 1f : Mathf.SmoothStep(0f, 1f, _zoom);      // online środek zajmują karteczki rundy
+        float x = side > 0f ? side * (Size.X * 0.5f - SideToastX) : 0f, y = Mathf.Lerp(_banner.Push + _banner.Shift, _online ? OnlineToastY : SideToastY, side);
         if (x == _pinX && y == _pinY) return;
         _pinX = x;
         _pinY = y;
@@ -140,6 +140,8 @@ public partial class PlayOverlay : Control
 
     public void ResetForLevel(LevelConfig cfg)
     {
+        _online = false;
+        _lung.Visible = true;
         _exam = cfg.Exam;
         _pitch = cfg.Where == Place.Pitch;
         _library = cfg.Where == Place.Library;
@@ -180,6 +182,14 @@ public partial class PlayOverlay : Control
         PushToasts();
         _subs.Clear();
         foreach (var t in _toasts) t.Drop();
+    }
+
+    bool _online;
+    public void HideWindow()
+    {
+        _online = true;
+        _window.Visible = false;
+        if (_exam) _hint.Visible = _lung.Visible = false;
     }
 
     /// Lekcja trwa: pełny zestaw.
@@ -227,7 +237,7 @@ public partial class PlayOverlay : Control
         if (_exam)
         {
             _paper.Tick(dt);
-            _hint.Tick();
+            if (!_online) _hint.Tick();
         }
         else _goal.Tick();
         if (_pitch)
