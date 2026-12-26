@@ -151,6 +151,7 @@ public static class Levels
             Voice = "komisja", CaughtLines = new[] { "Arkusz poproszę. I to spod ławki też.", "Pan już skończył. Tylko jeszcze o tym nie wie.", "Zobaczymy się. Niestety dla pana." } },
     };
 
+    public static readonly int FirstSnitch = System.Array.FindIndex(All, lesson => lesson.Snitch);
     public static LevelConfig Party => System.Array.Find(All, l => l.Where == Place.Party)!;
 
     /// Pięć lat później: przy tablicy stoi gracz (scena końcowa).

@@ -676,6 +676,44 @@ public sealed partial class Dev
         _list.Add(("7_zdany_slabo", () => { Semester(2, 1, 1, 3, 1, 2, 1); Exam(8, true); }, 4f));
         _list.Add(("6_xmenu", () => { Keys(); Semester(3, 2, 2, 3, 2, 3, 2, 3); SaveData.Endings = 1; SaveData.Finished = true; _g.ToMenu(); }, 2.5f));
         ArrivalShots();
+        foreach (int tenth in new[] { 31, 51, 78, 109, 127, 149, 169, 185, 196, 209, 224, 238, 247 })
+            _list.Add(($"kapus_kadr_{tenth:000}", () =>
+            {
+                Keys();
+                _g.Finale.PlayKapus(_g.ToMenu);
+                Sim(tenth / 10f);
+            }, 0f));
+        // --only=kapus_film zapisuje ciągły podgląd ruchu co 0,1 s.
+        if (_only == "kapus_film")
+        {
+            for (int i = 0; i < 300; i++)
+            {
+                int frame = i;
+                _list.Add(($"kapus_film_{frame:000}", () =>
+                {
+                    if (frame == 0) { Keys(); _g.Finale.PlayKapus(_g.ToMenu); }
+                    for (int n = 0; n < 6; n++) _g.Step(1f / 60f);
+                }, 0f));
+            }
+        }
+        foreach (bool hit in new[] { false, true })
+            _list.Add((hit ? "kapus_plaster" : "kapus_przed", () =>
+            {
+                Semester(2, 2, 2, 2);
+                Play(Wf + 1);
+                if (hit) Bus.RaisePelletHit(PelletTarget.Snitch, 0, Vector3.Zero);
+                Play(Auto);
+                _g.Students.DebugSnitch();
+                Sim(1.2f);
+                var model = _g.Students.DebugSnitchModel;
+                var cam = _g.Finale.Cam;
+                cam.Environment = _g.Player.Cam.Environment;
+                cam.Fov = 31f;
+                cam.GlobalPosition = model.ToGlobal(model.HeadPoint(new Vector3(0.13f, 0.04f, -0.75f)));
+                cam.LookAt(model.ToGlobal(model.HeadCenter));
+                cam.Current = true;
+                _g.Hud.Visible = false;
+            }, 0f));
         if (_only != null) _list.RemoveAll(x => !Array.Exists(_only.Split(','), o => x.name.StartsWith(o)));
         DirAccess.MakeDirRecursiveAbsolute(_shots!);
     }
@@ -691,6 +729,7 @@ public sealed partial class Dev
             img.SaveJpg($"{_shots}/{_list[_i].name}.jpg", 0.88f);
             GD.Print($"zrzut {_list[_i].name} faza={G.S.Phase} podejrzenie={G.S.Suspicion:0.00} dym={G.S.Smoke:0.00} gaze={G.S.Gaze:0.00} nauczyciel={G.S.Teacher}");
         }
+        if (_only == "kapus_film" && _i >= 0 && G.S.Phase != GamePhase.Ending) { _g.GetTree().Quit(); return; }
         if (++_i >= _list.Count) { _g.GetTree().Quit(); return; }
         _list[_i].setup();
         Sim(_list[_i].simulate);

@@ -627,7 +627,7 @@ public partial class StudentModel : Node3D
     void BuildHead(StudentLook l)
     {
         _head = MeshKit.Pivot(_trunk, new Vector3(0f, NeckY * _tall, 0f), "Glowa");
-        var skull = MeshKit.Pivot(_head, new Vector3(0f, SkullY, 0f), "Czaszka");
+        var skull = _skull = MeshKit.Pivot(_head, new Vector3(0f, SkullY, 0f), "Czaszka");
         // własny materiał twarzy: emisja świeci tylko od ekranu telefonu
         _faceMat = MeshKit.NewMat(l.Skin);
         _faceMat.EmissionEnabled = true;
