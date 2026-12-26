@@ -10,10 +10,11 @@ namespace OstatniaLawka;
 internal sealed partial class LessonMatch
 {
     public const byte ActThrow = 90, ActPick = 91, ActCatch = 92;
-    public const float SGain = 1f / 8f, TeamShare = 0.75f, CardNeed = 110f, CatchReach = 3.2f, PickReach = 1.3f, OutTime = 14f, Recycle = 24f, FalseAlarm = 6f;
+    // Liczby dobrane symulacją botów dla 1, 2 i 4 czytelników: runda trwa zwykle 2-5 minut i rozstrzyga ją umiejętność, nie skład.
+    public const float SGain = 1f / 15f, TeamShare = 0.75f, CardNeed = 60f, CatchReach = 3.2f, PickReach = 1.3f, OutTime = 14f, Recycle = 35f, FalseAlarm = 6f, CatchRest = 3f;
+    public const int LivesEach = 2;
     public const int Books = LibraryState.MaxBooks;
     static readonly (int Col, int Row)[] SSpots = { (0, 3), (1, 3), (0, 2), (1, 2) };
-    static readonly Vector3 Far = new(99f, 0f, 99f);
     public static readonly Vector2 Post = new(LibraryPlan.Post.X, LibraryPlan.Post.Z);
 
     public static Vector3 SDesk(int i) => new(Layout.DeskX[SSpots[i].Col], Layout.PlayerDesk.Y, Layout.DeskZ[SSpots[i].Row]);
@@ -36,8 +37,9 @@ internal sealed partial class LessonMatch
         return false;
     }
 
+    /// Boss = gdzie stała bibliotekarka w chwili rzutu (książka może w nią trafić, jak w grze solo).
     /// Stage: 0 na regaliku, 1 leci albo leży, 2 zebrana (wraca na regalik po Recycle).
-    public struct SBook { public byte Seq, Stage; public Vector3 From, Vel; public float T; public BookFlight Flight; public int By; }
+    public struct SBook { public byte Seq, Stage; public Vector3 From, Vel; public Vector2 Boss; public float T; public BookFlight Flight; public int By; }
 
     public readonly SBook[] Shelf = new SBook[Books];
     public readonly float[] SNoise = new float[Seats], SOut = new float[Seats];
@@ -54,7 +56,7 @@ internal sealed partial class LessonMatch
     public void StacksStart()
     {
         Array.Clear(Shelf); Array.Clear(SNoise); Array.Clear(SOut); Array.Clear(SPuffs); Array.Clear(SThrows); Array.Clear(SBusts);
-        Lives = Count + 1;
+        Lives = Count * LivesEach;
         Carried = False = 0;
         Cards = Team = SCool = PickT = PointT = 0f;
         Pos = InPos = Post;
@@ -109,7 +111,7 @@ internal sealed partial class LessonMatch
     {
         // Jak solo: książka za blisko własnej ławki zdradza, skąd leciała. Trafiona bibliotekarka wie to tym bardziej.
         if (Flat(b.Flight.Rest, new Vector2(SDesk(b.By).X, SDesk(b.By).Z)) < Library.CloseBy) SNoise[b.By] = 1f;
-        if (Flat(b.Flight.Rest, Pos) < 0.8f) Class[b.By].Hot = 3f;
+        if (b.Flight.Kind == BookHit.Boss || Flat(b.Flight.Rest, Pos) < 0.8f) { Class[b.By].Hot = 3f; SNoise[b.By] = 1f; }
     }
 
     static float Smooth(float a, float b, float x)
@@ -180,9 +182,11 @@ internal sealed partial class LessonMatch
             var p = Class[seat];
             Vector3 f = PupilDir(p.Yaw, p.Pitch), right = f.Cross(Vector3.Up).Normalized(), up = right.Cross(f), eye = SEye(seat);
             ref var b = ref Shelf[k];
-            b.From = eye - right * 0.17f + up * 0.03f + f * 0.42f;       // PlayerRig.ThrowFrom
-            b.Vel = PlayerRig.BookVelocity(f);
-            b.Flight = LibraryPlan.Fly(b.From, b.Vel, Far);
+            // Zaokrąglone tak jak w migawce, żeby każdy policzył dokładnie ten sam lot.
+            b.From = Mm(eye - right * 0.17f + up * 0.03f + f * 0.42f);   // PlayerRig.ThrowFrom
+            b.Vel = Mm(PlayerRig.BookVelocity(f));
+            b.Boss = new Vector2(Mm(Pos.X), Mm(Pos.Y));
+            b.Flight = LibraryPlan.Fly(b.From, b.Vel, new Vector3(b.Boss.X, 0f, b.Boss.Y));
             b.Seq++; b.Stage = 1; b.T = 0f; b.By = seat;
             if (SThrows[seat] < 255) SThrows[seat]++;
             // Rzut na jej oczach to dowód jak dym.
@@ -215,6 +219,7 @@ internal sealed partial class LessonMatch
             Correct = p.Hot > 0f;
             if (!Correct) { SCool = FalseAlarm; False++; return; }
             Lives--;
+            SCool = CatchRest;                          // wypisuje upomnienie: jednym ruchem nie zgarnie całej sali
             SOut[value] = OutTime;
             if (SBusts[value] < 255) SBusts[value]++;
             p.High = p.Low = p.Hot = SNoise[value] = 0f;
@@ -227,6 +232,8 @@ internal sealed partial class LessonMatch
     static float R(byte[] b, int at) => (short)(b[at] | b[at + 1] << 8) / 1000f;
     static void W3(byte[] b, int at, Vector3 v) { W(b, at, v.X); W(b, at + 2, v.Y); W(b, at + 4, v.Z); }
     static Vector3 R3(byte[] b, int at) => new(R(b, at), R(b, at + 2), R(b, at + 4));
+    static float Mm(float v) => (short)Math.Clamp(MathF.Round(v * 1000f), -32767f, 32767f) / 1000f;
+    static Vector3 Mm(Vector3 v) => new(Mm(v.X), Mm(v.Y), Mm(v.Z));
     static byte U(float v, float scale) => (byte)Math.Clamp(MathF.Round(v * scale), 0f, 255f);
 
     public void StacksPack(byte[] b, int at)
@@ -245,7 +252,8 @@ internal sealed partial class LessonMatch
         for (int k = 0; k < Books; k++)
         {
             int o = at + 40 + 14 * k;
-            b[o] = Shelf[k].Seq; b[o + 1] = Shelf[k].Stage;
+            b[o] = Shelf[k].Seq; b[o + 1] = Lying(k) ? (byte)3 : Shelf[k].Stage;       // 3 = już spadła
+            W(b, at + 110 + 4 * k, Shelf[k].Boss.X); W(b, at + 112 + 4 * k, Shelf[k].Boss.Y);
             W3(b, o + 2, Shelf[k].From); W3(b, o + 8, Shelf[k].Vel);
         }
     }
@@ -270,9 +278,13 @@ internal sealed partial class LessonMatch
             {
                 // Ten sam lot liczy każdy u siebie z punktu startu i prędkości.
                 s.Seq = b[o]; s.From = R3(b, o + 2); s.Vel = R3(b, o + 8); s.T = 0f;
-                s.Flight = LibraryPlan.Fly(s.From, s.Vel, Far);
+                s.Boss = new Vector2(R(b, at + 110 + 4 * k), R(b, at + 112 + 4 * k));
+                s.Flight = LibraryPlan.Fly(s.From, s.Vel, new Vector3(s.Boss.X, 0f, s.Boss.Y));
             }
-            s.Stage = Math.Min(b[o + 1], (byte)2);
+            // Lot rysuje widok klienta, ale o tym, że książka już leży i blokuje karty, mówi gospodarz.
+            bool down = b[o + 1] == 3;
+            s.Stage = down ? (byte)1 : Math.Min(b[o + 1], (byte)2);
+            if (down) s.T = MathF.Max(s.T, s.Flight.Time);
         }
     }
 
@@ -333,6 +345,13 @@ public partial class OnlineRoom
         _held = _over = _sOut = false;
         _calls = m.Calls;
         _look = Vector2.Zero;
+        if (student)
+        {
+            // Jak w SeatClass: PlayerRig zaczyna ze wzrokiem dla ławki z gry solo, więc obracamy głowę na środek sali z tej ławki.
+            var eye = LessonMatch.SEye(link.Seat);
+            float want = Mathf.Atan2(-eye.X, eye.Z - Layout.BoardCenter.Z), home = Mathf.Atan2(-Layout.PlayerEye.X, Layout.PlayerEye.Z - Layout.BoardCenter.Z);
+            _look.X = Mathf.RadToDeg(want - home) / Mathf.Max(0.01f, _game.Player.MouseSensitivity);
+        }
         _sStamp = 9f;
         _sThuds.Clear();
         Array.Clear(_sT);
@@ -346,7 +365,10 @@ public partial class OnlineRoom
         _sEar.Visible = !student;
         _oral.Visible = false;
         _tag.GetParent<Control>().Visible = true;
-        UiKit.Place(_note.GetParent<Control>(), 0.5f, 0f, -335, student ? 176 : 116, 670, 44);
+        // U czytelnika górę ekranu zajmują oczy bibliotekarki, a dół płuca: pasek i podpowiedź idą pod oczy.
+        UiKit.Place(_tag.GetParent<Control>(), 0.5f, 0f, -340, student ? TeacherEyes.H + 4f : 16, 680, 44);
+        UiKit.Place(_note.GetParent<Control>(), 0.5f, 0f, -335, student ? TeacherEyes.H + 54f : 116, 670, 44);
+        if (student) UiKit.Place(_hint, 0.5f, 0f, -500, TeacherEyes.H + 54f, 1000, 40);
         Note(student ? "LPM wdech · PPM wydech · Ctrl pod ławkę · F wachluj · 1 trzymaj i puść: rzut książką"
             : "Stempluj za ladą (LPM) · słuchaj paska · PPM przyłap z bliska · E podnieś książkę", 9f);
         Bus.BookThrown -= StacksThrown;
@@ -358,6 +380,9 @@ public partial class OnlineRoom
         Bus.BookThrown -= StacksThrown;
         _sLink = null;
         if (_sEar != null) _sEar.Visible = false;
+        UiKit.Place(_tag.GetParent<Control>(), 0.5f, 0f, -247, 16, 494, 44);
+        UiKit.Place(_hint, 0.5f, 1f, -500, -62, 1000, 40);
+        _aim.Modulate = Colors.White;
         foreach (var model in _pupils) model.Visible = false;
         foreach (var vape in _vapes) vape.Visible = false;
         _game.Player.Position = Vector3.Zero;
@@ -398,7 +423,7 @@ public partial class OnlineRoom
         {
             int seat = StacksAim(m);
             if (_held) Note("Najpierw oderwij się od kart.", 2f);
-            else if (m.SCool > 0f) Note($"Fałszywy alarm. Jeszcze {m.SCool:0.0} s wstydu.", 2f);
+            else if (m.SCool > 0f) Note(m.Correct ? $"Jeszcze wypisujesz upomnienie: {m.SCool:0.0} s." : $"Fałszywy alarm. Jeszcze {m.SCool:0.0} s wstydu.", 2f);
             else if (seat < 0) Note("Podejdź bliżej i wyceluj w czytelnika.", 2.5f);
             else link.Act(LessonMatch.ActCatch, (byte)seat);
         }
@@ -596,6 +621,7 @@ public partial class OnlineRoom
             if (_sT[k] < f.Time && b.T >= f.Time)
             {
                 Bus.RaiseBookLanded(f.Hit, f.Kind);
+                if (f.Kind == BookHit.Student) Bus.RaiseStudentSaid("Ała!");
                 _sThuds.Add((f.Rest, 0f));
                 if (link.Teacher) Note("Coś spadło! Dopóki leży, kart nie podstemplujesz.", 3f);
             }
@@ -712,7 +738,7 @@ public partial class OnlineRoom
         bool teacher = link.Teacher;
         int left = Mathf.CeilToInt(m.Left), mess = m.Mess;
         _note.GetParent<Control>().Visible = _noteT > 0f;
-        _hint.Visible = !m.Over;
+        _hint.Visible = !m.Over && (teacher || _noteT <= 0f);
         _aim.Visible = teacher && !m.Over && !_held;
         string time = $"{left / 60}:{left % 60:00}";
         if (!teacher)
@@ -728,7 +754,7 @@ public partial class OnlineRoom
         _tag.Text = $"{time}   ·   Karty {m.Cards / LessonMatch.CardNeed:P0}   ·   Upomnienia sali {m.Lives}   ·   Na podłodze {mess}";
         bool home = _tPos.DistanceTo(LessonMatch.Post) < 0.6f;
         _hint.Text = _held ? "Stemplujesz. Puść LPM, żeby podnieść głowę"
-            : m.SCool > 0f ? $"Fałszywy alarm. Wskażesz znowu za {m.SCool:0.0} s"
+            : m.SCool > 0f ? $"{(m.Correct ? "Wypisujesz upomnienie" : "Fałszywy alarm")}. Wskażesz znowu za {m.SCool:0.0} s"
             : mess > 0 ? "E  podnieś książkę z bliska      dopóki leży, nie stemplujesz"
             : home ? "LPM  stempluj karty      PPM  przyłap      pasek u góry: skąd dochodzi hałas"
             : m.Cards >= LessonMatch.CardNeed ? "Karty gotowe. Pilnuj sali do dzwonka      PPM  przyłap z bliska"
