@@ -161,7 +161,8 @@ internal sealed partial class LessonMatch
         p.Low *= MathF.Exp(-k / HalfLifeLow);
         p.Cloud = MathF.Tanh(1.4f * (p.High + 0.4f * p.Low));
 
-        float rate = (inhale ? 0.03f + Smooth(LibraryState.BubblesFrom, 1f, p.Lung) : 0f) + (exhale ? 0.04f : 0f) + (fan ? 0.10f : 0f) + (cough ? 1.2f : 0f);
+        float rate = (inhale ? 0.03f + Smooth(LibraryState.BubblesFrom, 1f, p.Lung) : 0f) + (exhale ? 0.04f : 0f) + (fan ? 0.10f : 0f) + (cough ? 1.2f : 0f)
+            + (AloudNow(i) ? 0.2f + 0.8f * MathF.Max(0f, Talk[i] - Speech.Aloud) : 0f);      // rozmowa na głos; szept nie robi hałasu
         SNoise[i] = Math.Clamp(SNoise[i] + (rate > 0.03f ? rate : -0.07f) * dt, 0f, 1f);
 
         // Dowód to tylko to, co bibliotekarka może zobaczyć: regały zasłaniają, pod blat widać dopiero z bliska.

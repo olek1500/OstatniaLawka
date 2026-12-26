@@ -451,7 +451,7 @@ public partial class OnlineRoom : Node3D
     /// Cel i sterowanie dla wybranej lekcji, wariantu i roli.
     static string Brief(LessonMatch m, bool teacher)
     {
-        const string voice = "V mów do osób w pobliżu   ·   F1–F5 wycisz gracza   ·   Esc wyjdź";
+        const string voice = "Mikrofon otwarty: szept słyszą sąsiedzi, głos cała sala. V wycisz siebie   ·   F1–F5 wycisz gracza   ·   Esc wyjdź";
         if (m.Level == 2)
             return (teacher ? "Podstempluj wszystkie karty do dzwonka albo rozdaj sali komplet upomnień. Słuchaj, skąd bulgocze.\nWASD ruch · LPM stempluj za ladą · PPM przyłap z bliska · E podnieś książkę"
                 : "Zbierzcie wspólny cel z buchów, zanim skończą się upomnienia. Rzucona książka odciąga bibliotekarza od lady.\nLPM wdech · PPM wydech · Ctrl pod ławkę · F wachluj · 1 przytrzymaj i puść, by rzucić książką") + "\n" + voice;
@@ -620,6 +620,7 @@ public partial class OnlineRoom : Node3D
             return;
         }
         if (link != null) Lobby();
+        VoiceLobby(link, step);
         Backdrop(step);
     }
 
