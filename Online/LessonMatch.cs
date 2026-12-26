@@ -173,6 +173,7 @@ internal sealed partial class LessonMatch
         CallTime = MathF.Max(0f, CallTime - dt);
         if (Over)
         {
+            if (Level==3) FieldAfter(dt);
             EndT -= dt;
             if (EndT <= 0f) Stage = Phase.Results;
             return;
