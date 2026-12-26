@@ -542,7 +542,7 @@ public partial class OnlineRoom : Node3D
         _title.Text = results ? Verdict(m)
             : !seated ? "Łączenie…" : $"Lobby   •   {m.Count + (!m.Coop && link.Occupied(4) ? 1 : 0)}/{(m.Coop ? 4 : 5)} graczy";
         _help.Text = !seated ? link.Joining : results ? Outcome(m) : Brief(m, link.Teacher);
-        _status.Text = !seated ? "" : missing != "" ? missing
+        _status.Text = link.Notice != "" ? link.Notice : !seated ? "" : missing != "" ? missing
             : link.Host ? "Kliknij zajęte miejsce, by zamienić się rolami. Kropka oznacza gracza."
             : "Lekcję, wariant i mapę wybiera gospodarz. Ty wybierz wolne miejsce.";
 

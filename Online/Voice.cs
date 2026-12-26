@@ -29,7 +29,10 @@ public partial class OnlineRoom
     bool _vOff;
     string? _vMicError;
     readonly VoiceEar?[] _vEars = new VoiceEar?[5];
-    readonly bool[] _vMuted = new bool[5], _vKeys = new bool[5];   // wyciszenia zostają na kolejne rundy
+    readonly HashSet<int> _vMuted = new();   // numery osób: wyciszenie zostaje na kolejne rundy i idzie za graczem na inne miejsce
+    readonly bool[] _vKeys = new bool[5];
+    ClassLink? _vMuteLink;
+    bool _vPress;
     readonly Queue<(int Seat, byte[] Data)> _vIn = new();
     readonly Vector2[] _vOut = new Vector2[VoiceCodec.Samples];
 
@@ -53,6 +56,8 @@ public partial class OnlineRoom
         VoiceClear();
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--voice-test") >= 0) GD.Print(VoiceCodec.SelfTest());
         _vLink = link;
+        if (_vMuteLink != link) _vMuted.Clear();
+        _vMuteLink = link;
         link.VoiceReceived += VoiceIncoming;
         _vOff = DisplayServer.GetName() == "headless" || OS.HasFeature("dedicated_server");
         if (_vOff) return;
@@ -74,8 +79,24 @@ public partial class OnlineRoom
             _vEars[seat] = new VoiceEar { Player = player };
         }
 
+        VoiceMicOpen();
+
+        _vBoxIdle = UiKit.PaperBox(UiKit.Paper, 12, 6);
+        _vBoxLive = UiKit.PaperBox(UiKit.Note, 12, 6);
+        _vPanel = UiKit.Place(new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 1f, 0.5f, -252, -70, 236, 36);
+        _vPanel.GrowHorizontal = Control.GrowDirection.Begin;       // dłuższy komunikat nie wychodzi za krawędź ekranu
+        _vPanel.AddThemeStyleboxOverride("panel", _vBoxIdle);
+        _vLabel = UiKit.Lbl("", 17, UiKit.Ink, UiKit.PlainBold);
+        _vLabel.MouseFilter = Control.MouseFilterEnum.Ignore;
+        _vPanel.AddChild(_vLabel);
+        _hud.AddChild(_vPanel);
+        _vText = "";
+    }
+
+    void VoiceMicOpen()
+    {
         _vMicError = VoiceMicCheck();
-        if (_vMicError == null)
+        if (_vMicError == null && _vMic == null)
         {
             int bus = AudioServer.GetBusIndex(VoiceMicBus);
             if (bus < 0)
@@ -92,17 +113,9 @@ public partial class OnlineRoom
             _vMic = new AudioStreamPlayer { Stream = new AudioStreamMicrophone(), Bus = VoiceMicBus };
             AddChild(_vMic);
         }
-
-        _vBoxIdle = UiKit.PaperBox(UiKit.Paper, 12, 6);
-        _vBoxLive = UiKit.PaperBox(UiKit.Note, 12, 6);
-        _vPanel = UiKit.Place(new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 1f, 0.5f, -252, -70, 236, 36);
-        _vPanel.AddThemeStyleboxOverride("panel", _vBoxIdle);
-        _vLabel = UiKit.Lbl("", 17, UiKit.Ink, UiKit.PlainBold);
-        _vLabel.MouseFilter = Control.MouseFilterEnum.Ignore;
-        _vPanel.AddChild(_vLabel);
-        _hud.AddChild(_vPanel);
-        _vText = "";
     }
+
+    bool VoiceMuted(ClassLink link, int seat) => _vMuted.Contains(link.Person(seat));
 
     void VoiceView(ClassLink link, float dt)
     {
@@ -116,14 +129,17 @@ public partial class OnlineRoom
             bool down = focus && Input.IsPhysicalKeyPressed(Key.F1 + seat);
             if (down && !_vKeys[seat] && seat != link.Seat && _vEars[seat] is { } ear)
             {
-                _vMuted[seat] = !_vMuted[seat];
-                if (_vMuted[seat]) VoiceHush(ear);
+                int who = link.Person(seat);
+                if (!_vMuted.Remove(who) && who != 0 && _vMuted.Add(who)) VoiceHush(ear);
             }
             _vKeys[seat] = down;
         }
 
         bool typing = GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit;
-        VoiceTalk(_vMicError == null && _playing && G.S.Phase == GamePhase.Playing && focus && !typing && Input.IsPhysicalKeyPressed(Key.V));
+        bool press = _playing && G.S.Phase == GamePhase.Playing && !link.Match.Over && focus && !typing && Input.IsPhysicalKeyPressed(Key.V);
+        if (press && !_vPress) VoiceMicOpen();       // mikrofon mógł zostać podłączony już w trakcie rundy
+        _vPress = press;
+        VoiceTalk(press && _vMicError == null);
         if (_vTalking) VoiceCapture(link, dt);
 
         for (int seat = 0; seat < _vEars.Length; seat++)
@@ -251,7 +267,7 @@ public partial class OnlineRoom
                 if (_vIn.Count == 0) return;
                 packet = _vIn.Dequeue();
             }
-            if (packet.seat < 0 || packet.seat >= _vEars.Length || packet.seat == link.Seat || _vMuted[packet.seat]) continue;
+            if (packet.seat < 0 || packet.seat >= _vEars.Length || packet.seat == link.Seat || VoiceMuted(link, packet.seat)) continue;
             if (packet.data == null || _vEars[packet.seat] is not { } ear) continue;
             var pcm = new short[VoiceCodec.Samples];
             if (!VoiceCodec.Decode(packet.data, pcm)) continue;
@@ -312,10 +328,12 @@ public partial class OnlineRoom
     {
         if (_vPanel == null || _vLabel == null) return;
         var text = new StringBuilder(_vMicError ?? (_vTalking ? _vSilent > 1.5f ? "Mikrofon milczy — sprawdź system" : "MÓWISZ…" : "V — mów  ·  F1–F5 wycisz"));
+        if (link.Lag > 2.5f) text.Insert(0, $"Brak odpowiedzi gospodarza ({Mathf.FloorToInt(link.Lag)} s)\n");
+        else if (link.Notice != "") text.Insert(0, link.Notice.Replace(". ", ".\n") + "\n");
         for (int seat = 0; seat < _vEars.Length; seat++)
         {
             if (seat == link.Seat || _vEars[seat] is not { } ear) continue;
-            if (_vMuted[seat]) text.Append($"\nF{seat + 1}  {VoiceName(seat)} — wyciszony");
+            if (VoiceMuted(link, seat)) text.Append($"\nF{seat + 1}  {VoiceName(seat)} — wyciszony");
             else if (ear.Heard < 0.3f) text.Append($"\n» {VoiceName(seat)} mówi");
         }
         string now = text.ToString();

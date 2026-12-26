@@ -7,7 +7,7 @@
 
 ## Lobby i wynik
 
-Wszyscy potrzebują tej samej wersji gry. Pod przyciskami lobby jest krótki opis celu i sterowania dla wybranej lekcji, wariantu i Twojej roli.
+Wszyscy potrzebują tej samej wersji v4 (protokół 8). Gracz z inną wersją nie zajmie miejsca. Pod przyciskami lobby jest krótki opis celu i sterowania dla wybranej lekcji, wariantu i Twojej roli.
 
 | Lekcja | Tryb | Warianty | Mapa |
 | --- | --- | --- | --- |
@@ -81,7 +81,7 @@ Trzy lekcje mają własne urządzenie pod klawiszem R:
 
 Testowa wersja korzysta z Cloudflare Quick Tunnel. Komputer gospodarza uruchamia dołączony program cloudflared na czas działania pokoju. Łączy się on z lokalnym serwerem gry. Kod pozwala wejść do pokoju, więc nie publikuj go. Nie trzeba zakładać konta ani zmieniać ustawień routera. Połączenie internetowe wymaga dostępności usługi Cloudflare. Gra nie ma migracji gospodarza ani wznawiania przerwanej rundy.
 
-Jeśli pokój nie działa, sprawdź, czy każdy ma tę samą wersję i czy host rozpakował całe archiwum. Odczekaj kilkanaście sekund i ponów próbę z tym samym kodem. Jeśli host ponownie utworzył pokój, potrzebujesz nowego kodu. Sieć blokująca tunele lub WebSocket może uniemożliwić połączenie.
+Jeśli pokój nie działa, sprawdź, czy każdy ma tę samą wersję i czy host rozpakował całe archiwum. Kod pojawia się dopiero wtedy, gdy adres pokoju odpowiada z internetu, zwykle po 15–40 sekundach. Gra sama ponawia nieudane połączenie do 6 razy. Jeśli host ponownie utworzył pokój, potrzebujesz nowego kodu. Sieć blokująca tunele lub WebSocket może uniemożliwić połączenie.
 
 ## Eksport na Windows x64
 

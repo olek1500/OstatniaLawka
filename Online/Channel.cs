@@ -23,9 +23,10 @@ internal sealed partial class ClassLink
     {
         foreach (var target in _connections)
         {
-            if (target == source || Host && target.Id == 0) continue;
+            if (target == source || target.Closing || Host && target.Id == 0) continue;
             var ws = target.Socket;
-            if (ws.GetReadyState() == WebSocketPeer.State.Open && ws.GetCurrentOutboundBufferedAmount() < 1300)
+            if (ws.GetReadyState() == WebSocketPeer.State.Open && ws.GetCurrentOutboundBufferedAmount() < 1300 &&
+                target.Delay < 0.7f)     // dane stoją w tunelu: głos tylko opóźniałby stan gry
                 ws.Send(packet);
         }
     }

@@ -17,8 +17,8 @@ internal struct ClassPad
 // Gospodarz symuluje rundę niezależnie od wybranej roli. Klient wysyła tylko gesty, wzrok i wybór miejsca.
 internal sealed partial class ClassLink : IDisposable
 {
-    const byte Version = 7;
-    const int InSize = 19, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, CoopAt = ToolsAt + 48, CourseAt = CoopAt + 24, SocialAt = CourseAt + 32, SpecialAt = JobsAt, Head = SocialAt + 32, Per = 10, Size = Head + Per * LessonMatch.Seats;
+    const byte Version = 8, HelloTag = 0xD5;     // powitanie [znacznik, wersja] ma stały format w każdej wersji
+    const int InSize = 21, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, CoopAt = ToolsAt + 48, CourseAt = CoopAt + 24, SocialAt = CourseAt + 32, SpecialAt = JobsAt, Head = SocialAt + 32, Per = 10, SeqAt = Head + Per * LessonMatch.Seats, Size = SeqAt + 2;
     public const int Lecturer = LessonMatch.Seats;
     readonly TcpServer _server = new();
     readonly ClassTunnel _tunnel = new();
@@ -38,19 +38,40 @@ internal sealed partial class ClassLink : IDisposable
     int _next = 2, _choice = -1;
     byte _round, _callSeq, _callSeat;
     string _secret = "", _url = "";
-    float _retryIn, _joining;
+    const int Retries = 6;
+    float _retryIn, _joining, _noticeT;
     int _retries;
+    string _notice = "", _reason = "";
+    /// Krótki komunikat dla gracza: kto wyszedł, kto ma inną wersję gry.
+    public string Notice => _noticeT > 0f ? _notice : "";
+    void Tell(string text) { _notice = text; _noticeT = 8f; }
+    /// Stały numer gracza w pokoju, niezależny od miejsca.
+    public int Person(int role) => (uint)role > Lecturer ? 0 : _roles[role];
+    /// Sekundy ciszy od gospodarza (u gracza, który dołączył).
+    public float Lag => !Host && _connections.Count > 0 ? _connections[0].Silence : 0f;
     public string Joining => _retries == 0 ? "Sprawdzam zaproszenie…" :
-        $"Tunel jeszcze nie odpowiada. Ponawiam połączenie ({_retries}/4)…";
+        $"Tunel jeszcze nie odpowiada. Ponawiam połączenie ({_retries}/{Retries})…";
+
+    const float Burst = 400f, Rate = 90f;     // zwykły gracz wysyła do 45 pakietów na sekundę; zapas pokrywa kilkusekundowe zacięcie
 
     sealed class Connection : IDisposable
     {
         public readonly WebSocketPeer Socket = new() { InboundBufferSize = 65536, MaxQueuedPackets = 192 };
-        public float VoiceBudget = 6;
+        public float VoiceBudget = 6, Budget = Burst;
         public int Id;
         public float Silence;
-        public bool SentKey;
+        public bool SentKey, Keyed, Closing;
         public byte Call;
+
+        // Numery migawek i potwierdzenia: widać, ile danych stoi w drodze, także w buforach tunelu.
+        readonly ulong[] _sentAt = new ulong[256];
+        byte _sent, _acked;
+        public byte Heard;
+        public byte Stamp() { _sentAt[++_sent] = Time.GetTicksMsec(); return _sent; }
+        public void Ack(byte seq) { if ((byte)(_sent - seq) < (byte)(_sent - _acked)) _acked = seq; }
+        /// Wiek najstarszej niepotwierdzonej migawki w sekundach.
+        public float Delay => _sent == _acked ? 0f : (Time.GetTicksMsec() - _sentAt[(byte)(_acked + 1)]) / 1000f;
+
         public void Dispose()
         {
             Socket.Close();
@@ -154,6 +175,45 @@ internal sealed partial class ClassLink : IDisposable
         else if (_actions.Count < 8) { _actions.Enqueue((code, value)); _send = 0; }
     }
 
+    enum No : byte { None, Code, Full, Running, Closed, Version }
+
+    const int CloseBase = 4000;
+
+    /// Gospodarz odmawia, a powód niesie kod zamknięcia WebSocketu.
+    bool Refuse(Connection c, No why)
+    {
+        if (why == No.Version) Tell(OldGame);
+        c.Socket.Close(CloseBase + (int)why);
+        c.Closing = true;
+        c.Silence = 0f;
+        return true;
+    }
+
+    const string OldGame = "Ktoś próbował dołączyć z inną wersją gry. Wszyscy muszą mieć tę samą.";
+
+    static string Mismatch(int theirs) => theirs < Version
+        ? "Gospodarz ma starszą wersję gry. Wszyscy muszą mieć tę samą, najnowszą wersję."
+        : "Gospodarz ma nowszą wersję gry. Pobierz aktualną wersję i dołącz ponownie.";
+
+    bool Greeted(Connection c, byte[] data)
+    {
+        // Odpowiadamy także innej wersji: wtedy gospodarz też dowie się o różnicy.
+        bool sent = c.Socket.Send(new[] { HelloTag, Version }) == Error.Ok;
+        if (data[1] == Version) return sent;
+        ErrorText = Mismatch(data[1]);
+        return false;
+    }
+
+    static string Reason(int code) => (No)(code - CloseBase) switch
+    {
+        No.Code => "Kod jest nieprawidłowy. Skopiuj całe zaproszenie jeszcze raz.",
+        No.Full => "Pokój jest pełny. Gra najwyżej pięć osób.",
+        No.Running => "Runda już trwa. Dołącz tym samym kodem, gdy się skończy.",
+        No.Closed => "Gospodarz zamknął pokój.",
+        No.Version => "Gospodarz ma inną wersję gry. Wszyscy muszą mieć tę samą.",
+        _ => "",
+    };
+
     bool Receive(Connection c, byte[] data)
     {
         if ((!Host || c.Id != 0) && data.Length > 0 && data[0] == VoiceTag)
@@ -161,21 +221,34 @@ internal sealed partial class ClassLink : IDisposable
             Hear(c,data);
             return true;
         }
-        if (!Host) return ReadState(data);
+        if (!Host) return data.Length == 2 && data[0] == HelloTag ? Greeted(c, data) : ReadState(c, data);
         if (c.Id == 0)
         {
-            if (Match.Stage == LessonMatch.Phase.Playing || data.Length != 24 ||
-                !CryptographicOperations.FixedTimeEquals(data, Encoding.ASCII.GetBytes(_tunnel.Secret))) return false;
+            if (!c.Keyed && !CryptographicOperations.FixedTimeEquals(data, Encoding.ASCII.GetBytes(_tunnel.Secret))) return Refuse(c, No.Code);
+            if (c.Keyed && (data.Length != 2 || data[0] != HelloTag)) return false;
+            if (c.Keyed && data[1] != Version) return Refuse(c, No.Version);
+            if (Match.Stage == LessonMatch.Phase.Playing) return Refuse(c, No.Running);
             int free = Occupied(Lecturer) ? Array.IndexOf(_roles, 0) : Lecturer;
-            if (free < 0) return false;
-            _roles[free] = c.Id = _next++;
+            if (free < 0) return Refuse(c, No.Full);
+            if (!c.Keyed)
+            {
+                // Miejsce dostaje dopiero ten, kto odpowie na powitanie. Starsza gra tego nie umie i sama się rozłączy.
+                c.Keyed = true;
+                c.Socket.Send(new[] { HelloTag, Version });
+                return true;
+            }
+            do _next = _next >= 250 ? 2 : _next + 1; while (Array.IndexOf(_roles, _next) >= 0);
+            _roles[free] = c.Id = _next;
             Refresh();
             return true;
         }
         if (data.Length != InSize || data[0] != Version || data[2] > Lecturer + 1 || data[13] > Lecturer) return false;
+        c.Heard = data[19];
+        c.Ack(data[20]);
         if (data[1] != _round) return true;
         if (Match.Stage != LessonMatch.Phase.Playing)
         {
+            c.Call = data[12];
             if (data[2] != 0) Move(c.Id, data[2] - 1);
             return true;
         }
@@ -243,18 +316,31 @@ internal sealed partial class ClassLink : IDisposable
         var ws = c.Socket;
         ws.Poll();
         var state = ws.GetReadyState();
+        if (c.Closing) return state != WebSocketPeer.State.Closed && c.Silence < 2f;
+        if (!Host && state == WebSocketPeer.State.Closed) _reason = Reason(ws.GetCloseCode());
+        c.Budget = Math.Min(Burst, c.Budget + dt * Rate);
         if (state == WebSocketPeer.State.Closed || c.Silence > (Host && c.Id == 0 ? 6 : 15)) return false;
         if (state != WebSocketPeer.State.Open) return true;
         if (!Host && !c.SentKey)
         {
             c.SentKey = true;
+            ws.SetNoDelay(true);
             ws.Send(Encoding.ASCII.GetBytes(_secret));
         }
-        if (ws.GetAvailablePacketCount() > 160) return false;
+        // Po zacięciu czeka zaległa kolejka. Stan i akcje czytamy w całości, spóźniony głos przepada.
+        bool late = ws.GetAvailablePacketCount() > 30;
         while (ws.GetAvailablePacketCount() > 0)
         {
-            if (!Receive(c, ws.GetPacket())) return false;
+            byte[] data = ws.GetPacket();
             c.Silence = 0;
+            if (Host && --c.Budget < 0f)
+            {
+                if (c.Budget < -Burst) return false;     // zalewa pokój pakietami
+                continue;
+            }
+            if (late && data.Length > 0 && data[0] == VoiceTag && (!Host || c.Id != 0)) continue;
+            if (!Receive(c, data)) return false;
+            if (c.Closing) return true;
         }
         if (Host && c.Id != 0 && c.Silence > 0.6f)
         {
@@ -267,10 +353,11 @@ internal sealed partial class ClassLink : IDisposable
 
     public void Tick(float dt, ClassPad pad)
     {
+        _noticeT = Math.Max(0f, _noticeT - dt);
         if (!Host && Seat < 0)
         {
             _joining += dt;
-            if (_joining >= 40f)
+            if (_joining >= 60f)
             {
                 ErrorText = "Pokój nie odpowiada. Poproś gospodarza o nowy kod.";
                 return;
@@ -288,13 +375,17 @@ internal sealed partial class ClassLink : IDisposable
         }
         if (Host)
         {
-            if (_tunnel.Dead || (Invite == "" && (_opening += dt) > 65))
+            if (_tunnel.Dead || (Invite == "" && (_opening += dt) > 120))
                 ErrorText = "Tunel nie działa. Sprawdź sieć i utwórz nowe lobby.";
             if (_server.IsConnectionAvailable())
             {
                 var stream = _server.TakeConnection();
                 var conn = new Connection();
-                if (_connections.Count < 10 && conn.Socket.AcceptStream(stream) == Error.Ok) _connections.Add(conn);
+                if (_connections.Count < 10 && conn.Socket.AcceptStream(stream) == Error.Ok)
+                {
+                    conn.Socket.SetNoDelay(true);
+                    _connections.Add(conn);
+                }
                 else { stream.DisconnectFromHost(); conn.Dispose(); }
             }
         }
@@ -307,20 +398,28 @@ internal sealed partial class ClassLink : IDisposable
             if (!Host)
             {
                 // Ponawiaj tylko nieudany handshake. Po wysłaniu klucza host mógł już przydzielić miejsce.
-                if (!c.SentKey && Seat < 0 && _retries < 4)
+                if (!c.SentKey && Seat < 0 && _retries < Retries)
                 {
-                    _retryIn = 2f * ++_retries;
+                    _retryIn = Math.Min(8f, 2f * ++_retries);
                     return;
                 }
-                ErrorText = !c.SentKey ? "Tunel niedostępny. Poproś gospodarza o nowe lobby i świeży kod."
-                    : Seat < 0 ? "Sprawdź kod, wersję gry i wolne miejsca. Runda mogła już się zacząć."
+                if (ErrorText == "") ErrorText = _reason;
+                if (ErrorText == "") ErrorText = !c.SentKey ? "Tunel niedostępny. Poproś gospodarza o nowe lobby i świeży kod."
+                    : Seat < 0 ? "Pokój przerwał połączenie. Sprawdź, czy wszyscy mają tę samą wersję gry, i spróbuj ponownie."
                     : "Utracono połączenie z gospodarzem.";
             }
             else if (c.Id != 0)
             {
-                _roles[Array.IndexOf(_roles, c.Id)] = 0;
+                int role = Array.IndexOf(_roles, c.Id);
+                if (role < 0) continue;
+                bool results = Match.Stage == LessonMatch.Phase.Results;
+                bool broken = Match.Stage == LessonMatch.Phase.Playing;
+                _roles[role] = 0;
                 Refresh();
+                if (results) Match.Stage = LessonMatch.Phase.Results;     // wyjście jednej osoby nie zabiera reszcie wyników
+                Left(role, broken && Match.Stage == LessonMatch.Phase.Lobby);
             }
+            else if (c.Keyed && !c.Closing) Tell(OldGame);
         }
         if (Host)
         {
@@ -333,13 +432,19 @@ internal sealed partial class ClassLink : IDisposable
         }
         _send -= dt;
         if (_send > 0) return;
+        _beat++;
         _send = Match.Stage == LessonMatch.Phase.Playing ? 0.05f : 0.15f;
         foreach (var c in _connections)
         {
             if (c.Socket.GetReadyState() != WebSocketPeer.State.Open || c.Socket.GetCurrentOutboundBufferedAmount() > 2048) continue;
+            if (c.Closing || c.Delay > 1f && (_beat & 3) != 0) continue;     // zator: rzadsze migawki, zamiast coraz starszych
             if (Host)
             {
-                if (c.Id != 0) c.Socket.Send(StateFor(Array.IndexOf(_roles, c.Id)));
+                if (c.Id == 0) continue;
+                var state = StateFor(Array.IndexOf(_roles, c.Id));
+                state[SeqAt] = c.Stamp();
+                state[SeqAt + 1] = c.Heard;
+                c.Socket.Send(state);
             }
             else if (Seat >= 0)
             {
@@ -349,12 +454,18 @@ internal sealed partial class ClassLink : IDisposable
                 Put(b, 8, pad.Pos.X * 1000f); Put(b, 10, pad.Pos.Y * 1000f);
                 PutWord(b,17,pad.Trace / LessonMatch.BoardSeconds * 65535f);
                 b[12] = _callSeq; b[13] = _callSeat; b[14] = pad.Lung;
+                b[19] = c.Stamp(); b[20] = c.Heard;
                 if (_actions.TryPeek(out var action)) { b[15] = action.Code; b[16] = action.Value; }
                 if (c.Socket.Send(b) == Error.Ok && b[15] != 0) _actions.Dequeue();
                 _choice = -1;
             }
         }
     }
+
+    byte _beat;
+
+    void Left(int role, bool broken) => Tell((role == Lecturer ? "Prowadzący opuścił pokój." : $"Gracz {role + 1} opuścił pokój.")
+        + (broken ? " Runda przerwana." : ""));
 
     // Pełna migawka co 50 ms. Cel i własną chmurę zna tylko właściciel ławki, reszta widzi wyłącznie gesty.
     byte[] StateFor(int seat)
@@ -365,7 +476,7 @@ internal sealed partial class ClassLink : IDisposable
         b[0] = Version; b[1] = _round; b[2] = (byte)seat; b[3] = (byte)m.Stage;
         PutWord(b, 4, m.Left * 100f);
         PutWord(b, 6, m.Board / LessonMatch.BoardSeconds * 65535f);
-        b[8] = (byte)(Occupied(Lecturer) ? 1 : 0);
+        b[8] = (byte)_roles[Lecturer];     // numery osób, a w kooperacji 255
         b[9] = (byte)(m.TeacherWon ? 1 : 0);
         b[10] = (byte)m.End;
         Put(b, 11, m.Pos.X * 1000f); Put(b, 13, m.Pos.Y * 1000f);
@@ -413,7 +524,7 @@ internal sealed partial class ClassLink : IDisposable
             int k = Head + Per * i;
             var p = m.Class[i];
             bool mine = open || i == seat;
-            b[k] = (byte)(p.Peer != 0 ? 1 : 0);
+            b[k] = (byte)p.Peer;
             b[k + 1] = (byte)((p.Caught ? 1 : 0) | (p.Done ? 2 : 0));
             b[k + 2] = p.Flags;
             Put(b, k + 3, p.Yaw * 100f);
@@ -426,11 +537,23 @@ internal sealed partial class ClassLink : IDisposable
         return b;
     }
 
-    bool ReadState(byte[] b)
+    bool ReadState(Connection c, byte[] b)
     {
+        if (b.Length > 0 && b[0] != Version) ErrorText = Mismatch(b[0]);
         if (b.Length != Size || b[0] != Version || b[2] > Lecturer || b[3] > 2 || b[10] > 3 || b[19] > 4 ||
-            b[22] > LessonMatch.Seats || b[24] > 3 || b[25] > LessonMatch.Seats) return false;
+            b[22] > LessonMatch.Seats || b[24] > 3 || b[25] > LessonMatch.Seats ||
+            b[35] >= Levels.All.Length) return false;
+        c.Heard = b[SeqAt];
+        c.Ack(b[SeqAt + 1]);
         var m = Match;
+        if (Seat >= 0)
+            for (int i = 0; i <= Lecturer; i++)
+            {
+                if (_roles[i] is 0 or 255) continue;
+                bool stays = b[8] == _roles[i];
+                for (int k = 0; k < Lecturer; k++) stays |= b[Head + Per * k] == _roles[i];
+                if (!stays) Left(i, m.Stage == LessonMatch.Phase.Playing && b[3] == (byte)LessonMatch.Phase.Lobby);
+            }
         if (_round != b[1] || b[3] != 1) _actions.Clear();
         _round = b[1]; Seat = b[2]; m.Stage = (LessonMatch.Phase)b[3];
         m.Left = Word(b, 4) / 100f;
@@ -451,7 +574,6 @@ internal sealed partial class ClassLink : IDisposable
         m.StepT = b[26] / 50f;
         m.Seen = b[27] / 100f;
         m.Said = b[28];
-        if (b[35] >= Levels.All.Length) return false;
         m.SetLesson(b[35],b[36] != 0);
         m.Rival = b[37] != 0 && !m.Coop && !m.Special;
         m.Aula = (b[29] & 2) != 0;
@@ -496,11 +618,37 @@ internal sealed partial class ClassLink : IDisposable
         return true;
     }
 
+    bool _gone;
     public void Dispose()
     {
+        if (_gone) return;
+        _gone = true;
+        if (Host) Farewell();
+        foreach (var c in _connections) c.Dispose();
+        _connections.Clear();       // pożegnalna ramka głosu nie może trafić do zamkniętego gniazda
         _tunnel.Dispose();
         _server.Stop();
         _server.Dispose();
-        foreach (var c in _connections) c.Dispose();
+    }
+
+    /// Gracze mają od razu wiedzieć, że pokój zniknął. Tunel żyje jeszcze chwilę, żeby pożegnanie zdążyło wyjść.
+    void Farewell()
+    {
+        bool wait = false;
+        foreach (var c in _connections)
+        {
+            if (c.Id == 0 || c.Socket.GetReadyState() != WebSocketPeer.State.Open) continue;
+            c.Socket.Close(CloseBase + (int)No.Closed);
+            wait = true;
+        }
+        for (ulong end = Time.GetTicksMsec() + 400; wait && Time.GetTicksMsec() < end; OS.DelayMsec(10))
+        {
+            wait = false;
+            foreach (var c in _connections)
+            {
+                c.Socket.Poll();
+                wait |= c.Id != 0 && c.Socket.GetReadyState() != WebSocketPeer.State.Closed;
+            }
+        }
     }
 }

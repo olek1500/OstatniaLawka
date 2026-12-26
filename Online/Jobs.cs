@@ -114,7 +114,7 @@ internal sealed partial class LessonMatch
         Job = Math.Clamp(b[at], JobDoor, JobDone);
         Refilled = (b[at+1]&1) != 0;
         Mini = (b[at+1]&2) != 0;
-        JobT = b[at+2]/50f;
+        JobT = Job == JobDone ? 0 : b[at+2]/50f;
         Visitor = b[at+3] is 1 or 4 or 5 or 6 ? b[at+3] : (byte)1;
         Formula = b[at+4];
         InitialChalk = Math.Clamp(b[at+5], (byte)50, (byte)100);
