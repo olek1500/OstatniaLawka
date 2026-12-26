@@ -81,7 +81,9 @@ Urządzenie wybrane w lobby obsługuje klawisz R:
 
 ## WF
 
-- Trener AI na zmianę strzela i notuje. Do wygranej potrzebuje 6 goli.
+- Gra 1–2 bramkarzy przeciw trenerowi AI, który na zmianę strzela i notuje.
+- Wygrywacie, gdy przed dzwonkiem zrobicie komplet pełnych buchów: 17 w pojedynkę albo po 20 na głowę we dwóch. Osiem goli trenera albo dzwonek oznacza przegraną.
+- Trener, który zobaczy e-papierosa, daje kartkę: 6 sekund bez obrony i jeden buch mniej.
 - A i D ruch, LPM i PPM rzut w lewo i w prawo, Spacja wyskok, F buch. Z e-papierosem w ręce nie da się obronić strzału, więc we dwóch jeden kryje bramkę, a drugi robi buchy.
 
 ## Wigilia

@@ -307,6 +307,7 @@ public partial class OnlineRoom : Node3D
         if (!m.ExamMode) Wrap(_toolTip, 1f, 26, -64, 460, 36);
         if (m.Course != 0) Wrap(_cTip, 1f, 26, -104, 460, 86);
         if (!_wasCoop) return;
+        if (m.ExamMode && _xMates != null) UiKit.Place(_xMates, 0.5f, 1f, -450, -134, 1000, 30);      // obok pomocy z lewej
         if (m.ExamMode) Wrap(_cHelp, 1f, 26, -26, 310, 170); else Wrap(_cHelp, 0f, 26, 330, 420, 116);
         void Row(Control c, float top, float bottom) { c.OffsetTop = top; c.OffsetBottom = bottom; }
         Row(_cMood, 146, 174);
@@ -471,8 +472,7 @@ public partial class OnlineRoom : Node3D
         if (m.Level == LessonMatch.Reading)
             return (teacher ? "Podstempluj wszystkie karty do dzwonka albo rozdaj sali komplet upomnień. Słuchaj, skąd bulgocze.\nWASD ruch · LPM stempluj za ladą · PPM przyłap z bliska · E podnieś książkę"
                 : "Zbierzcie wspólny cel z buchów, zanim skończą się upomnienia. Rzucona książka odciąga bibliotekarza od lady.\nLPM wdech · PPM wydech · Ctrl pod ławkę · F wachluj · 1 przytrzymaj i puść, by rzucić książką") + "\n" + voice;
-        if (m.Level == LessonMatch.Gym)
-            return $"Zbierzcie {LessonMatch.FPtsNeed} punktów za obrony i buchy albo dotrwajcie do dzwonka. {LessonMatch.FGoalsNeed} goli trenera kończy mecz.\nA / D ruch · LPM / PPM rzut w lewo / w prawo · Spacja wyskok · F buch\n{voice}";
+        if (m.Level == LessonMatch.Gym) return LessonMatch.FieldBrief + "\n" + voice;
         if (m.Level == LessonMatch.Eve) return EveBrief(teacher) + "\n" + voice;
 
         string aim = teacher
@@ -506,9 +506,8 @@ public partial class OnlineRoom : Node3D
     static string Outcome(LessonMatch m)
     {
         if (m.Level == LessonMatch.Reading) return m.StacksResult();
+        if (m.Level == LessonMatch.Gym) return m.FieldResult();
         if (m.Level == LessonMatch.Eve) return m.EveResult();
-        if (m.Level == LessonMatch.Gym)
-            return (m.TeacherWon ? "Trener strzelił komplet goli." : m.Left <= 0f ? "Bramka wytrzymała do dzwonka." : "Bramkarze zebrali komplet punktów.") + "\n" + m.FieldResult();
         string why = m.End switch
         {
             LessonMatch.Ending.Bell => m.TeacherWon ? "Dzwonek. Tablica zapisana, a zaliczeń za mało." : "Dzwonek. Prowadzący nie zdążył zapisać tablicy.",

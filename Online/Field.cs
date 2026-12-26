@@ -3,20 +3,25 @@ using System;
 
 namespace OstatniaLawka;
 
-/// WF online: prowadzący jest napastnikiem i trenerem, studenci razem bronią bramki na Orliku z gry solo.
-/// Piłkę, strzały, obrony i punkty liczy gospodarz. Klient wysyła ruch, wzrok i gesty, a rysuje z migawki.
+/// WF online: jeden albo dwóch bramkarzy na Orliku z gry solo kontra mgr Gwizdek, którego prowadzi AI.
+/// Wygrywają buchami: każdy musi zrobić swoje, więc jeden kryje bramkę, gdy drugi buszy. Trener strzela, a palących łapie gwizdkiem.
+/// Trenera, piłkę, obrony i buchy liczy gospodarz. Klient wysyła ruch i gesty, a rysuje z migawki.
 internal sealed partial class LessonMatch
 {
-    public const int FGoalsNeed = 6, FPtsNeed = 24;
-    public const float FKeeperSpeed = 3.4f, FRunSpeed = 5.2f, FTake = 1.35f, FEyeY = 1.7f, FMaxPower = 1.3f;
+    public const int FGoalsNeed = 8;
+    public const float FKeeperSpeed = 3.4f, FRunSpeed = 4.4f, FTake = 1.35f, FEyeY = 1.7f, FBench = 6f;
     public const float FDiveFly = 0.5f, FDiveDown = 0.8f, FJump = 0.62f, FPuff = 1.6f;
     const float FCurl = 20f, FPlane = PitchState.KeeperZ - 0.2f;
-    static readonly float[] FReach = { 0.95f, 0.6f, 0.46f, 0.4f };      // im więcej bramkarzy, tym krótsze ręce każdego
-    static readonly float[] FStretch = { 0.75f, 0.45f, 0.4f, 0.4f };   // o tyle dalej w rzucie
+    static readonly int[] FNeeds = { 17, 20 };                  // buchy na głowę: sam i we dwóch
+    static readonly float[] FReach = { 0.95f, 0.78f }, FStretch = { 0.75f, 0.6f };      // zasięg na stojąco i o ile dalej w rzucie; we dwóch bramkę się dzieli
     static readonly Vector2[] FSpots = { new(0f, -7f), new(-4.5f, -8.5f), new(3.5f, -11f), new(5.5f, -6.5f), new(-2.5f, -12.5f), new(-6f, -5.5f) };
 
     public enum FBall : byte { Spot, Live, Held, Dead }
-    public enum FEvent : byte { None, Goal, Catch, Parry, Post, Miss, Card, False, Puff }
+    public enum FEvent : byte { None, Goal, Catch, Parry, Post, Miss, Card, Puff }
+
+    /// Co robi trener. Notes: notuje tyłem do bramki. Raise: krótki gwizd i podnosi głowę. Scan: rozgląda się po bramce.
+    /// Run: biegnie do piłki i patrzy na nią. Aim: zamach, widzi tylko róg. Watch: patrzy, co się stało z piłką.
+    public enum FPlan : byte { Notes, Raise, Scan, Run, Aim, Watch }
 
     public sealed class Keeper
     {
@@ -31,43 +36,60 @@ internal sealed partial class LessonMatch
     public FBall FMode;
     public Vector3 FPos, FVel;
     public Vector2 FStriker;
-    public float FYaw, FPitch, FPower, FWait, FSpin;
-    public byte FGoals, FPts, FKicks, FFeints, FEvents, FTurn, FWho;   // FTurn: kto teraz łapie, reszta tylko paruje
+    public FPlan FStage;
+    public float FYaw, FPitch, FPower, FSeen, FSpin;            // FSeen 0..1: ile brakuje do gwizdka
+    public byte FGoals, FKicks, FFeints, FEvents, FTurn, FWho;   // FTurn: kto teraz łapie, reszta tylko paruje
     public FEvent FLast;
     readonly ClassPad[] _fPads = new ClassPad[Seats + 1];
-    float _fModeT, _fStill, _fFeint, _fSaid;
-    bool _fCharge, _fNet;
+    float _fModeT, _fStill, _fSaid;
+    bool _fNet;
     int _fSpot, _fHolder;
     Vector2 _fRun;
 
-    public static float FLine(int seat) => (seat - 1.5f) * 1.1f;
-    /// Sam na sam piłka leci tyle co w kampanii (ok. 0,55 s). Im gęściej w bramce, tym mocniejszy strzał.
-    float FGain => 8f + 2f * Math.Clamp(Count, 1, Seats);
+    // trener: ile jeszcze potrwa etap, siła i miejsce strzału, bieg w bok, refleks przy gwizdku
+    float _fT, _fWant, _fStrafe, _fNerve;
+    bool _fTrick, _fScan, _fScanned;
+    Vector3 _fAim, _fLook;
+
+    int FTeam => Math.Clamp(Count, 1, 2) - 1;
+    /// Ile buchów musi zrobić każdy z bramkarzy.
+    public int FNeed => FNeeds[FTeam];
+    /// Miejsce startowe na linii: sam pośrodku, we dwóch po bokach, bez względu na numery miejsc.
+    public float FLine(int seat)
+    {
+        int rank = 0;
+        for (int i = 0; i < seat; i++) if (Class[i].Peer != 0) rank++;
+        return (rank - 0.5f * (Count - 1)) * 2.2f;
+    }
+    Vector3 FEye => new(FStriker.X, FEyeY, FStriker.Y);
+    /// We dwóch jest gęściej, więc trener strzela trochę mocniej. Lot trwa tyle co w kampanii, ok. 0,5-0,8 s.
+    float FGain => 10f + 2f * FTeam;
     bool CanTake => FMode is FBall.Spot or FBall.Live && FPos.Y < 1.1f && new Vector2(FPos.X, FPos.Z).DistanceTo(FStriker) < FTake;
 
     public void FieldStart()
     {
         for (int i = 0; i < Seats; i++) FK[i] = new Keeper { X = FLine(i) };
-        FGoals = FPts = FKicks = FFeints = FEvents = FWho = 0;
+        FGoals = FKicks = FFeints = FEvents = FWho = 0;
         FLast = FEvent.None;
-        FStriker = new Vector2(0f, -9f);
-        FYaw = Mathf.Pi;
-        FPitch = FPower = FWait = _fFeint = 0f;
+        FStriker = new Vector2(0f, -10f);
+        FYaw = FPitch = FPower = FSeen = 0f;
         _fRun = Vector2.Zero;
-        _fCharge = false;
         _fSpot = 0;
         _fSaid = 0f;
+        _fScanned = false;
         for (int i = 0; i < Seats; i++) _fPads[i] = new ClassPad { Pos = new Vector2(FLine(i), 0f) };
-        _fPads[Seats] = new ClassPad { Pos = FStriker, Yaw = 180f };
+        FStage = FPlan.Notes;
+        _fT = 5f;                                   // jak w kampanii: chwila na rozejrzenie się przed pierwszą akcją
+        _fNerve = Rand(0.45f, 0.8f);
         FTurn = Seats - 1;
         Respawn();
     }
 
-    /// Zanim dojdzie pierwszy pakiet gracza, pokój podaje pozycje startowe z sali: na boisku nikt nie ma za nimi biec.
+    /// Zanim dojdzie pierwszy pakiet gracza, pokój podaje pusty: bramkarz ma wtedy stać, a nie biec na środek.
     public void FieldFeed(int seat, ClassPad pad)
     {
-        if ((uint)seat > Seats) return;
-        if (seat == Seats ? pad.Pos == Spawn || pad.Pos == Vector2.Zero : pad.Equals(default(ClassPad))) _fPads[seat].Flags = 0;
+        if ((uint)seat >= Seats) return;
+        if (pad.Equals(default(ClassPad))) _fPads[seat].Flags = 0;
         else _fPads[seat] = pad;
     }
 
@@ -75,11 +97,14 @@ internal sealed partial class LessonMatch
     {
         _fSaid += dt;
         if (Class[FTurn].Peer == 0) NextTurn();      // łapacz wyszedł z gry
-        StepStriker(dt);
+        StepCoach(dt);
         for (int i = 0; i < Seats; i++) if (Class[i].Peer != 0) StepKeeper(i, dt);
         StepBall(dt);
+        bool all = Count > 0;
+        for (int i = 0; i < Seats; i++) if (Class[i].Peer != 0 && FK[i].Puffs < FNeed) all = false;
         if (FGoals >= FGoalsNeed) Finish(Ending.Caught, true);
-        else if (FPts >= FPtsNeed || Left <= 0f) Finish(Ending.Passed, false);
+        else if (all) Finish(Ending.Passed, false);
+        else if (Left <= 0f) Finish(Ending.Bell, true);
     }
 
     /// Po dzwonku albo ostatnim golu piłka dolatuje, ale nic już nie zmienia w wyniku.
@@ -121,49 +146,148 @@ internal sealed partial class LessonMatch
         }
     }
 
-    // ---------- napastnik ----------
+    // ---------- trener ----------
 
-    void StepStriker(float dt)
+    void Plan(FPlan p, float time) { FStage = p; _fT = time; }
+
+    void StepCoach(float dt)
     {
-        var pad = _fPads[Seats];
         var was = FStriker;
-        FStriker = FStriker.MoveToward(pad.Pos.Clamp(new Vector2(-8.5f, -16f), new Vector2(8.5f, -1.5f)), FRunSpeed * 1.5f * dt);
-        if (dt > 0f) _fRun = _fRun.Lerp((FStriker - was) / dt, 1f - MathF.Exp(-dt / 0.12f));
-        Gaze();
-        FWait = MathF.Max(0f, FWait - dt);
-        _fFeint = MathF.Max(0f, _fFeint - dt);
-        bool press = (pad.Flags & 1) != 0;
-        if (press && FWait <= 0f && CanTake)
+        var ball = new Vector2(FPos.X, FPos.Z);
+        var away = (ball - new Vector2(0f, PitchState.LineZ)).Normalized();
+        _fT -= dt;
+        switch (FStage)
         {
-            FPower = MathF.Min(FMaxPower, FPower + dt / 0.9f);
-            _fCharge = true;
-            return;
+            case FPlan.Notes:
+                if (FMode == FBall.Spot) Walk(ball + away * 2.4f, 2.4f, dt);
+                Gaze(FEye + new Vector3(0f, -1f, -1.4f), dt);
+                if (_fT > 0f || FMode != FBall.Spot) break;
+                _fScan = !_fScanned && Rand(0f, 1f) < 0.5f;
+                _fScanned = _fScan;
+                Plan(FPlan.Raise, 0.85f);
+                break;
+            case FPlan.Raise:
+                Gaze(new Vector3(0f, 1.4f, PitchState.KeeperZ), dt);
+                if (_fT <= 0f) { if (_fScan) Plan(FPlan.Scan, Rand(1.1f, 2f)); else Plan(FPlan.Run, 0f); }
+                break;
+            case FPlan.Scan:
+                Gaze(new Vector3(1.8f * MathF.Sin(3f * _fT), 1.4f, PitchState.KeeperZ), dt);
+                if (_fT <= 0f) Plan(FPlan.Notes, Rand(1.4f, 2.6f));
+                break;
+            case FPlan.Run:
+                Gaze(FPos, dt);
+                if (FMode is FBall.Held or FBall.Dead || FPos.Z > -0.4f && FMode == FBall.Live) { Plan(FPlan.Watch, 0.9f); break; }
+                Walk(ball + away * 0.6f, FRunSpeed, dt);
+                if (CanTake && FStriker.DistanceTo(ball + away * 0.6f) < 0.25f) Take(FMode == FBall.Live);
+                break;
+            case FPlan.Aim:
+                Gaze(_fLook, dt);
+                if (!CanTake) { FPower = 0f; Plan(FPlan.Run, 0f); break; }
+                if (_fT > 0f) break;
+                FPower = MathF.Min(_fWant, FPower + dt / 0.9f);
+                if (_fTrick && FPower > 0.55f)
+                {
+                    // Zwód: zamach bez strzału. Kto rzucił się za wcześnie, leży, a trener mierzy od nowa.
+                    _fTrick = false;
+                    FPower = 0f;
+                    FFeints++;
+                    FPick();
+                    _fT = 0.35f;
+                    break;
+                }
+                if (FPower > _fWant - 0.35f) FStriker.X += _fStrafe * dt;   // pół kroku w bok podkręca piłkę
+                if (FPower < _fWant) break;
+                _fRun = new Vector2(_fStrafe, 0f);
+                Shoot();
+                FPower = 0f;
+                Plan(FPlan.Watch, 0.9f);
+                break;
+            default:
+                Gaze(FPos with { Y = MathF.Max(FPos.Y, 0.8f) }, dt);
+                if (FMode == FBall.Live)
+                {
+                    // Piłka jeszcze gra: po odbiciu trener potrzebuje chwili i biegnie dobić.
+                    if (_fModeT < 0.35f || FVel.Z > 1f) { _fT = 0.9f; break; }
+                    if (FPos.Z < -0.4f) Plan(FPlan.Run, 0f);
+                    break;
+                }
+                if (_fT > 0f) break;
+                _fScanned = false;
+                Plan(FPlan.Notes, Rand(2.4f, 4.2f) + (FMode == FBall.Held ? 1.5f : 0f));   // po obronie notuje dłużej: obrona kupuje czas na buchy
+                break;
         }
-        if (_fCharge && !press && FPower > 0.08f && CanTake) Shoot();
+        FStriker = FStriker.Clamp(new Vector2(-8.5f, -16f), new Vector2(8.5f, -1.5f));
+        if (dt > 0f && FStage != FPlan.Aim) _fRun = (FStriker - was) / dt;
+        Whistle(dt);
+    }
+
+    void Walk(Vector2 to, float speed, float dt) => FStriker = FStriker.MoveToward(to, speed * dt);
+
+    void Gaze(Vector3 at, float dt)
+    {
+        var d = at - FEye;
+        float yaw = MathF.Atan2(-d.X, -d.Z), pitch = MathF.Atan2(d.Y, MathF.Sqrt(d.X * d.X + d.Z * d.Z));
+        FYaw = Mathf.Wrap(FYaw + Mathf.Clamp(Mathf.Wrap(yaw - FYaw, -Mathf.Pi, Mathf.Pi), -6f * dt, 6f * dt), -Mathf.Pi, Mathf.Pi);
+        FPitch = Mathf.MoveToward(FPitch, pitch, 4f * dt);
+    }
+
+    void Take(bool again)
+    {
+        Plan(FPlan.Aim, again ? 0.05f : 0.25f);
         FPower = 0f;
-        _fCharge = false;
+        _fWant = again ? Rand(0.45f, 0.75f) : Rand(0f, 1f) < 0.08f ? Rand(1.08f, 1.2f) : Rand(0.78f, 1f);
+        _fTrick = !again && Rand(0f, 1f) < 0.22f;
+        _fStrafe = !again && Rand(0f, 1f) < 0.35f ? (Rand(0f, 1f) < 0.5f ? -2.2f : 2.2f) : 0f;
+        FPick();
     }
 
-    void Gaze()
+    /// Szuka luki: liczą się wolne ręce, więc róg przy palącym jest dla niego pusty. Na wprost patrzy tam, gdzie strzeli, chyba że blefuje.
+    void FPick()
     {
-        FYaw = Mathf.DegToRad(_fPads[Seats].Yaw);
-        FPitch = Mathf.DegToRad(Mathf.Clamp(_fPads[Seats].Pitch, -60f, 60f));
+        float best = float.MinValue;
+        for (int c = 0; c < 21; c++)
+        {
+            var at = new Vector3(0.7f * (c % 7 - 3), (c / 7) switch { 0 => 0.4f, 1 => 1f, _ => 1.8f }, PitchState.LineZ);
+            float gap = 2.2f;
+            for (int i = 0; i < Seats; i++)
+                if (Class[i].Peer != 0 && !FK[i].Busy) gap = MathF.Min(gap, MathF.Abs(FK[i].X - at.X));
+            float score = gap + (c >= 14 ? 0.2f : 0f) + Rand(-0.9f, 0.9f);
+            if (score > best) { best = score; _fAim = at; }
+        }
+        _fLook = _fTrick || Rand(0f, 1f) < 0.15f ? _fAim with { X = -_fAim.X } : _fAim;
     }
 
-    /// Kamera nad prawym barkiem, żeby trener nie zasłaniał sobie bramki. Z niej idzie też celownik strzału i gwizdka.
-    public static Vector3 FCam(Vector2 at, float yaw, float pitch)
+    /// Czy trener ma palącego przed oczami: urządzenie przy ustach albo dym, w polu ostrego widzenia.
+    bool FSees(int i)
     {
-        var p = new Vector3(at.X + 0.7f * MathF.Cos(yaw), FEyeY + 0.55f, at.Y - 0.7f * MathF.Sin(yaw)) - LookDir(yaw, pitch) * 3.2f;
-        return p with { Y = MathF.Max(p.Y, 0.35f) };
+        var k = FK[i];
+        if (Class[i].Peer == 0 || k.Bench > 0f || !k.Vape && k.Lung <= 0.05f) return false;
+        return (new Vector3(k.X, 1.5f, PitchState.KeeperZ) - FEye).Normalized().Dot(LookDir(FYaw, FPitch)) > 0.98f;   // ok. 11 stopni
     }
 
-    /// Celownik wskazuje punkt w bramce, siła daje prędkość. Słaby strzał opada pod celownik, przeładowany ucieka,
-    /// a bieg w bok podkręca piłkę: leci łukiem, ale wraca w to samo miejsce.
+    /// Gwiżdże dopiero, gdy przez chwilę naprawdę widzi. Przy zamachu widzi tylko róg bramki i woli strzelić.
+    void Whistle(float dt)
+    {
+        int who = -1;
+        if (FStage is FPlan.Raise or FPlan.Scan or FPlan.Watch)
+            for (int i = 0; i < Seats; i++)
+                if (FSees(i) && (who < 0 || FK[i].Lung > FK[who].Lung)) who = i;
+        FSeen = who >= 0 ? FSeen + dt / _fNerve : MathF.Max(0f, FSeen - 1.5f * dt);
+        if (who < 0 || FSeen < 1f) return;
+        var k = FK[who];
+        k.Bench = FBench;
+        k.Lung = FSeen = 0f;
+        k.Vape = false;
+        k.Cards++;
+        if (k.Puffs > 0) k.Puffs--;
+        _fNerve = Rand(0.45f, 0.8f);
+        FSay(FEvent.Card, who);
+    }
+
+    /// Siła daje prędkość. Słaby strzał opada pod cel, przeładowany ucieka, a krok w bok podkręca piłkę: leci łukiem, ale wraca w to samo miejsce.
     void Shoot()
     {
-        var dir = LookDir(FYaw, FPitch);
-        var from = FCam(FStriker, FYaw, FPitch);
-        var aim = from + dir * (dir.Z > 0.05f ? MathF.Min(60f, (PitchState.LineZ - from.Z) / dir.Z) : 30f);
+        var aim = _fAim;
         float over = MathF.Max(0f, FPower - 1f), power = MathF.Min(FPower, 1f);
         float wild = 0.2f + 6f * over + 0.1f * _fRun.Length();
         aim += new Vector3(Rand(-wild, wild), Rand(-0.4f, 1f) * wild, 0f);
@@ -171,7 +295,7 @@ internal sealed partial class LessonMatch
         var to = aim - FPos;
         float time = to.Length() / (10f + FGain * power + 4f * over);
         FVel = to / time + Vector3.Up * (0.42f * 9.8f * time);
-        FSpin = Mathf.Clamp(_fRun.Dot(new Vector2(MathF.Cos(FYaw), -MathF.Sin(FYaw))) / FRunSpeed, -1f, 1f);
+        FSpin = Mathf.Clamp(-_fRun.X / 5.2f, -1f, 1f);
         var flat = new Vector3(FVel.Z, 0f, -FVel.X);
         if (flat.LengthSquared() > 1f) FVel -= flat.Normalized() * (0.5f * FSpin * FCurl * time);
         FMode = FBall.Live;
@@ -198,7 +322,7 @@ internal sealed partial class LessonMatch
         if (raise) k.Lung = MathF.Min(1f, k.Lung + dt / FPuff);
         else if (k.Lung > 0f)
         {
-            if (k.Vape && k.Lung >= 0.97f) { k.Puffs++; FPts++; FSay(FEvent.Puff, i); }
+            if (k.Vape && k.Lung >= 0.97f) { k.Puffs++; FSay(FEvent.Puff, i); }
             k.Lung = MathF.Max(0f, k.Lung - dt / 0.6f);      // wydech: chmurę jeszcze widać i ręce są zajęte
         }
         k.Vape = raise;
@@ -208,12 +332,11 @@ internal sealed partial class LessonMatch
     {
         var k = FK[i];
         if (k.Busy) return false;
-        int n = Math.Clamp(Count, 1, Seats) - 1;
-        float r = FReach[n] * (i == FTurn ? 1f : 0.85f), left = r, right = r, top = PitchState.TopStand;
+        float r = FReach[FTeam] * (i == FTurn ? 1f : 0.85f), left = r, right = r, top = PitchState.TopStand;
         if (k.Dive == 3) { left = right = 0.75f * r; top = 2.45f; }
         else if (k.Dive != 0)
         {
-            float far = r + (k.Down ? 0.67f : 1f) * FStretch[n];
+            float far = r + (k.Down ? 0.67f : 1f) * FStretch[FTeam];
             left = k.Dive == 1 ? far : 0.25f;
             right = k.Dive == 2 ? far : 0.25f;
             top = k.Down ? 0.6f : 1.95f;
@@ -230,14 +353,12 @@ internal sealed partial class LessonMatch
         FSpin = _fModeT = _fStill = 0f;
         if (clean)
         {
-            FPts += (byte)(k.Dive != 0 ? 3 : 2);
             _fHolder = i;
             FMode = FBall.Held;
             FSay(FEvent.Catch, i);
             return;
         }
         // Sparowana piłka zostaje w grze: napastnik może dobijać, póki bramkarz leży.
-        FPts++;
         FPos = at with { Z = FPlane - 0.05f };
         FVel = new Vector3(0.3f * FVel.X + (at.X >= k.X ? 1f : -1f) * Rand(1.5f, 4f), Rand(2f, 4.5f), -FVel.Z * Rand(0.3f, 0.5f));
         FSay(FEvent.Parry, i);
@@ -312,7 +433,7 @@ internal sealed partial class LessonMatch
                 return;
             }
             _fNet = dx < 0f && dy < 0f;
-            if (_fNet) FGoals++; else FPts++;
+            if (_fNet) FGoals++;
             FSay(_fNet ? FEvent.Goal : FEvent.Miss, Seats);
             FMode = FBall.Dead;
             _fModeT = 0f;
@@ -320,59 +441,16 @@ internal sealed partial class LessonMatch
         }
         _fStill = FPos.Y <= PitchState.BallR + 0.01f && FVel.Length() < 0.6f ? _fStill + dt : 0f;
         // Piłka, do której napastnik nie dojdzie, wraca szybko. Ta w jego zasięgu czeka na dobitkę.
-        if (!_fCharge && (_fStill > (FPos.Z > -0.4f || FPos.Z < -17f ? 0.8f : 5f) || _fModeT > 14f)) Respawn();
+        if (FStage != FPlan.Aim && (_fStill > (FPos.Z > -0.4f || FPos.Z < -17f ? 0.8f : 5f) || _fModeT > 14f)) Respawn();
     }
 
-    // ---------- akcje: 90 zwód, 91 gwizdek, 92 rzut w lewo, 93 rzut w prawo, 94 wyskok ----------
+    // ---------- akcje: 92 rzut w lewo, 93 rzut w prawo, 94 wyskok ----------
 
     public void FieldAct(int seat, byte code, byte value)
     {
-        if (Over) return;
-        if (seat == Seats && code == 90 && _fCharge && _fFeint <= 0f)
-        {
-            // Zamach bez strzału: kto rzucił się za wcześnie, leży. Trzymany LPM od razu ładuje od nowa.
-            FPower = 0f;
-            _fCharge = false;
-            FWait = 0.3f;
-            _fFeint = 1.2f;
-            FFeints++;
-        }
-        else if (seat == Seats && code == 91 && FWait <= 0f)
-        {
-            Gaze();                 // liczy się wzrok z tego samego pakietu co gwizdek
-            var dir = LookDir(FYaw, FPitch);
-            var from = FCam(FStriker, FYaw, FPitch);
-            int best = -1;
-            float min = 1.1f;
-            for (int i = 0; i < Seats; i++)
-            {
-                if (Class[i].Peer == 0 || FK[i].Bench > 0f) continue;
-                var v = new Vector3(FK[i].X, 1.5f, PitchState.KeeperZ) - from;
-                if (v.Dot(dir) <= 0f) continue;
-                float d = (v - dir * v.Dot(dir)).Length();
-                if (d < min) { min = d; best = i; }
-            }
-            if (best >= 0 && (FK[best].Vape || FK[best].Lung > 0.05f))
-            {
-                var k = FK[best];
-                k.Bench = 7f;
-                k.Lung = 0f;
-                k.Vape = false;
-                k.Cards++;
-                FPts = (byte)Math.Max(0, FPts - 2);
-                FSay(FEvent.Card, best);
-            }
-            else
-            {
-                FWait = 3f;
-                FSay(FEvent.False, Seats);
-            }
-        }
-        else if ((uint)seat < Seats && code is >= 92 and <= 94 && FK[seat] is { Dive: 0, Busy: false } k)
-        {
-            k.Dive = (byte)(code - 91);
-            k.T = 0f;
-        }
+        if (Over || (uint)seat >= Seats || code is < 92 or > 94 || FK[seat] is not { Dive: 0, Busy: false } k) return;
+        k.Dive = (byte)(code - 91);
+        k.T = 0f;
     }
 
     // ---------- migawka: 73 ze 160 bajtów ----------
@@ -392,8 +470,8 @@ internal sealed partial class LessonMatch
 
     public void FieldPack(byte[] b, int at)
     {
-        b[at++] = (byte)FMode; b[at++] = FGoals; b[at++] = FPts; b[at++] = FKicks; b[at++] = FFeints; b[at++] = FEvents;
-        b[at++] = (byte)FLast; b[at++] = FWho; b[at++] = FTurn; b[at++] = (byte)(FPower * 190f); b[at++] = (byte)(FWait * 50f);
+        b[at++] = (byte)FMode; b[at++] = FGoals; b[at++] = (byte)FStage; b[at++] = FKicks; b[at++] = FFeints; b[at++] = FEvents;
+        b[at++] = (byte)FLast; b[at++] = FWho; b[at++] = FTurn; b[at++] = (byte)(FPower * 190f); b[at++] = (byte)(Mathf.Clamp(FSeen, 0f, 1f) * 255f);
         FPut(b, ref at, FPos.X); FPut(b, ref at, FPos.Y); FPut(b, ref at, FPos.Z);
         FPut(b, ref at, FVel.X); FPut(b, ref at, FVel.Y); FPut(b, ref at, FVel.Z);
         FPut(b, ref at, FStriker.X); FPut(b, ref at, FStriker.Y); FPut(b, ref at, FYaw); FPut(b, ref at, FPitch);
@@ -407,8 +485,8 @@ internal sealed partial class LessonMatch
 
     public void FieldRead(byte[] b, int at)
     {
-        FMode = (FBall)b[at++]; FGoals = b[at++]; FPts = b[at++]; FKicks = b[at++]; FFeints = b[at++]; FEvents = b[at++];
-        FLast = (FEvent)b[at++]; FWho = b[at++]; FTurn = b[at++]; FPower = b[at++] / 190f; FWait = b[at++] / 50f;
+        FMode = (FBall)b[at++]; FGoals = b[at++]; FStage = (FPlan)b[at++]; FKicks = b[at++]; FFeints = b[at++]; FEvents = b[at++];
+        FLast = (FEvent)b[at++]; FWho = b[at++]; FTurn = b[at++]; FPower = b[at++] / 190f; FSeen = b[at++] / 255f;
         FPos = new Vector3(FGet(b, ref at), FGet(b, ref at), FGet(b, ref at));
         FVel = new Vector3(FGet(b, ref at), FGet(b, ref at), FGet(b, ref at));
         FStriker = new Vector2(FGet(b, ref at), FGet(b, ref at));
@@ -422,12 +500,22 @@ internal sealed partial class LessonMatch
         }
     }
 
+    /// Cel i sterowanie do lobby.
+    public static string FieldBrief => $"Bramka na WF: sam zrób {FNeeds[0]} pełnych buchów, we dwóch po {FNeeds[1]} na głowę, zanim zadzwoni dzwonek albo trener strzeli {FGoalsNeed} goli.\n"
+        + "Buszcie, gdy trener notuje. Gdy strzela, jeden kryje bramkę: z e-papierosem w ręce nie obronisz. Krótki gwizd znaczy, że zaraz spojrzy.\n"
+        + "A / D ruch · LPM / PPM rzut w lewo / w prawo · Spacja wyskok · F przytrzymaj do końca i puść: buch";
+
     public string FieldResult()
     {
-        string text = $"Gole trenera  {FGoals}/{FGoalsNeed}   ·   Punkty bramkarzy  {FPts}/{FPtsNeed}";
+        string text = (End switch
+        {
+            Ending.Caught => "Trener strzelił komplet goli.",
+            Ending.Bell => "Dzwonek, a buchów za mało.",
+            _ => "Cel buchów zrobiony, bramka wytrzymała.",
+        }) + $"\nGole trenera  {FGoals}/{FGoalsNeed}";
         for (int i = 0; i < Seats; i++)
             if (Class[i].Peer != 0)
-                text += $"\nŁawka {i + 1}   ·   obrony {FK[i].Saves}   ·   buchy {FK[i].Puffs}   ·   kartki {FK[i].Cards}";
+                text += $"\nGracz {i + 1}   ·   buchy {FK[i].Puffs}/{FNeed}   ·   obrony {FK[i].Saves}   ·   kartki {FK[i].Cards}";
         return text;
     }
 }
@@ -438,13 +526,21 @@ public partial class OnlineRoom
     Node3D? _fRoot;
     readonly Camera3D _fCam = new() { Fov = 72f, Near = 0.05f, Far = 120f };
     FieldHud _fHud = null!;
+    TeacherEyes _fEyes = null!;
+    readonly Node3D[] _fVape = new Node3D[LessonMatch.Seats];
+    Node3D _fMine = null!, _fClip = null!;
+    LessonMatch.FPlan _fPlan;
+    float _fUp, _fBackT;
+    Vector3 _fBackFrom;
+    LessonMatch.FBall _fMode;
+    int _fLine;
     FootballerModel _fStriker = null!;
     readonly FootballerModel[] _fKeep = new FootballerModel[LessonMatch.Seats];
     readonly Node3D[] _fTip = new Node3D[LessonMatch.Seats];
     readonly MeshInstance3D[] _fPuff = new MeshInstance3D[LessonMatch.Seats];
     readonly Label3D[] _fName = new Label3D[LessonMatch.Seats];
     MeshInstance3D _fBall = null!, _fShade = null!;
-    Vector2 _fLook, _fPos;
+    Vector2 _fLook;
     Vector3 _fShown, _fSeen;
     float _fX, _fYaw, _fPitch, _fRoll, _fKickT, _fNoteT, _fAge;
     byte _fKicks, _fFeints, _fEvents, _fDive;
@@ -468,13 +564,18 @@ public partial class OnlineRoom
             return m;
         }
         // Trener w dresie i bramkarze w bluzach, uszyci z tych samych zawodników co w grze solo.
-        _fStriker = Man(root, new KitLook { Style = KitHair.Short, Skin = Palette.Skin[2], Hair = Palette.Hair[4], Shirt = new Color("27433a"), Shorts = new Color("24262e"), Number = "10", Pants = true, LongSleeves = true, Beard = true, Tall = 1.05f });
+        _fStriker = Man(root, new KitLook { Style = KitHair.Short, Skin = Palette.Skin[2], Hair = new Color("4a3527"), Shirt = new Color("c23b2e"), Shorts = new Color("1f2a44"), Number = "10", Pants = true, LongSleeves = true, Tall = 1.05f });
+        _fClip = MeshKit.Pivot(root, Vector3.Zero, "Notatki");
+        MeshKit.Box(_fClip, new Vector3(0.24f, 0.32f, 0.02f), new Color("7a5a3a"), Vector3.Zero);
+        MeshKit.Box(_fClip, new Vector3(0.2f, 0.27f, 0.024f), Palette.Paper, Vector3.Zero);
+        _fMine = FieldVape(_fCam, new Color(FKits[0]));
         var ball = new SphereMesh { Radius = 0.5f, Height = 1f, RadialSegments = 20, Rings = 10 };
         for (int i = 0; i < LessonMatch.Seats; i++)
         {
             var kit = new Color(FKits[i]);
             _fTip[i] = MeshKit.Pivot(root, Vector3.Zero);
             _fKeep[i] = Man(_fTip[i], new KitLook { Style = (KitHair)(i + 2), Skin = Palette.Skin[i % 4], Hair = Palette.Hair[i], Shirt = kit, Trim = Palette.Ink, Digits = Palette.Ink, Shorts = new Color("2b2e36"), Number = $"{i + 1}", Pants = true, LongSleeves = true, Gloves = true });
+            _fVape[i] = FieldVape(_fTip[i], kit);
             _fPuff[i] = MeshKit.Add(root, ball, Sheer(new Color(0.95f, 0.97f, 1f, 0.42f)), Vector3.Zero);
             _fPuff[i].CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             _fName[i] = ClassroomProps.Text(root, "", 0.2f, kit.Lightened(0.35f), Vector3.Zero, Vector3.Zero);
@@ -488,6 +589,18 @@ public partial class OnlineRoom
         _fShade.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         _fHud = new FieldHud { MouseFilter = Control.MouseFilterEnum.Ignore };
         _hud.AddChild(UiKit.Full(_fHud));
+        // Te same oczy na skrawku kartki co w grze solo: żółta kartka = zaraz spojrzy, czerwona = patrzy, pasek = ile brakuje do gwizdka.
+        _fHud.AddChild(UiKit.Place(_fEyes = new TeacherEyes { Loud = true }, 0.5f, 0f, -TeacherEyes.W * 0.5f, 0f, TeacherEyes.W, TeacherEyes.H));
+    }
+
+    static Node3D FieldVape(Node3D parent, Color c)
+    {
+        var vape = MeshKit.Pivot(parent, Vector3.Zero, "Urzadzenie");
+        MeshKit.Box(vape, new Vector3(0.036f, 0.022f, 0.11f), c, Vector3.Zero);
+        MeshKit.Box(vape, new Vector3(0.02f, 0.013f, 0.03f), Palette.VapeTip, new Vector3(0f, 0f, 0.066f));
+        MeshKit.Add(vape, new BoxMesh { Size = new Vector3(0.02f, 0.004f, 0.05f) }, MeshKit.Mat(Palette.VapeLed, 0.5f, 0f, 2.5f), new Vector3(0f, 0.012f, -0.01f));
+        vape.Visible = false;
+        return vape;
     }
 
     void FieldBegin(ClassLink link)
@@ -497,18 +610,21 @@ public partial class OnlineRoom
         _game.Players.Visible = _game.Coach.Visible = _game.Player.Visible = false;   // bez meczu AI i bez trenera AI
         _fCam.Environment = _game.Pitch.Env;
         _fCam.Current = true;
-        _fPos = new Vector2(0f, -9f);
-        _fX = LessonMatch.FLine(link.Seat);
-        _fYaw = link.Teacher ? Mathf.Pi : 0f;
-        _fPitch = _fRoll = _fKickT = _fAge = 0f;
+        _fX = link.Match.FLine(link.Seat);
+        _fYaw = _fPitch = _fRoll = _fKickT = _fAge = 0f;
         _fLook = Vector2.Zero;
         _fKicks = _fFeints = _fEvents = _fDive = 0;
         _fEnd = false;
+        _fPlan = LessonMatch.FPlan.Notes;
+        _fMode = LessonMatch.FBall.Spot;
+        _fUp = _fBackT = 0f;
+        _fEyes.Reset();
+        G.S.Teacher = TeacherState.Writing;
         _fShown = _fSeen = link.Match.FPos;
-        _fStriker.ResetPose(new Vector3(0f, 0f, -9f), Mathf.Pi, 5);
-        for (int i = 0; i < LessonMatch.Seats; i++) _fKeep[i].ResetPose(new Vector3(LessonMatch.FLine(i), 0f, PitchState.KeeperZ), 0f, 11 + 3 * i);
+        _fStriker.ResetPose(new Vector3(0f, 0f, -10f), 0f, 5);
+        for (int i = 0; i < LessonMatch.Seats; i++) _fKeep[i].ResetPose(new Vector3(link.Match.FLine(i), 0f, PitchState.KeeperZ), 0f, 11 + 3 * i);
         G.B.Shooter = 0;
-        FieldNote(link.Teacher ? $"Strzel {LessonMatch.FGoalsNeed} goli przed dzwonkiem. Gwizdkiem łap palaczy." : $"Dotrwajcie do dzwonka albo zbierzcie {LessonMatch.FPtsNeed} pkt: obrony i buchy.", 7f);
+        FieldNote(link.Match.Count > 1 ? $"Każdy robi {link.Match.FNeed} buchów. Jeden buszy, drugi kryje bramkę!" : $"Zrób {link.Match.FNeed} buchów, gdy trener notuje. Przy strzale broń!", 7f);
     }
 
     void FieldClear()
@@ -516,6 +632,8 @@ public partial class OnlineRoom
         if (_fRoot == null) return;
         _fRoot.Visible = _fHud.Visible = false;
         _fCam.ClearCurrent();
+        G.S.Inhaling = G.S.Exhaling = false;
+        G.S.Lung = G.S.Suspicion = G.S.Watch = 0f;
         _game.Players.Visible = _game.Coach.Visible = _game.Player.Visible = true;    // ResetFor zaraz ustawi je po swojemu
     }
 
@@ -532,18 +650,11 @@ public partial class OnlineRoom
     ClassPad FieldPad()
     {
         if (_link is not { } link) return default;
-        var pad = new ClassPad { Yaw = Mathf.RadToDeg(Mathf.Wrap(_fYaw, -Mathf.Pi, Mathf.Pi)), Pitch = Mathf.RadToDeg(_fPitch) };
-        if (link.Teacher)
+        return new ClassPad
         {
-            pad.Pos = _fPos;
-            pad.Flags = (byte)(Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsMouseButtonPressed(MouseButton.Left) ? 1 : 0);
-        }
-        else
-        {
-            pad.Pos = new Vector2(_fX, 0f);
-            pad.Flags = Input.IsPhysicalKeyPressed(Key.F) ? LessonMatch.Raised : (byte)0;
-        }
-        return pad;
+            Yaw = Mathf.RadToDeg(_fYaw), Pitch = Mathf.RadToDeg(_fPitch), Pos = new Vector2(_fX, 0f),
+            Flags = Input.IsPhysicalKeyPressed(Key.F) ? LessonMatch.Raised : (byte)0,
+        };
     }
 
     bool FieldInput(InputEvent e)
@@ -554,20 +665,17 @@ public partial class OnlineRoom
             return true;
         }
         if (_link is not { } link) return false;
-        bool coach = link.Teacher;
         if (e is InputEventMouseButton button)
         {
             if (!button.Pressed) return true;
-            if (coach && button.ButtonIndex == MouseButton.Right) link.Act(90);
-            else if (!coach && button.ButtonIndex is MouseButton.Left or MouseButton.Right) link.Act((byte)(button.ButtonIndex == MouseButton.Left ? 92 : 93));
+            if (button.ButtonIndex is MouseButton.Left or MouseButton.Right) link.Act((byte)(button.ButtonIndex == MouseButton.Left ? 92 : 93));
             return true;
         }
         if (e is not InputEventKey key) return false;
         var code = key.PhysicalKeycode;
         if (code is Key.Escape or Key.V or >= Key.F1 and <= Key.F5) return false;
         if (!key.Pressed || key.Echo) return true;
-        if (coach && code == Key.Q) link.Act(91);
-        else if (!coach && code == Key.Space) link.Act((byte)(Input.IsPhysicalKeyPressed(Key.A) ? 92 : Input.IsPhysicalKeyPressed(Key.D) ? 93 : 94));
+        if (code == Key.Space) link.Act((byte)(Input.IsPhysicalKeyPressed(Key.A) ? 92 : Input.IsPhysicalKeyPressed(Key.D) ? 93 : 94));
         return true;
     }
 
@@ -582,7 +690,7 @@ public partial class OnlineRoom
     void FieldView(ClassLink link, float dt)
     {
         var m = link.Match;
-        bool coach = link.Teacher, live = !m.Over;
+        bool live = !m.Over;
         int me = link.Seat;
         dt = Mathf.Max(dt, 1e-4f);
 
@@ -591,17 +699,8 @@ public partial class OnlineRoom
         _fYaw -= _fLook.X * sens;
         _fPitch = Mathf.Clamp(_fPitch - _fLook.Y * sens, -0.9f, 0.9f);
         _fLook = Vector2.Zero;
-        float aside = Held(Key.D) - Held(Key.A), ahead = Held(Key.W) - Held(Key.S);
-        if (coach)
-        {
-            _fYaw = Mathf.Wrap(_fYaw, -Mathf.Pi, Mathf.Pi);
-            var move = (new Vector2(-Mathf.Sin(_fYaw), -Mathf.Cos(_fYaw)) * ahead + new Vector2(Mathf.Cos(_fYaw), -Mathf.Sin(_fYaw)) * aside).LimitLength(1f);
-            // w zamachu trener tylko drepcze: te pół kroku w bok to podkręcenie piłki
-            if (live) _fPos = (_fPos + move * (LessonMatch.FRunSpeed * (m.FPower > 0f ? 0.45f : 1f) * dt)).Clamp(new Vector2(-8.5f, -16f), new Vector2(8.5f, -1.5f));
-            _fCam.Position = LessonMatch.FCam(_fPos, _fYaw, _fPitch);
-            _fCam.Rotation = new Vector3(_fPitch, _fYaw, 0f);
-        }
-        else if ((uint)me < LessonMatch.Seats)
+        float aside = Held(Key.D) - Held(Key.A);
+        if ((uint)me < LessonMatch.Seats)
         {
             var k = m.FK[me];
             _fYaw = Mathf.Clamp(_fYaw, -1.35f, 1.35f);
@@ -614,6 +713,15 @@ public partial class OnlineRoom
             byte dive = (byte)(k.Dive + (k.Down ? 4 : 0));
             if (dive != _fDive && dive != 0) Bus.RaiseKeeperJumped(k.Dive == 1 ? -1 : k.Dive == 2 ? 1 : 0, k.Down);
             _fDive = dive;
+            // e-papieros przy ustach w kadrze i te same odgłosy co w grze solo
+            _fUp = MeshKit.Damp(_fUp, k.Vape ? 1f : 0f, 12f, dt);
+            _fMine.Visible = _fUp > 0.03f;
+            _fMine.Position = new Vector3(0.05f, Mathf.Lerp(-0.42f, -0.13f, _fUp), -0.3f);
+            bool puffing = live && k.Vape && k.Lung < 0.99f;
+            if (puffing != G.S.Inhaling) { if (puffing) Bus.RaiseInhaleStarted(); else Bus.RaiseInhaleEnded(k.Lung); }
+            G.S.Inhaling = puffing;
+            G.S.Exhaling = live && !k.Vape && k.Lung > 0.02f;
+            G.S.Lung = k.Lung;
         }
 
         // piłka: między migawkami leci dalej własną prędkością
@@ -621,7 +729,18 @@ public partial class OnlineRoom
         _fSeen = m.FPos;
         var want = m.FPos + m.FVel * Mathf.Min(_fAge, 0.12f);
         var was = _fShown;
-        _fShown = _fShown.DistanceTo(want) > 3f ? want : MeshKit.Damp(_fShown, want, 24f, dt);
+        if (m.FMode != _fMode)
+        {
+            if (m.FMode == LessonMatch.FBall.Spot && _fShown.DistanceTo(want) > 1f) { _fBackT = 1f; _fBackFrom = _fShown; }   // wraca łukiem, jak w kampanii
+            _fMode = m.FMode;
+        }
+        if (_fMode != LessonMatch.FBall.Spot) _fBackT = 0f;
+        if (_fBackT > 0f)
+        {
+            _fBackT = Mathf.Max(0f, _fBackT - dt / 1.2f);
+            _fShown = _fBackFrom.Lerp(want, 1f - _fBackT) + Vector3.Up * (2.6f * 4f * _fBackT * (1f - _fBackT));
+        }
+        else _fShown = _fShown.DistanceTo(want) > 3f ? want : MeshKit.Damp(_fShown, want, 24f, dt);
         var spin = new Vector3(_fShown.Z - was.Z, 0f, was.X - _fShown.X);
         var basis = _fBall.Basis.Orthonormalized();
         if (spin.Length() > 1e-4f) basis = new Basis(spin.Normalized(), Mathf.Min(spin.Length() / PitchState.BallR, 26f * dt)) * basis;
@@ -634,22 +753,32 @@ public partial class OnlineRoom
         var head = new Vector3(m.FStriker.X, LessonMatch.FEyeY, m.FStriker.Y);
         s.CameraPos = _fCam.Position;
         s.TeacherHead = head;
-        G.B.Scored = m.FPts;
+        int saves = 0;
+        foreach (var k in m.FK) saves += k.Saves;
+        G.B.Scored = saves;
         G.B.Conceded = m.FGoals;
         if (m.FKicks != _fKicks) { _fKicks = m.FKicks; _fKickT = 1f; Bus.RaiseBallKicked(m.FPos, 1f); }
         if (m.FFeints != _fFeints) { _fFeints = m.FFeints; _fKickT = 1f; }
         if (m.FEvents != _fEvents) { _fEvents = m.FEvents; FieldEvent(m); }
+        FieldCoach(m);
+        _fEyes.Tick(dt);
         _game.Pitch.Tick(dt);
         _game.Sound.Tick(dt);
 
         // trener
         _fKickT = Mathf.Max(0f, _fKickT - dt / 0.4f);
-        Pose(_fStriker, coach ? new Vector3(_fPos.X, 0f, _fPos.Y) : head with { Y = 0f }, dt);
+        Pose(_fStriker, head with { Y = 0f }, dt);
         _fStriker.Wind = Mathf.Clamp(m.FPower, 0f, 1f);
         _fStriker.Kick = _fKickT;
         _fStriker.Power = 1f;
-        _fStriker.Spot = m.FPower > 0f ? head + LessonMatch.LookDir(m.FYaw, m.FPitch) * 8f : _fShown;
+        var gaze = LessonMatch.LookDir(m.FYaw, m.FPitch);
+        _fStriker.Spot = head + gaze * 8f;
+        _fStriker.Act = m.FLast == LessonMatch.FEvent.Card && _fNoteT > 1.5f ? KitAct.Blame : KitAct.None;
         _fStriker.Animate(dt);
+        _fClip.Visible = m.FStage == LessonMatch.FPlan.Notes;
+        var front = new Vector3(gaze.X, 0f, gaze.Z).Normalized();
+        _fClip.Position = _fStriker.Pos + front * 0.36f + Vector3.Up * 1.15f;
+        _fClip.Rotation = new Vector3(-0.9f, m.FYaw, 0f);
 
         // bramkarze
         for (int i = 0; i < LessonMatch.Seats; i++)
@@ -658,6 +787,7 @@ public partial class OnlineRoom
             bool on = m.Class[i].Peer != 0;
             _fTip[i].Visible = _fName[i].Visible = on && i != me;      // własne ciało zasłaniałoby kadr
             _fPuff[i].Visible = on && !k.Vape && k.Lung > 0.02f;
+            _fVape[i].Visible = on && k.Vape;
             if (!on) continue;
             var f = _fKeep[i];
             Pose(f, new Vector3(i == me ? _fX : k.X, 0f, PitchState.KeeperZ), dt);
@@ -672,8 +802,9 @@ public partial class OnlineRoom
             f.Spot = f.Reach = _fShown;
             f.Act = k.Bench > 0f ? KitAct.Slump : k.Vape ? KitAct.Call : k.Dive != 0 || _fShown.Z > 1.5f ? KitAct.Grab : KitAct.None;
             f.Animate(dt);
+            _fVape[i].Position = f.Pos + new Vector3(0f, 1.52f, -0.24f);
             _fName[i].Position = f.Pos + Vector3.Up * 2.15f;
-            _fName[i].Text = k.Bench > 0f ? $"Ł. {i + 1}  ·  kartka" : i == m.FTurn && m.Count > 1 ? $"Ł. {i + 1}  ·  łapie" : $"Ł. {i + 1}";
+            _fName[i].Text = $"G{i + 1}  ·  {k.Puffs}/{m.FNeed}" + (k.Bench > 0f ? "  ·  kartka" : k.Vape ? "  ·  buszy" : i == m.FTurn && m.Count > 1 ? "  ·  łapie" : "");
             // Dym niesie ten sam wiatr, który na Orliku rozwiewa chmurę w grze solo.
             float out_ = 1f - k.Lung;
             _fPuff[i].Position = f.Pos + new Vector3(0f, 1.62f, -0.3f) + Pitch.Wind * (2.2f * out_);
@@ -686,33 +817,51 @@ public partial class OnlineRoom
         if (m.Over && !_fEnd)
         {
             _fEnd = true;
-            FieldNote(m.TeacherWon ? $"Koniec! Trener strzelił {LessonMatch.FGoalsNeed} goli i wygrywa."
-                : m.FPts >= LessonMatch.FPtsNeed ? $"Koniec! Bramkarze mają {m.FPts} pkt i wygrywają." : "Dzwonek! Bramka obroniona, wygrywają bramkarze.", 9f);
+            FieldNote(m.End == LessonMatch.Ending.Caught ? $"Koniec! Trener strzelił {LessonMatch.FGoalsNeed} goli i wygrywa."
+                : m.End == LessonMatch.Ending.Bell ? "Dzwonek! Za mało buchów, wygrywa trener." : "Cel buchów zrobiony! Wygrywają bramkarze.", 9f);
         }
         _fNoteT -= dt;
         h.NoteT = _fNoteT;
-        h.Top = $"{left / 60}:{left % 60:00}   ·   Trener  {m.FGoals}/{LessonMatch.FGoalsNeed}   ·   Bramkarze  {m.FPts}/{LessonMatch.FPtsNeed}";
+        h.Top = $"{left / 60}:{left % 60:00}   ·   Gole trenera  {m.FGoals}/{LessonMatch.FGoalsNeed}";
         h.Cross = live;
         h.Bar = -1f;
-        if (coach)
-        {
-            bool near = new Vector2(_fShown.X, _fShown.Z).DistanceTo(_fPos) < LessonMatch.FTake;
-            if (m.FPower > 0f) { h.Bar = m.FPower / LessonMatch.FMaxPower; h.Mark = 1f / LessonMatch.FMaxPower; h.Hot = m.FPower > 1f; h.BarName = h.Hot ? "ZA MOCNO!" : "SIŁA"; }
-            h.Hint = m.FWait > 0.35f ? $"Fałszywy gwizdek. Strzelisz za {m.FWait:0.0} s"
-                : m.FPower > 0f ? "Puść LPM  strzał w celownik      PPM  zwód      A / D  podkręcenie"
-                : near ? "Przytrzymaj LPM  zamach      Q  gwizdek na palacza"
-                : "WASD  biegnij do piłki      Q  gwizdek na palacza z e-papierosem";
-        }
-        else if ((uint)me < LessonMatch.Seats)
+        h.Need = m.FNeed;
+        h.Mine = h.Pal = -1;
+        for (int i = 0; i < LessonMatch.Seats; i++)
+            if (m.Class[i].Peer != 0) { if (i == me) h.Mine = m.FK[i].Puffs; else { h.Pal = m.FK[i].Puffs; h.PalName = $"Gracz {i + 1}"; } }
+        if ((uint)me < LessonMatch.Seats)
         {
             var k = m.FK[me];
-            if (k.Lung > 0f) { h.Bar = k.Lung; h.Mark = 0.97f; h.Hot = false; h.BarName = k.Vape ? "BUCH" : "WYDECH"; }
-            if (m.Count > 1) h.Top += me == m.FTurn ? "   ·   ŁAPIESZ" : "   ·   PARUJESZ";
+            if (k.Lung > 0f) { h.Bar = k.Lung; h.Mark = 0.97f; h.BarName = k.Vape ? (k.Lung >= 0.97f ? "PUŚĆ F!" : "BUCH") : "WYDECH"; }
+            bool catcher = m.Count < 2 || me == m.FTurn;
+            if (m.Count > 1) h.Top += k.Puffs >= m.FNeed ? "   ·   SWOJE MASZ: kryj kolegę" : catcher ? "   ·   ŁAPIESZ: kryj bramkę" : "   ·   PARUJESZ: pora na bucha";
             h.Hint = k.Bench > 0f ? $"Kartka od trenera. Wracasz do gry za {Mathf.CeilToInt(k.Bench)} s"
-                : k.Busy ? "Ręce zajęte: nie obronisz. Dociągnij do końca i puść F, żeby dostać punkt"
-                : "A / D  ruch      LPM / PPM  rzut w lewo / w prawo      Spacja  wyskok      F  buch (+1)";
+                : k.Busy ? "Ręce zajęte: nie obronisz. Dociągnij do końca i puść F, wtedy buch się liczy"
+                : "A / D  ruch      LPM / PPM  rzut w lewo / w prawo      Spacja  wyskok      F  buch";
         }
         h.QueueRedraw();
+    }
+
+    /// Zapowiedzi trenera jak w kampanii: krótki gwizd, zanim spojrzy, kwestia przy rozglądaniu się i oczy na HUD.
+    void FieldCoach(LessonMatch m)
+    {
+        var s = G.S;
+        bool looks = m.FStage is LessonMatch.FPlan.Scan or LessonMatch.FPlan.Watch;     // w zamachu widzi tylko róg
+        s.Suspicion = m.FSeen;
+        s.Watch = s.Gaze = looks ? 1f : 0f;
+        var state = looks ? TeacherState.Scanning : m.FStage == LessonMatch.FPlan.Notes ? TeacherState.Writing : TeacherState.Pausing;
+        if (state != s.Teacher)
+        {
+            var old = s.Teacher;
+            s.Teacher = state;
+            Bus.RaiseTeacher(old, state);
+        }
+        if (m.FStage == _fPlan) return;
+        _fPlan = m.FStage;
+        if (_fPlan != LessonMatch.FPlan.Scan || G.Level.ScanLines.Length == 0 || m.FKicks % 2 != 0) return;
+        string line = G.Level.ScanLines[_fLine++ % G.Level.ScanLines.Length];
+        Bus.RaiseTeacherSaid(line);
+        FieldNote($"Trener: „{line}”", 2.4f);
     }
 
     void FieldEvent(LessonMatch m)
@@ -729,11 +878,11 @@ public partial class OnlineRoom
                 break;
             case LessonMatch.FEvent.Catch:
                 Bus.RaisePitch(PitchPhase.Saved);
-                FieldNote(m.FK[m.FWho].Dive != 0 ? $"Co za parada! Ławka {n} łapie w locie, +3" : $"Ławka {n} łapie, +2", 2.6f);
+                FieldNote(m.FK[m.FWho].Dive != 0 ? $"Co za parada! Gracz {n} łapie w locie. Trener długo notuje." : $"Gracz {n} łapie. Trener długo notuje: czas na bucha!", 2.6f);
                 break;
             case LessonMatch.FEvent.Parry:
                 Bus.RaisePitch(PitchPhase.Saved);
-                FieldNote($"Ławka {n} paruje, +1. Piłka w grze, uwaga na dobitkę!", 2.6f);
+                FieldNote($"Gracz {n} paruje. Piłka w grze, uwaga na dobitkę!", 2.6f);
                 break;
             case LessonMatch.FEvent.Post:
                 Bus.RaiseBallKicked(m.FPos, 0.6f);
@@ -741,16 +890,14 @@ public partial class OnlineRoom
                 break;
             case LessonMatch.FEvent.Miss:
                 Bus.RaisePitch(PitchPhase.Miss);
-                FieldNote("Obok! +1 dla bramkarzy", 2.2f);
+                FieldNote("Obok!", 2.2f);
                 break;
             case LessonMatch.FEvent.Card:
-                FieldNote($"Gwizdek! Ławka {n} złapana z e-papierosem: kartka na 7 s i −2 pkt", 3.2f);
-                break;
-            case LessonMatch.FEvent.False:
-                FieldNote("Fałszywy gwizdek: nikt nie palił. Trener traci 3 s.", 2.6f);
+                _game.Sound.CoachWhistle();
+                FieldNote($"Gwizdek! Gracz {n} złapany z e-papierosem: kartka na {LessonMatch.FBench:0} s i −1 buch", 3.2f);
                 break;
             case LessonMatch.FEvent.Puff:
-                FieldNote($"Ławka {n}: pełny buch pod nosem trenera, +1", 2.2f);
+                FieldNote($"Gracz {n}: buch {m.FK[m.FWho].Puffs}/{m.FNeed}", 1.4f);
                 break;
         }
     }
