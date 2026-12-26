@@ -242,8 +242,8 @@ public partial class Students : Node3D, IModule
         {
             var a = _all[i];
             if (!a.M.Visible || a.Walk) continue;
-            var head = a.Pos + a.M.HeadCenter;
-            var chest = a.Pos + a.M.ChestCenter;
+            var head = a.M.Position + a.M.HeadCenter;
+            var chest = a.M.Position + a.M.ChestCenter;
             if (HitBall(from, dir, head, HeadHit, ref best)) { who = i; center = head; skin = 0.13f; }
             if (HitBall(from, dir, chest, ChestHit, ref best)) { who = i; center = chest; skin = 0.16f; }
         }

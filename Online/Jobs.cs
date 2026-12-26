@@ -124,7 +124,7 @@ public partial class OnlineRoom
         Color wood = new("8a5a33"), white = new("f3efe2"), dark = new("23262e");
 
         // taboret z pudełkiem kredy pod tylną ścianą
-        var stool = MeshKit.Pivot(root, new Vector3(-2.6f, 0f, hl - 0.32f));
+        var stool = MeshKit.Pivot(root, new Vector3(-2.6f, link.Match.FloorY(4.6f), hl - 0.32f));
         MeshKit.Cyl(stool, 0.19f, 0.19f, 0.04f, wood, new Vector3(0f, 0.6f, 0f));
         for (int i = 0; i < 3; i++)
         {
@@ -288,7 +288,7 @@ public partial class OnlineRoom
             var d = Layout.TeacherDesk;
             var at = job switch
             {
-                LessonMatch.JobChalk => new Vector3(-2.6f, 1.05f, Layout.HalfL - 0.32f),
+                LessonMatch.JobChalk => new Vector3(-2.6f, m.FloorY(4.6f) + 1.05f, Layout.HalfL - 0.32f),
                 LessonMatch.JobDoor => new Vector3(hw - 0.3f, 2.3f, -4f),
                 LessonMatch.JobDesk => new Vector3(d.X - 0.35f, 1.25f, d.Z + 0.15f),
                 LessonMatch.JobBeam => new Vector3(d.X - 0.3f, 1.35f, d.Z - 0.22f),

@@ -31,9 +31,11 @@ internal sealed partial class LessonMatch
 
     // Ławki graczy: 1 = ławka z gry solo, 2 = wolna przy drzwiach, 3 = miejsce kumpla, 4 = przed dwójką.
     static readonly (int Col, int Row)[] Spots = { (0, 3), (2, 3), (1, 3), (2, 2) };
-    public static Vector3 Desk(int i) => new(Layout.DeskX[Spots[i].Col], Layout.DeskSize.Y, Layout.DeskZ[Spots[i].Row]);
-    public static Vector3 Chair(int i) => new(Layout.DeskX[Spots[i].Col], 0f, Layout.DeskZ[Spots[i].Row] + Layout.SeatBehindDesk);
-    public static Vector3 Eye(int i) => Desk(i) - Layout.PlayerDesk + Layout.PlayerEye;
+    public const float Rise = 0.42f;
+    public float FloorY(float z) => Aula ? Rise * Mathf.Clamp((z + 0.75f) / 1.6f, 0f, 3f) : 0f;
+    public Vector3 Desk(int i) => new(Layout.DeskX[Spots[i].Col], Layout.DeskSize.Y + (Aula ? Spots[i].Row * Rise : 0f), Layout.DeskZ[Spots[i].Row]);
+    public Vector3 Chair(int i) => Desk(i) + new Vector3(0f, -Layout.DeskSize.Y, Layout.SeatBehindDesk);
+    public Vector3 Eye(int i) => Desk(i) - Layout.PlayerDesk + Layout.PlayerEye;
 
     public sealed class Pupil
     {
@@ -143,7 +145,7 @@ internal sealed partial class LessonMatch
     public static Vector3 LookDir(float yaw, float pitch) =>
         new(-MathF.Sin(yaw) * MathF.Cos(pitch), MathF.Sin(pitch), -MathF.Cos(yaw) * MathF.Cos(pitch));
 
-    public Vector3 Head => new(Pos.X, EyeY, Pos.Y);
+    public Vector3 Head => new(Pos.X, EyeY + FloorY(Pos.Y), Pos.Y);
 
     /// O ile metrów promień wzroku mija głowę albo tułów studenta. Schowany pod ławką ma głowę niżej.
     public float Miss(int i, Vector3 from, Vector3 dir)

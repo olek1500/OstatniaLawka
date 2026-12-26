@@ -309,12 +309,12 @@ public partial class SmokeSystem : Node3D, IModule
         MathF.Abs(p.X - desk.X) < Layout.DeskSize.X * 0.5f + 0.03f &&
         MathF.Abs(p.Z - desk.Z) < Layout.DeskSize.Z * 0.5f + 0.03f;
 
-    bool OverDesk(Vector3 p, out float deskX)
+    bool OverDesk(Vector3 p, out Vector3 desk)
     {
-        deskX = Layout.PlayerDesk.X;
-        if (Over(p, Layout.PlayerDesk)) return true;
+        desk = Layout.PlayerDesk;
+        if (Desks.Count == 0) return Over(p, desk);
         foreach (var d in Desks)
-            if (Over(p, d)) { deskX = d.X; return true; }
+            if (Over(p, d)) { desk = d; return true; }
         return false;
     }
 
@@ -327,7 +327,6 @@ public partial class SmokeSystem : Node3D, IModule
         float roomDecay = G.Level.SmokeDecayMul * s.Mod.SmokeDecay * (1f + (WindowBoost - 1f) * wo);
         float ln2 = MathF.Log(2f);
         float drag = 1f - MathF.Exp(-2.3f * dt);
-        float deskY = Layout.PlayerDesk.Y;
         var mouth = s.MouthPos;
         var right = s.CameraForward.Cross(Vector3.Up);
         right = right.LengthSquared() > 1e-4f ? right.Normalized() : Vector3.Right;
@@ -342,8 +341,8 @@ public partial class SmokeSystem : Node3D, IModule
             p.Age += dt;
             p.Rot += p.Spin * dt;
             bool held = p.Low && p.Age < p.Hold && !caught && !won;
-            float deskX = Layout.PlayerDesk.X;
-            bool under = !_open && p.Pos.Y <= deskY && OverDesk(p.Pos, out deskX);
+            Vector3 desk = Layout.PlayerDesk;
+            bool under = !_open && OverDesk(p.Pos, out desk) && p.Pos.Y <= desk.Y;
 
             var fromMouth = p.Pos - mouth;
             float dist = fromMouth.Length();
@@ -372,7 +371,7 @@ public partial class SmokeSystem : Node3D, IModule
             else if (p.Low && under)
             {
                 // Wypływa spod blatu bliższym bokiem i w stronę gracza.
-                flow += new Vector3(p.Pos.X >= deskX ? 0.26f : -0.26f, 0.02f, 0.14f);
+                flow += new Vector3(p.Pos.X >= desk.X ? 0.26f : -0.26f, 0.02f, 0.14f);
             }
             else flow.Y += p.Low ? 0.12f : 0.06f + 0.13f * MathF.Exp(-0.45f * p.Age);
 
@@ -397,8 +396,8 @@ public partial class SmokeSystem : Node3D, IModule
             var pos = p.Pos + p.Vel * dt;
 
             // Blat gracza: kto był pod spodem, zostaje pod spodem.
-            if (!_open && OverDesk(pos, out _))
-                pos.Y = held || p.Pos.Y <= deskY ? MathF.Min(pos.Y, deskY - 0.06f) : MathF.Max(pos.Y, deskY + 0.04f);
+            if (!_open && OverDesk(pos, out desk))
+                pos.Y = held || p.Pos.Y <= desk.Y ? MathF.Min(pos.Y, desk.Y - 0.06f) : MathF.Max(pos.Y, desk.Y + 0.04f);
 
             // Ściany, sufit, podłoga. Przez uchylone okno dym może wylecieć.
             float m = MathF.Min(0.3f * p.Radius, 0.15f);

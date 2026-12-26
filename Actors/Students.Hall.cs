@@ -77,8 +77,10 @@ public partial class Students
     }
 
     /// Po OnlineCast: każda ławka bez gracza i bez statysty dostaje siedzącego studenta.
-    public void HallFill(Vector3[] taken)
+    internal void HallFill(Vector3[] taken, LessonMatch match)
     {
+        foreach (var a in _all)
+            if (a.M.Visible) a.M.Position = a.Pos + Vector3.Up * match.FloorY(a.Pos.Z);
         var r = new Random(912);
         _hallT = 0f;
         for (int c = 0, n = 0; c < Layout.DeskX.Length; c++)
@@ -97,6 +99,7 @@ public partial class Students
                     AddChild(s.M);
                     s.M.Build(look);
                 }
+                s.M.Position = pos + Vector3.Up * match.FloorY(pos.Z);
                 s.On = s.M.Visible = free;
                 if (free) s.M.ResetPose(s.Seed);
             }
@@ -117,6 +120,7 @@ public partial class Students
 
     public void HallOff()
     {
+        foreach (var a in _all) a.M.Position = a.Pos;
         foreach (var s in _hallSeats)
             if (s != null) s.On = s.M.Visible = false;
     }

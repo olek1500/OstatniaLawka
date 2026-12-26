@@ -51,7 +51,7 @@ public partial class OnlineRoom
         };
         for (int i = 0; i < Seats; i++)
         {
-            var model = _pupils[i] = new StudentModel { Name = $"Gracz_{i + 1}", Position = LessonMatch.Chair(i) };
+            var model = _pupils[i] = new StudentModel { Name = $"Gracz_{i + 1}" };
             AddChild(model);
             model.Build(looks[i]);
             model.ResetPose(40 + i);
@@ -74,19 +74,20 @@ public partial class OnlineRoom
         var taken = new List<Vector3>();
         for (int i = 0; i < Seats; i++)
         {
-            if (m.Class[i].Peer != 0) taken.Add(LessonMatch.Chair(i));
+            if (m.Class[i].Peer != 0) taken.Add(m.Chair(i));
+            _pupils[i].Position = m.Chair(i);
             _pupils[i].ResetPose(40 + i);
             _pupils[i].Visible = _vapes[i].Visible = false;
             _mark[i] = m.Class[i].Mark;
             _owed[i] = _coughT[i] = 0f;
         }
-        var eye = student ? LessonMatch.Eye(link.Seat) : new Vector3(LessonMatch.Spawn.X, LessonMatch.EyeY, LessonMatch.Spawn.Y);
+        var eye = student ? m.Eye(link.Seat) : new Vector3(LessonMatch.Spawn.X, LessonMatch.EyeY, LessonMatch.Spawn.Y);
         _game.Students.OnlineCast(taken.ToArray(), eye);
         var smoke = _game.Smoke;
         smoke.Fans.Clear();
         smoke.Desks.Clear();
-        for (int i = 0; i < Seats; i++) smoke.Desks.Add(LessonMatch.Desk(i));
-        _game.Player.Position = student ? LessonMatch.Desk(link.Seat) - Layout.PlayerDesk : Vector3.Zero;
+        for (int i = 0; i < Seats; i++) smoke.Desks.Add(m.Desk(i));
+        _game.Player.Position = student ? m.Desk(link.Seat) - Layout.PlayerDesk : Vector3.Zero;
 
         _tPos = _rPos = LessonMatch.Spawn;
         _tYaw = _rYaw = Mathf.Pi;
@@ -99,8 +100,9 @@ public partial class OnlineRoom
         if (student)
         {
             // PlayerRig zaczyna ze wzrokiem ustawionym dla ławki z gry solo; pierwszy ruch "myszy" obraca głowę na tablicę z tej ławki.
-            var from = LessonMatch.Eye(link.Seat);
+            var from = m.Eye(link.Seat);
             float want = Mathf.Atan2(-from.X, from.Z - Layout.BoardCenter.Z), home = Mathf.Atan2(-Layout.PlayerEye.X, Layout.PlayerEye.Z - Layout.BoardCenter.Z);
+            if (m.Aula) _look.Y = 8f / Mathf.Max(0.01f, _game.Player.MouseSensitivity);
             _look.X = Mathf.RadToDeg(want - home) / Mathf.Max(0.01f, _game.Player.MouseSensitivity);
         }
         _teacher.Settle();
@@ -141,7 +143,7 @@ public partial class OnlineRoom
         else Lead(link, dt);
         React(link);                                // po Sit: własna wpadka ma pierwszeństwo przed końcem rundy
         ShowTeacher(link, dt);
-        var at = m.Target >= 0 ? LessonMatch.Eye(m.Target) : s.CameraPos;
+        var at = m.Target >= 0 ? m.Eye(m.Target) : s.CameraPos;
         _game.Students.OnlineSnitch(m.Over ? 0 : m.Snitch, m.StepT, m.Seen, at);
         ShowPupils(link, dt);
 
@@ -335,7 +337,7 @@ public partial class OnlineRoom
 
         float pace = _tPos.DistanceTo(before) / Mathf.Max(dt, 1e-4f) / LessonMatch.Speed;
         _bob = (_bob + pace * dt * 9.5f) % Mathf.Tau;
-        _cam.Position = new Vector3(_tPos.X, LessonMatch.EyeY + 0.018f * Mathf.Min(1f, pace) * Mathf.Sin(_bob * 2f), _tPos.Y);
+        _cam.Position = new Vector3(_tPos.X, LessonMatch.EyeY + m.FloorY(_tPos.Y) + 0.018f * Mathf.Min(1f, pace) * Mathf.Sin(_bob * 2f), _tPos.Y);
         _cam.Rotation = new Vector3(_tPitch, _tYaw, 0f);
         _game.Finale.OnlineChalk(_cam.Position, _held && Mathf.Abs(_tYaw) < 0.55f
             && _cam.Position.DistanceTo(_game.Room.ChalkTip()) < 1.15f);
@@ -400,7 +402,7 @@ public partial class OnlineRoom
             s.Teacher = state;
             Bus.RaiseTeacher(old, state);
         }
-        var pos = new Vector3(_rPos.X, 0f, _rPos.Y);
+        var pos = new Vector3(_rPos.X, m.FloorY(_rPos.Y), _rPos.Y);
         s.TeacherPos = pos;
         _point = Mathf.Max(0f, _point - dt);
         _teacher.Visible = !mine;
@@ -438,7 +440,7 @@ public partial class OnlineRoom
             {
                 // wyciągnięty palec: kogo właśnie wskazał
                 var shoulder = pos + new Vector3(0f, t.ShoulderY, 0f) + new Vector3(Mathf.Cos(_rYaw), 0f, -Mathf.Sin(_rYaw)) * (t.ReachX - 0.14f);
-                var to = (LessonMatch.Eye(m.LastCall) - shoulder).Normalized();
+                var to = (m.Eye(m.LastCall) - shoulder).Normalized();
                 t.ChalkInHand = false;
                 t.HandR = shoulder + to * (t.ArmLength + 0.24f + 0.03f * Mathf.Sin(_time * 9f));
                 t.PoleR = new Vector3(0.75f, -0.8f, 0.4f);
@@ -514,7 +516,7 @@ public partial class OnlineRoom
             bool cough = p.Has(LessonMatch.Coughing), exhale = p.Has(LessonMatch.Exhaling);
             bool playing = !p.Caught && !p.Done;
             _coughT[i] = cough ? _coughT[i] + dt : 0f;
-            var chair = LessonMatch.Chair(i);
+            var chair = m.Chair(i);
 
             // model: yaw + w lewo, pitch + w dół; gracz wysyła yaw + w prawo, pitch + w górę
             model.Neutral();

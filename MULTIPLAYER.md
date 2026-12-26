@@ -7,7 +7,7 @@
 
 ## Lobby i wynik
 
-Wszyscy potrzebują wersji v3 (protokół 4). Gospodarz wybiera tryb Palenie lub Ściąganie i mapę Sala lub Aula. Aula ma dodatkową widownię na trzech poziomach. Gracze zajmują ławki na parterze. Wolne miejsca uzupełniają statyści.
+Wszyscy potrzebują wersji v3.1 (protokół 5). Gospodarz wybiera tryb Palenie lub Ściąganie i mapę Sala lub Aula. Aula ma siedem poziomów i dwa przejścia ze schodami. Gracze siedzą w trzecim i czwartym rzędzie. Wolne miejsca uzupełniają statyści.
 
 Lekcja trwa do 5 minut. Studenci wygrywają, gdy zaliczy co najmniej połowa graczy po ich stronie. Jeżeli to już niemożliwe, wygrywa prowadzący. Przy dzwonku prowadzący wygrywa, jeśli zapisał całą tablicę. W przeciwnym razie wygrywają studenci. Esc opuszcza pokój, a wyjście gospodarza kończy sesję.
 

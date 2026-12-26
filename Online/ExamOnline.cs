@@ -177,7 +177,7 @@ public partial class OnlineRoom
             model.Put(S.Lean, 15f);
             model.Put(S.LookPitch, 42f);
             model.Put(S.LookYaw, -6f);
-            model.HandL(LessonMatch.Desk(i) + XLap - LessonMatch.Chair(i) + new Vector3(-0.02f, -0.03f, 0.02f), new Vector3(25f, 0f, 0f), 0.7f);
+            model.HandL(m.Desk(i) + XLap - m.Chair(i) + new Vector3(-0.02f, -0.03f, 0.02f), new Vector3(25f, 0f, 0f), 0.7f);
         }
         else if (m.XWrite[i])
         {
@@ -203,8 +203,8 @@ public partial class OnlineRoom
             if (!on) continue;
             // przyłapany trzyma telefon w podniesionej lewej ręce, obok urządzenia z ClassView
             phone.Transform = caught
-                ? new Transform3D(new Basis(Vector3.Right, Mathf.DegToRad(80f)), LessonMatch.Chair(i) + new Vector3(-0.44f, 1.20f, -0.13f))
-                : new Transform3D(new Basis(Vector3.Right, Mathf.DegToRad(29f)), LessonMatch.Desk(i) + XLap);
+                ? new Transform3D(new Basis(Vector3.Right, Mathf.DegToRad(80f)), m.Chair(i) + new Vector3(-0.44f, 1.20f, -0.13f))
+                : new Transform3D(new Basis(Vector3.Right, Mathf.DegToRad(29f)), m.Desk(i) + XLap);
         }
 
         if (student)

@@ -20,7 +20,7 @@ internal sealed partial class LessonMatch
     public bool SnitchDisabled => SnitchOff > 0f;
 
     /// Czy prowadzący z tego miejsca patrzy na okno.
-    public static bool OnWindow(Vector3 head, float yaw, float pitch) => LookDir(yaw, pitch).Dot((WinAt - head).Normalized()) > WinGaze;
+    public bool OnWindow(Vector3 head, float yaw, float pitch) => LookDir(yaw, pitch).Dot(((Aula ? new Vector3(-6.6f, 3.3f, 4f) : WinAt) - head).Normalized()) > WinGaze;
 
     public void ToolsStart()
     {
@@ -147,7 +147,7 @@ public partial class OnlineRoom
         var s = G.S;
         bool teacher = link.Teacher;
         bool on = GetWindow().HasFocus() && !m.Over && (teacher || s.Phase == GamePhase.Playing);
-        bool aimed = teacher && LessonMatch.OnWindow(_cam.Position, _tYaw, _tPitch);
+        bool aimed = teacher && m.OnWindow(_cam.Position, _tYaw, _tPitch);
 
         bool w = !teacher && Input.IsPhysicalKeyPressed(Key.W);
         if (w && !_wKey && on)
