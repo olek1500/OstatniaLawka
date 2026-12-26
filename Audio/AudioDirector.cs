@@ -1599,6 +1599,11 @@ public partial class AudioDirector : Node3D, IModule
     {
         switch (id)
         {
+            case "kapus_start": Flat(_squeak, -19f, 0.76f); break;
+            case "kapus_laptop": Flat(_pen, -14f, 1.24f); Flat(_sit, -19f, 1.3f); break;
+            case "kapus_kartka": Flat(Pick(_deal), -7f, 0.8f); break;
+            case "kapus_ocena": Flat(_penDown, -13f, 0.84f); break;
+            case "kapus_lampa": Flat(_pen, -6f, 0.84f); break;
             case "kosz": Flat(_slam, -9f, 1.7f); Flat(_led[1], -4f, 0.7f); break;
             case "dzwonek": At(_bell, BellPos, -6f, 1f, 9f); break;
             case "akord": Flat(_won, -6f); break;

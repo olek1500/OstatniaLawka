@@ -58,7 +58,14 @@ public sealed partial class Dev
         {
             Pass(i);
             Bus.RaiseUiRestart(); bool stays = G.S.Phase == GamePhase.Won;
-            _g.ToMenu(); Bus.RaiseUiContinue(); bool on = G.S.Phase == GamePhase.Intro && G.Level.Index == i + 1 && SaveData.Current == i + 1;
+            _g.ToMenu(); Bus.RaiseUiContinue();
+            if (i == Wf)
+            {
+                Check("po WF kontynuuj wprowadza kapusia", G.S.Phase == GamePhase.Ending && !SaveData.KapusSeen);
+                _g.ToMenu(); Bus.RaiseUiContinue(); Watch();
+                Check("po przerwaniu i przewinieciu sceny wracamy do termodynamiki", SaveData.KapusSeen && G.Level.Index == i + 1);
+            }
+            bool on = G.S.Phase == GamePhase.Intro && G.Level.Index == i + 1 && SaveData.Current == i + 1;
             Play(i); _g.SetPhase(GamePhase.Won); Bus.RaiseUiNext();
             bool scene = G.S.Phase == GamePhase.Ending == (i == Xmas);
             Watch(); bool shop = G.S.Phase == GamePhase.Shop && _g.Pending == i + 1;
@@ -98,6 +105,28 @@ public sealed partial class Dev
         // --- zapis ---
         const string path = "user://test_ciagu.cfg";
         void Trip() { SaveData.Save(path); SaveData.Endings = 0; SaveData.DebugGrades(); SaveData.Arrived = SaveData.Finished = SaveData.Quit = false; SaveData.Load(path); }
+        Semester(2, 2, 2, 2);
+        Play(Wf); _g.SetPhase(GamePhase.Won); Bus.RaiseUiNext();
+        Check("po WF scena przed sklepikiem", G.S.Phase == GamePhase.Ending && !SaveData.KapusSeen);
+        Sim(40);
+        Check("po rozmowie sklepik przed termodynamika", G.S.Phase == GamePhase.Shop && _g.Pending == Wf + 1 && SaveData.KapusSeen);
+        Bus.RaiseUiLeaveShop();
+        Play(Wf + 1);
+        Bus.RaisePelletHit(PelletTarget.Teacher, -1, Vector3.Zero);
+        Check("chybienie nie daje plastra", !SaveData.KapusPlaster(Auto));
+        Bus.RaisePelletHit(PelletTarget.Snitch, 0, Vector3.Zero);
+        Trip();
+        Play(Wf + 1);
+        Check("scena i trafienie w zapisie, na tej samej lekcji jeszcze bez plastra", SaveData.KapusSeen && !_g.Students.DebugSnitchModel.Plaster);
+        Play(Auto);
+        Check("plaster na automatyce", _g.Students.DebugSnitchModel.Plaster);
+        Bus.RaisePelletHit(PelletTarget.Snitch, 0, Vector3.Zero);
+        Play(Auto);
+        Check("plaster zostaje po ponowieniu", _g.Students.DebugSnitchModel.Plaster);
+        Play(Last);
+        Check("bez plastra po przerwie na wigilie", !_g.Students.DebugSnitchModel.Plaster);
+        SaveData.NewRun();
+        Check("nowy semestr czysci znajomosc i trafienie", !SaveData.KapusSeen && !SaveData.KapusPlaster(Auto));
         SaveData.DebugGrades(3, 2, 1); SaveData.Endings = 1; Trip();
         bool half = SaveData.Arrived && !SaveData.Finished && !SaveData.Quit && SaveData.Current == 3 && SaveData.Average == 4f && SaveData.Endings == 1;
         SaveData.DebugGrades(2, 2, 2, 2, 2, 2, 2, 2); SaveData.Quit = true; Trip(); half &= SaveData.Quit && !SaveData.Finished && SaveData.Current == -1;

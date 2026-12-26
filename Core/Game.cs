@@ -133,14 +133,30 @@ public partial class Game : Node3D
     {
         if (!SaveData.Arrived) { ResetAll(Levels.All[0]); Finale.PlayArrival(); return; }
         int next = SaveData.Current;
-        if (next >= 0) StartLevel(next); else PlayFinale(SaveData.Quit ? EndingKind.Rzucilem : EndingKind.Zastepstwo);
+        if (next >= 0) BeforeLesson(next, StartLevel); else PlayFinale(SaveData.Quit ? EndingKind.Rzucilem : EndingKind.Zastepstwo);
     }
 
     /// Po zaliczonej lekcji: sklepik i następna niezaliczona, a po ostatniej zakończenie.
     public void GoOn()
     {
         int next = G.Level.Index >= Last ? -1 : SaveData.NextFrom(G.Level.Index + 1);
-        if (next >= 0) OpenShop(next); else PlayFinale(EndingKind.Zastepstwo);
+        if (next >= 0) BeforeLesson(next, OpenShop); else PlayFinale(EndingKind.Zastepstwo);
+    }
+
+    // Także po wyjściu do menu na ekranie wyniku WF-u. Przerwanej sceny nie zaliczamy.
+    void BeforeLesson(int next, Action<int> proceed)
+    {
+        if (SaveData.KapusSeen || next != Levels.FirstSnitch)
+        {
+            proceed(next);
+            return;
+        }
+        Finale.PlayKapus(() =>
+        {
+            SaveData.KapusSeen = true;
+            SaveData.Save();
+            proceed(next);
+        });
     }
 
     public void PauseNow() => Pause();       // dla Dev

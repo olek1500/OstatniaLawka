@@ -124,6 +124,7 @@ public sealed class Rules
         if (t == PelletTarget.Teacher) Blame(0.35f, Pellet);
         else if (t == PelletTarget.Snitch && G.S.Phase == GamePhase.Playing)
         {
+            SaveData.KapusHit(G.Level.Index);      // na następnej lekcji przyjdzie z plastrem
             // PelletHit przychodzi przed ogłuszeniem, więc śpiący kapuś ma tu jeszcze licznik > 0.
             if (G.S.SnitchStunned > 0f) { Bus.RaiseToast("On już śpi."); return; }
             G.S.Score += 40;
