@@ -28,7 +28,7 @@ public partial class Classroom : Node3D, IModule
     static readonly float[] LitWindows = { 0.12f, 0.2f, 0.4f, 0.75f, 1f };
 
     readonly System.Random _vis = new(77);
-    Node3D _lesson = null!;
+    Node3D _lesson = null!, _desks = null!, _front = null!;    // tablica; ławki po lewej i na środku; ławki po prawej z biurkiem
     int _lvl;
     float _time;
 
@@ -36,16 +36,22 @@ public partial class Classroom : Node3D, IModule
     {
         var b = new ClassroomProps.Batch();
         var l = new ClassroomProps.Batch();                    // to, co znika, gdy lekcja jest w czytelni
+        var d = new ClassroomProps.Batch();                    // ławki: na Wigilii wszystkie są złączone w jeden stół (PartyRoom)
+        var f = new ClassroomProps.Batch();
         _lesson = MeshKit.Pivot(this, Vector3.Zero, "Lekcja");
+        _desks = MeshKit.Pivot(this, Vector3.Zero, "Lawki");
+        _front = MeshKit.Pivot(this, Vector3.Zero, "LawkiPrawe");
         BuildLight();
         BuildShell(b);
         BuildWindows(b);
-        BuildFurniture(b, l);
+        BuildFurniture(d, f);
         BuildBoard(l);
         BuildClock(b);
         BuildEvents(l);
         b.Flush(this);
         l.Flush(_lesson);
+        d.Flush(_desks);
+        f.Flush(_front);
         BuildOutside();
         Bus.WindowRequested += OnWindowRequested;
         Bus.SensorAlarm += OnSensorAlarm;
@@ -63,6 +69,8 @@ public partial class Classroom : Node3D, IModule
         _lvl = Mathf.Clamp(cfg.Set, 0, SunY.Length - 1);
         if (_snowfall != null) _snowfall.Visible = true;
         _lesson.Visible = cfg.Where != Place.Library;
+        _desks.Visible = cfg.Where != Place.Party;
+        _front.Visible = cfg.Where is not (Place.Library or Place.Party);
         ResetEvents(cfg);
         ResetWindow();
         SetupBoardText(cfg);
@@ -201,8 +209,8 @@ public partial class Classroom : Node3D, IModule
 
     // ================= meble =================
 
-    /// Ławki po lewej i na środku stoją też w czytelni (b), reszta tylko na lekcji (l).
-    void BuildFurniture(ClassroomProps.Batch b, ClassroomProps.Batch l)
+    /// Ławki po lewej i na środku stoją też w czytelni (d), reszta tylko na lekcji (f).
+    void BuildFurniture(ClassroomProps.Batch d, ClassroomProps.Batch f)
     {
         var r = new System.Random(21);
         var top = ClassroomProps.DeskTopMaterial();
@@ -211,15 +219,15 @@ public partial class Classroom : Node3D, IModule
             {
                 float x = Layout.DeskX[c], z = Layout.DeskZ[k];
                 bool mine = c == Layout.PlayerCol && k == Layout.PlayerRow;
-                var to = c == 2 || (c, k) == (0, 0) ? l : b;
+                var to = c == 2 || (c, k) == (0, 0) ? f : d;
                 ClassroomProps.Desk(to, x, z, top, !mine && r.Next(2) == 0, !mine);
                 float yaw = mine ? 0f : -5f + 10f * (float)r.NextDouble();
                 ClassroomProps.Chair(to, V(x, 0f, z + Layout.SeatBehindDesk), yaw);
-                if (mine) ClassroomProps.PlayerDeskDetails(b, this);
+                if (mine) ClassroomProps.PlayerDeskDetails(d, _desks);
                 else ClassroomProps.DeskClutter(to, x, z, !((c, k) is (0, 0) or (1, 0) or (2, 3)), r);
             }
-        ClassroomProps.TeacherDesk(l, top);
-        ClassroomProps.Chair(l, V(Layout.TeacherDesk.X + 0.2f, 0f, Layout.TeacherDesk.Z - 0.47f), 172f); // poza zasięgiem skrzydła drzwi
+        ClassroomProps.TeacherDesk(f, top);
+        ClassroomProps.Chair(f, V(Layout.TeacherDesk.X + 0.2f, 0f, Layout.TeacherDesk.Z - 0.47f), 172f); // poza zasięgiem skrzydła drzwi
     }
 
     // ================= tablica =================

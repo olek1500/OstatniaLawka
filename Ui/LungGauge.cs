@@ -71,6 +71,7 @@ public partial class LungGauge : Control
         if (attack && s.VapeRaise > 0.35f) { urgent = true; return "Puść LPM, idą na Ciebie!"; }     // z vape'em w ręku nic nie złapie
         if (attack && ShotArrow.Jump && !_parried && !s.KeeperJump) { urgent = true; return ShotArrow.Up ? "Spacja: wyskocz!" : "Spacja: rzuć się!"; }
         if (G.L.On && Library(s, out string said, out urgent)) return said;
+        if (G.P.On && Party(s, out string told, out urgent)) return told;
         if (s.Inhaling)
         {
             urgent = s.Lung > 0.97f;
@@ -104,6 +105,21 @@ public partial class LungGauge : Control
             urgent = l.Noise > 0.35f;
             hint = "Bulgocze! Puść LPM";
         }
+        return hint.Length > 0;
+    }
+
+    /// Wigilia: lanie z termosu. false = nic szczególnego.
+    static bool Party(GameState s, out string hint, out bool urgent)
+    {
+        var p = G.P;
+        urgent = false;
+        hint = "";
+        if (p.Raise > 0.3f && s.Watch > 0.25f) { hint = "Puść 1, patrzy!"; urgent = true; }
+        else if (p.Pouring) { urgent = p.Fill >= PartyState.LineFrom; hint = urgent ? "Puść 1!" : "Puść 1 przy kresce"; }
+        else if (s.Lung > 0.02f || s.Inhaling || s.Exhaling || s.Watch > 0.05f || s.GoalReached) return false;
+        else if (p.Ready && p.Done == 0) hint = "Przytrzymaj 1: lej z termosu";
+        else if (p.Done >= p.Want && s.Smoke < 0.3f) hint = "Kubeczki rozdane, został vape";
+        else if (p.Vape >= 1f && s.Smoke < 0.3f && p.Ready) hint = "Buchy zrobione, lej dalej";
         return hint.Length > 0;
     }
 

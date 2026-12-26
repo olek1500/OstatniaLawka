@@ -85,6 +85,7 @@ public partial class TeacherEyes : Control
         if (_chalk > 0.05f && G.B.On) DrawBall(new Vector2(311f, 52f));
         else if (_chalk > 0.05f && G.L.On && G.L.Carried > 0) DrawShelf(new Vector2(311f, 52f));
         else if (_chalk > 0.05f && G.L.On) DrawStamp(new Vector2(311f, 52f));
+        else if (_chalk > 0.05f && G.P.On) DrawTalk(new Vector2(311f, 52f), G.P.Task == PartyTask.Carol);
         else if (_chalk > 0.05f) DrawChalk(new Vector2(311f, 52f));
         else if (_idle > 0.05f) DrawSign(new Vector2(311f, 52f));
 
@@ -234,6 +235,28 @@ public partial class TeacherEyes : Control
             UiKit.Outline(this, p, ink, 2f);
             DrawLine(p[3] + new Vector2(2.5f, 7f), p[2] + new Vector2(-2.5f, 7f), ink, 1.8f, true);
         }
+    }
+
+    /// Gada: dymek z kropkami. Przy kolędzie w dymku jest nutka.
+    void DrawTalk(Vector2 c, bool carol)
+    {
+        var ink = new Color(UiKit.Ink, _chalk);
+        var o = c + new Vector2(0f, -3f);
+        var tail = new[] { o + new Vector2(-14f, 13f), o + new Vector2(-20f, 27f), o + new Vector2(-2f, 17f) };
+        DrawColoredPolygon(tail, new Color(UiKit.PaperWhite, _chalk));
+        UiKit.Outline(this, tail, ink, 2.2f);
+        DrawSetTransform(o, 0f, new Vector2(1f, 0.72f));
+        DrawCircle(Vector2.Zero, 27f, new Color(UiKit.PaperWhite, _chalk));
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        UiKit.PenEllipse(this, o, 27f, 19.5f, ink, 2.4f, 3);
+        if (carol)
+        {
+            float hop = _frame % 6 < 3 ? 0f : -2f;
+            foreach (float x in new[] { -8f, 8f }) { DrawCircle(o + new Vector2(x - 3f, 8f + hop), 4.2f, ink); DrawLine(o + new Vector2(x, 7f + hop), o + new Vector2(x, -9f + hop), ink, 2.4f, true); }
+            DrawLine(o + new Vector2(-8f, -9f + hop), o + new Vector2(8f, -9f + hop), ink, 4f, true);
+            return;
+        }
+        for (int i = 0; i < 3; i++) DrawCircle(o + new Vector2((i - 1) * 12f, _frame % 9 / 3 == i ? -3f : 1f), 3.6f, ink);
     }
 
     void DrawChalk(Vector2 c)

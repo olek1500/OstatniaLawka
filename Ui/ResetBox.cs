@@ -30,7 +30,7 @@ public partial class ResetBox : Control
         _question = UiKit.Full(new Control { MouseFilter = MouseFilterEnum.Ignore });
         AddChild(_question);
         _question.AddChild(Text("Wyczyścić cały postęp?", 26, UiKit.RedPen, UiKit.HandBold, 2f, 46f));
-        _question.AddChild(Text("Znikną zajęcia, rekordy, gwiazdki, zakończenia, kasa i plecak. Ustawienia zostają.", 20, UiKit.Ink, UiKit.Hand, 50f, 92f));
+        _question.AddChild(Text("Znikną oceny, rekordy, zakończenia, kasa i plecak. Ustawienia zostają.", 20, UiKit.Ink, UiKit.Hand, 50f, 92f));
         // "Nie" jest w ramce i dostaje fokus, a oba leżą niżej niż "Wyczyść postęp", więc podwójny klik niczego nie skasuje
         Yes = UiKit.Place(UiKit.Btn("Tak, od nowa", false, onYes), 0f, 0f, 2f, 148f, 224f, 56f);
         No = UiKit.Place(UiKit.Btn("Nie", true, onNo), 0f, 0f, 240f, 148f, 130f, 56f);
@@ -47,7 +47,7 @@ public partial class ResetBox : Control
         Open.Disabled = nothing;
         Open.FocusMode = nothing ? FocusModeEnum.None : FocusModeEnum.All;
         Open.MouseDefaultCursorShape = nothing ? CursorShape.Arrow : CursorShape.PointingHand;
-        _done.Text = done ? "Postęp wyczyszczony. Zaczynasz od Analizy." : "";
+        _done.Text = done ? "Postęp wyczyszczony. Zaczynasz od przyjazdu na uczelnię." : "";
         Swap();
     }
 

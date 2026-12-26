@@ -8,7 +8,7 @@ public partial class ResultScreen : UiScreen
 {
     const float W = 800f, H = 664f, X = 70f, Inner = W - X - 44f, TableY = 220f;
     SheetCard _card = null!;
-    Label _title = null!, _lesson = null!, _note = null!, _quote = null!, _foot = null!;
+    Label _title = null!, _lesson = null!, _note = null!, _quote = null!, _foot = null!, _word = null!;
     VBoxContainer _body = null!;
     GradeMark _grade = null!;
     SignatureLine _sign = null!;
@@ -39,9 +39,11 @@ public partial class ResultScreen : UiScreen
         _body.AddChild(_quote);
         _sign = UiKit.Place(new SignatureLine(), 0f, 0f, W - SignatureLine.W - 40f, 448f, SignatureLine.W, SignatureLine.H);
         _foot = UiKit.Place(UiKit.Lbl("", 22, UiKit.InkSoft), 0f, 0f, X + 2f, 472f, 300f, 66f);
-        _table = UiKit.Place(new ScoreTable(), 0f, 0f, X, TableY, ScoreTable.W, ScoreTable.RowH * 7f);
+        _table = UiKit.Place(new ScoreTable(), 0f, 0f, X, TableY, ScoreTable.W, ScoreTable.RowH * 8f);
         _stamp = UiKit.Place(new StampMark(), 0f, 0f, W - StampMark.W - 30f, 356f, StampMark.W, StampMark.H);
-        foreach (var c in new Control[] { _title, _lesson, _grade, _body, _sign, _foot, _table, _stamp }) _card.AddChild(c);
+        _word = UiKit.Place(UiKit.Lbl("", 24, UiKit.RedPen, UiKit.Hand), 0f, 0f, X + ScoreTable.W + 34f, 214f, W - X - ScoreTable.W - 70f, 136f);
+        _word.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        foreach (var c in new Control[] { _word, _title, _lesson, _grade, _body, _sign, _foot, _table, _stamp }) _card.AddChild(c);
 
         var row = UiKit.Place(new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 0f, 0f, X, H - 92f, Inner, 60f);
         row.AddThemeConstantOverride("separation", 18);
@@ -71,9 +73,12 @@ public partial class ResultScreen : UiScreen
         _body.Visible = _sign.Visible = _foot.Visible = !won;
         _stamp.Visible = won && Results.NewBest;
         _last = cfg.Index >= Levels.All.Length - 1;
+        // po egzaminie średnia decyduje, co powie profesor
+        _word.Visible = won && _last;
+        _word.Text = SaveData.MayStay ? $"Średnia {SaveData.AverageText}. Profesor ma propozycję." : $"Średnia {SaveData.AverageText}. Na etat za mało, na piwo w sam raz.";
         _next.Visible = won;
         _next.Text = _last ? "Dalej" : "Na przerwę";
-        _shop.Visible = !won || _last;
+        _shop.Visible = _again.Visible = !won;       // zaliczone zostaje zaliczone, powtórki nie ma
         _again.Primary = !won;
         _again.QueueRedraw();
 
@@ -87,7 +92,7 @@ public partial class ResultScreen : UiScreen
         int stars = Mathf.Clamp(Results.Stars, 1, 3);
         UiKit.SetFit(_title, cfg.Exam ? "Egzamin zdany" : "Zaliczone", UiKit.HandBold, 42, 480f);
         _grade.Fill(stars == 3 ? "5,0" : stars == 2 ? "4,0" : "3,0", stars);
-        _table.Fill(cfg.Exam ? new[]
+        var rows = cfg.Exam ? new[]
         {
             ("Dobre odpowiedzi", $"{Results.Right} z {ExamState.Count}", false),
             ("Zaglądania do telefonu", $"{Results.Peeks}", false),
@@ -114,6 +119,15 @@ public partial class ResultScreen : UiScreen
             ("Razem", $"{Results.Score}", true),
             ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
             ("Zarobek", $"+{Results.Money} zł", true),
+        } : cfg.Where == Place.Party ? new[]
+        {
+            ("Buchy", $"{Results.Puffs}", false),
+            ("Kubeczki równo do kreski", $"{G.P.Perfect} z {G.P.Want}", false),
+            ("Rozlane", $"{G.P.Spilled}", false),
+            ("Premia za czas", $"{Results.TimeBonus}", false),
+            ("Razem", $"{Results.Score}", true),
+            ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
+            ("Zarobek", $"+{Results.Money} zł", true),
         } : new[]
         {
             ("Buchy", $"{Results.Puffs}", false),
@@ -123,9 +137,13 @@ public partial class ResultScreen : UiScreen
             ("Razem", $"{Results.Score}", true),
             ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
             ("Zarobek", $"+{Results.Money} zł", true),
-        });
+        };
+        var all = new System.Collections.Generic.List<(string, string, bool)>(rows);
+        all.Insert(all.Count - 1, ("Średnia ocen", SaveData.AverageText, SaveData.MayStay));
+        _table.Fill(all.ToArray());
         t.TweenMethod(Callable.From<float>(_table.SetReveal), 0f, (float)_table.Count, 0.95).SetDelay(0.35);
         t.TweenMethod(Callable.From<float>(_grade.SetProgress), 0f, 1f, 0.7).SetDelay(1.1);
+        if (_word.Visible) FadeIn(t, _word, 1.6);
         if (!_stamp.Visible) return;
         _stamp.Scale = new Vector2(1.9f, 1.9f);
         _stamp.RotationDegrees = -9f;
@@ -156,16 +174,25 @@ public partial class ResultScreen : UiScreen
         : reason.StartsWith("Atak kaszlu") ? "Atak kaszlu w miejscu, gdzie słychać kartki."
         : reason;
 
+    /// I dla Wigilii.
+    static string AtParty(string reason) =>
+        reason.StartsWith("Urządzenie") ? "Urządzenie przy ustach zamiast opłatka."
+        : reason.StartsWith("Zachmurzenie") ? "Zachmurzenie duże nad sałatką jarzynową."
+        : reason.StartsWith("Wydech") ? "Wydech prosto w pierniki."
+        : reason.StartsWith("Atak kaszlu") ? "Atak kaszlu w środku kolędy."
+        : reason;
+
     void FillFailed(Tween t, LevelConfig cfg)
     {
-        bool caught = _kind == GamePhase.Caught, pitch = cfg.Where == Place.Pitch, library = cfg.Where == Place.Library;
+        bool caught = _kind == GamePhase.Caught, pitch = cfg.Where == Place.Pitch, library = cfg.Where == Place.Library, party = cfg.Where == Place.Party;
         string note;
         if (caught)
         {
-            UiKit.SetFit(_title, cfg.Exam ? "Egzamin przerwany" : pitch ? "Czerwona kartka" : library ? "Zakaz wstępu do czytelni" : "Uwaga do dzienniczka", UiKit.HandBold, 40, 480f);
+            UiKit.SetFit(_title, cfg.Exam ? "Egzamin przerwany" : pitch ? "Czerwona kartka" : library ? "Zakaz wstępu do czytelni" : party ? "Koniec imprezy" : "Uwaga do dzienniczka", UiKit.HandBold, 40, 480f);
             note = G.S.CaughtReason.Length > 0 ? G.S.CaughtReason : G.S.CaughtLine;
             if (pitch) note = OnPitch(note);
             if (library) note = InLibrary(note);
+            if (party) note = AtParty(note);
         }
         else if (cfg.Exam)
         {
@@ -174,9 +201,11 @@ public partial class ResultScreen : UiScreen
         }
         else
         {
-            UiKit.SetFit(_title, pitch ? "Dzwonek. Koniec meczu." : "Dzwonek. Nie zdążyłeś.", UiKit.HandBold, 40, 480f);
+            UiKit.SetFit(_title, pitch ? "Dzwonek. Koniec meczu." : party ? "Dzwonek. Po Wigilii." : "Dzwonek. Nie zdążyłeś.", UiKit.HandBold, 40, 480f);
             note = G.S.GoalReached
                 ? pitch ? "Cel był zrobiony, ale dym jeszcze wisiał nad bramką." : "Cel był zrobiony, ale dym jeszcze wisiał w powietrzu."
+                : party && G.P.Done < G.P.Want ? $"Podane kubeczki: {G.P.Done} z {G.P.Want}. Sala rozeszła się trzeźwa."
+                : party ? "Wszyscy mają w kubeczkach, tylko vape nieskończony."
                 : $"Cel lekcji wykonany w {(int)(Mathf.Clamp(G.S.Goal, 0f, 1f) * 100f)}%. To za mało na zaliczenie.";
         }
         _note.Text = note;
@@ -198,8 +227,13 @@ public partial class ResultScreen : UiScreen
             _quote.Visible = true;
             _quote.Text = G.L.Tricks == 0 ? "Książka rzucona w regały odciąga ją od lady na dobre kilka sekund." : "Najwięcej da się wciągnąć, gdy wyje ksero albo gdy schyla się po książkę.";
         }
+        else if (party && !caught)
+        {
+            _quote.Visible = true;
+            _quote.Text = "Kolęda to najlepszy moment na buch. Kubeczki lej, gdy opiekun gada, po jednym na raz.";
+        }
         _note.VisibleRatio = 0f;
-        _sign.Fill(cfg.Look.Name, pitch ? "trenera" : library ? "bibliotekarki" : "prowadzącego");
+        _sign.Fill(cfg.Look.Name, pitch ? "trenera" : library ? "bibliotekarki" : party ? "opiekuna roku" : "prowadzącego");
         _foot.Text = $"{(cfg.Exam ? "Punkty z egzaminu" : "Punkty z lekcji")}: {Results.Score}\nZarobek: {Results.Money} zł";
         _grade.Fill("2,0", -1);
 

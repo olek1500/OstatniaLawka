@@ -2,17 +2,13 @@ using Godot;
 
 namespace OstatniaLawka;
 
-/// Stan regulatora na Automatyce. Zapisuje go tylko Regulator.
+/// Stan regulatora na Automatyce. Zapisuje go tylko Regulator. Mechanika jest ukryta: gracz widzi samo zachowanie prowadzącego.
 public sealed class RegulatorState
 {
-    public const int Points = 90;               // próbek na wykresie
     public bool On;
     public float Level;                         // 0..1 jak dobrze prowadzący zna rytm gracza
     public int Streak;                          // ile pisań z rzędu gracz wykorzystał na wdech
-    public readonly float[] Trace = new float[Points];
-    public const float Known = 0.5f;            // od tylu zna rytm: próg na wykresie, komunikat i kwestia prowadzącego
-    public int At;                              // gdzie w Trace trafi następna próbka
-    public int Count;                           // ile próbek już jest
+    public const float Known = 0.5f;            // od tylu zna rytm: próg kwestii prowadzącego i patrzenia prosto na gracza
 
     /// Mnożniki czasu pisania i ostrzeżenia oraz tempa podejrzeń. Poza Automatyką zawsze 1.
     public float Write => On ? Mathf.Lerp(1f, 0.4f, Level) : 1f;
@@ -42,10 +38,9 @@ public sealed class Regulator : IModule
     const int StreakTop = 3;
     const float LongEnough = 0.9f;              // krótsze pisanie (hałas) nie liczy się jako odpuszczone; zasadzka już tak
     const float MinGulp = 0.06f;                // mniejszy łyk to jeszcze nie buch
-    const float Sample = 0.3f;                  // co ile sekund próbka wykresu
 
-    float _from, _writes, _sampleT;
-    bool _used, _told, _gulp;                   // _gulp: trwający wdech trafił w pisanie
+    float _from, _writes;
+    bool _used, _gulp;                   // _gulp: trwający wdech trafił w pisanie
 
     public void Build()
     {
@@ -60,9 +55,9 @@ public sealed class Regulator : IModule
         r.On = cfg.Adaptive;
         r.Lull = false;
         r.Level = 0f;
-        r.Streak = r.At = r.Count = 0;
-        _from = _writes = _sampleT = 0f;
-        _used = _told = _gulp = false;
+        r.Streak = 0;
+        _from = _writes = 0f;
+        _used = _gulp = false;
     }
 
     void OnInhaled(float lung)
@@ -73,9 +68,6 @@ public sealed class Regulator : IModule
         if (!r.On || G.S.Phase != GamePhase.Playing || !counts) return;
         // Mały łyk uczy go mniej niż pełne płuca.
         r.Level = Mathf.Min(1f, r.Level + (Step + StepMore * (Mathf.Min(r.Streak, StreakTop) - 1)) * Mathf.Min(1f, (lung - _from) / 0.8f) * Mode.Learn);
-        if (_told || r.Level < RegulatorState.Known) return;
-        _told = true;
-        Bus.RaiseToast("Zna twój rytm. Odpuść jedno pisanie.");
     }
 
     void OnTeacher(TeacherState from, TeacherState to)
@@ -87,7 +79,7 @@ public sealed class Regulator : IModule
         if (from is not (TeacherState.Writing or TeacherState.Pausing) || to is TeacherState.Writing or TeacherState.Pausing) return;
         r.Lull = false;
         if (_used || _writes < LongEnough) return;
-        if (r.Level > RegulatorState.Known) { r.Lull = true; Bus.RaiseToast("Zgubił twój rytm. Teraz popisze dłużej."); }
+        if (r.Level > RegulatorState.Known) r.Lull = true;
         r.Streak = 0;
         r.Level *= Forget;
     }
@@ -107,11 +99,5 @@ public sealed class Regulator : IModule
             }
         }
         r.Level *= Mathf.Exp(-dt / Tau);
-        _sampleT -= dt;
-        if (_sampleT > 0f) return;
-        _sampleT += Sample;
-        r.Trace[r.At] = r.Level;
-        r.At = (r.At + 1) % RegulatorState.Points;
-        r.Count = Mathf.Min(r.Count + 1, RegulatorState.Points);
     }
 }

@@ -20,6 +20,12 @@ public sealed class TestMode
         _g = g;
         SaveData.ReadOnly = true;
         SaveData.Unlocked = Levels.All.Length;
+        Stock();
+    }
+
+    /// Pełny plecak, także po „Nowa gra”, która zwykle zaczyna od pustego.
+    public void Stock()
+    {
         Inventory.Money = Cash;
         foreach (var it in Inventory.Shop) Inventory.Set(it.Id, it.Max);
     }

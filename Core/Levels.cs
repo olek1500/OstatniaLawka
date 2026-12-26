@@ -10,7 +10,7 @@ public sealed record LevelConfig
 {
     public int Index;                           // kolejność lekcji, od 0
     public int Set;                             // wystrój sali, głos i pula pytań, 0..4
-    public Place Where;                         // sala, boisko albo czytelnia
+    public Place Where;                         // sala, boisko, czytelnia albo Wigilia
     public bool Inspector;                      // po jednej trzeciej lekcji przychodzi hospitant
     public bool Adaptive;                       // prowadzący uczy się rytmu gracza (Regulator)
     public string Subject = "", Tagline = "";
@@ -108,7 +108,7 @@ public static class Levels
             Talks = new[] { ("Panie doktorze, a gdzie jest slajd ósmy?", "A był siódmy?"), ("Czy to się zawsze zgadza?", "Na papierze tak."), ("Pan ma dwa różne buty.", "Układ niejednorodny. Dalej.") },
             Says = new[] { ("spozniony", "O, dzień dobry. To ja się spóźniłem?"), ("kartkowka", "Karteczki! Mam pytania... gdzieś.") },
             Voice = "entropia", CaughtLines = new[] { "To nie jest para wodna. Znam się na parze.", "Aha! Czyli to nie ja przypaliłem.", "Proces nieodwracalny, proszę pana." } },
-        new() { Index = 5, Set = 3, Subject = "Automatyka", Tagline = "Prowadzący uczy się twojego rytmu, a z tyłu siada hospitacja.", Inspector = true, Adaptive = true,
+        new() { Index = 5, Set = 3, Subject = "Automatyka", Tagline = "Na suficie czujnik dymu, a z tyłu siada hospitacja.", Inspector = true, Adaptive = true,
             Duration = 110, GainPerPuff = 0.165f, WriteMin = 5.4f, WriteMax = 8.4f, TellTime = 1f, TurnTime = 0.45f, ScanMin = 1.5f, ScanMax = 2.7f,
             FakeChance = 0.3f, WalkChance = 0.22f, WalkSpeed = 1.45f, Snitch = true,
             Signature = "czujnik", Events = new[] { ("prad", 1f), ("telefon", 0.8f), ("radiowezel", 0.8f), ("odpowiedz", 0.8f), ("golab", 0.6f), ("pytanie", 0.6f) },
@@ -121,7 +121,22 @@ public static class Levels
             Talks = new[] { ("Będzie przerwa?", "Przerwa nie jest zdefiniowana."), ("Mógłby pan mówić wolniej?", "Mógłbym. Dalej.") },
             Says = new[] { ("telefon", "Obcy sygnał. Proszę wyłączyć nadajnik."), ("prad", "Obiekt stracił zasilanie. Czekamy."), ("golab", "Obiekt latający. Zidentyfikowany.") },
             Voice = "sprzezenie", CaughtLines = new[] { "Wykryto zakłócenie. Wyłączam obiekt.", "Alarm potwierdzony. Proszę opuścić obiekt.", "Pętla zamknięta. Drzwi też zaraz będą." } },
-        new() { Index = 6, Set = 4, Subject = "Egzamin komisyjny", Tagline = "Pusty test ABCD. Odpowiedzi są tylko w telefonie.", Exam = true,
+        new() { Index = 6, Set = 4, Where = Place.Party, Subject = "Wigilia klasowa", Tagline = "Ławki złączone w jeden stół. Dolewaj z termosu i dymaj.",
+            Duration = 115, GainPerPuff = 0.21f, WriteMin = 5.5f, WriteMax = 8.6f, TellTime = 0.95f, TurnTime = 0.5f, ScanMin = 1.6f, ScanMax = 2.7f,
+            FakeChance = 0.25f, WalkChance = 0.6f, WalkSpeed = 1.3f, SuspicionMul = 1.05f, SmokeDecayMul = 1.1f,
+            Signature = OstatniaLawka.Party.Id, Events = new[] { ("koleda", 1.3f), ("prad", 0.8f), ("golab", 0.7f), ("przeciag", 0.7f), ("radiowezel", 0.5f) },
+            Look = new("dr Barszcz", C("7d2130"), C("f1ede2"), C("37322f"), C("6d665d"), HairStyle.Side, false, true, false, false),
+            Board = new[] { "Wesołych Świąt!", "barszcz   uszka   pierniki", "sesja: 7 stycznia", "o sesji dziś nie mówimy" },
+            ScanLines = new[] { "Jak miło. Wszyscy siedzą i nikt nie pisze.", "Kto przyniósł sałatkę? Proszę się nie przyznawać.", "Widzę kompot. Dużo kompotu.",
+                "Proszę częstować się piernikiem. Jest z zeszłego roku.", "Karp przeprasza. Nie dojechał.", "Prezentów nie ma. Są zaliczenia. Też nie dla wszystkich.",
+                "Rodzinna atmosfera. Ktoś już się obraził.", "Kolędy po dwudziestej. Teraz jest piętnasta." },
+            SuspectLines = new[] { "Czemu ta herbata nie paruje, a pan tak?", "Bardzo wesoły ten kompot.", "Termos już trzeci raz pusty? Herbata wciąga." },
+            Talks = new[] { ("Panie doktorze, a prezent dla roku?", "Kolokwium przełożone. Na wcześniej."), ("Pan też był kiedyś studentem?", "Podobno. Świadkowie nie żyją."),
+                ("A co pan robi w święta?", "Sprawdzam państwa prace. Płaczę przy karpiu."), ("Dostaniemy dzień rektorski?", "Dostaną państwo opłatek."),
+                ("Mogę mieć życzenie?", "Można. Trójka to też spełnienie marzeń."), ("Smakuje panu barszcz?", "Nazwisko zobowiązuje.") },
+            Says = new[] { ("prad", "Nastrój. Mamy świeczki? Nie wolno nam mieć świeczek."), ("golab", "O, niespodziewany gość. Jest wolne krzesło."), (OstatniaLawka.Party.Id, "Jeszcze ostatnia ławka. Idę z opłatkiem.") },
+            Voice = "barszcz", CaughtLines = new[] { "Herbatka z prądem? No to pan nas oświecił.", "Zwierzęta dziś mówią. Pan niech lepiej milczy.", "Miało być sianko pod obrusem. Nie dym." } },
+        new() { Index = 7, Set = 4, Subject = "Egzamin komisyjny", Tagline = "Pusty test ABCD. Odpowiedzi są tylko w telefonie.", Exam = true,
             Duration = 110, GainPerPuff = 0.1f, WriteMin = 3f, WriteMax = 5.6f, TellTime = 0.5f, TurnTime = 0.36f, ScanMin = 1.8f, ScanMax = 3.2f,
             FakeChance = 0.35f, WalkChance = 0.4f, WalkSpeed = 1.5f, Snitch = true,
             Events = new[] { ("telefon", 1f), ("pytanie", 1f), ("kartkowka", 0.9f), ("prad", 0.8f), ("golab", 0.6f) },
@@ -136,6 +151,8 @@ public static class Levels
             Voice = "komisja", CaughtLines = new[] { "Arkusz poproszę. I to spod ławki też.", "Pan już skończył. Tylko jeszcze o tym nie wie.", "Zobaczymy się. Niestety dla pana." } },
     };
 
+    public static LevelConfig Party => System.Array.Find(All, l => l.Where == Place.Party)!;
+
     /// Pięć lat później: przy tablicy stoi gracz (scena końcowa).
     public static readonly LevelConfig Later = new()
     {
@@ -147,7 +164,7 @@ public static class Levels
     public static readonly LevelConfig[] Credits =
     {
         Page("Ostatnia Ławka", "pomysł: Olek", "kod: Claude i rój agentów", "dźwięk: Antoni, freesound i wzory", "kreda: na życzenie bez dźwięku"),
-        Page("Wystąpili", "dr Całka i prof. Tensor", "dr inż. Entropia, dr hab. Sprzężenie", "prof. Komisja, pani Krysia z kotem", "oraz gołąb jako on sam"),
+        Page("Wystąpili", "dr Całka i prof. Tensor", "dr inż. Entropia, dr hab. Sprzężenie", "dr Barszcz, prof. Komisja, pani Krysia z kotem", "oraz gołąb jako on sam"),
         Page("Nagrania z freesound.org", "kaszel: joedeshon (CC BY 4.0)", "awaria prądu: TheBuilder15 (CC BY 4.0)", "drzwi: PNMCarrieRailfan (CC BY-NC 4.0)", "przycięte i wyrównane, reszta to CC0"),
         Page("Podziękowania", "śpiochowi, że się nie obudził", "kapusiowi, że w końcu zdał", "czujnikowi dymu za cierpliwość", "Tobie, że dosiedziałeś do dzwonka"),
     };
