@@ -210,11 +210,16 @@ public partial class AudioDirector
     }
 
     /// Koniec scenki, także przerwanej. Pętle milkną same, bo TickScenes przestaje je podtrzymywać.
-    void CloseScenes() => _cloakOn = _rideOn = _otherBoss = false;
+    void CloseScenes()
+    {
+        _cloakOn = _rideOn = _otherBoss = false;
+        _place = NightPlace.None;
+    }
 
     void CutParty()
     {
         CloseScenes();
+        CutNight();
         foreach (var l in new[] { _pour, _feast, _carol, _motor, _tyres }) { l.Target = 0f; l.Cut(); }
         _perfectWas = 0;
         _thermosOut = false;

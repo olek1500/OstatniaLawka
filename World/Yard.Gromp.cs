@@ -165,7 +165,7 @@ public partial class Yard
     {
         _can.Root.Visible = Stocked && Errand(_act) && !_eyes;
         _canOnRide.Root.Visible = Stocked && !Errand(_act);
-        _glow.Visible = _act is YardAct.Leave or YardAct.Gulp;
+        _glow.Visible = _act is YardAct.Leave or YardAct.Gulp || Woken(_act);
     }
 
     /// Pstryk: gaz i parę kropel z puszki. Potem zadowolony wydech.

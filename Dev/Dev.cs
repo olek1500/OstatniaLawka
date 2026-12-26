@@ -47,7 +47,7 @@ public sealed partial class Dev
 
     public void Frame(float dt)
     {
-        if (_final) { RunSave(); RunExam(); RunParty(); RunTerm(); RunFinales(); RunArrival(); _g.GetTree().Quit(); _final = false; return; }
+        if (_final) { RunSave(); RunExam(); RunParty(); RunTerm(); RunFinales(); RunGufer(); RunArrival(); _g.GetTree().Quit(); _final = false; return; }
         if (_shots != null) ShotFrame();
         else if (_bot > 0) BotFrame();
     }
@@ -451,6 +451,7 @@ public sealed partial class Dev
         SaveData.DebugGrades(2, 2, 2, 2, 2, 2, 2, 2);
         Choose(1); Finish("zostaje", 1 << (int)EndingKind.Zastepstwo);
         Choose(2); Finish("piwo", 1 << (int)EndingKind.Piwo);
+        Pub(2); Finish("wodka", 1 << (int)EndingKind.Wytrzezwialka);
         Keys(); _g.PlayFinale(EndingKind.Zastepstwo); Finish("bez wyboru", 1 << (int)EndingKind.Zastepstwo);
         Keys(); _g.PlayFinale(EndingKind.Rzucilem); Finish("rzucilem", 1 << (int)EndingKind.Rzucilem);
         void Check(string what, bool ok) => GD.Print($"{(ok ? "OK  " : "BLAD")} {what} (faza={G.S.Phase}, {G.F.Big})");
@@ -718,6 +719,7 @@ public sealed partial class Dev
         _list.Add(("7_zdany_slabo", () => { Semester(2, 1, 1, 3, 1, 2, 1); Exam(8, true); }, 4f));
         _list.Add(("6_xmenu", () => { Keys(); Semester(3, 2, 2, 3, 2, 3, 2, 3); SaveData.Endings = 1; SaveData.Finished = true; _g.ToMenu(); }, 2.5f));
         ArrivalShots();
+        GuferShots();
         foreach (int tenth in new[] { 31, 51, 78, 109, 127, 149, 169, 185, 196, 209, 224, 238, 247 })
             _list.Add(($"kapus_kadr_{tenth:000}", () =>
             {

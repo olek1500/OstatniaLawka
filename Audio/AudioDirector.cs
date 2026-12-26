@@ -167,6 +167,7 @@ public partial class AudioDirector : Node3D, IModule
         Bus.Inspector += OnInspector;
         HookLibrary();
         HookParty();
+        Bus.FinaleCue += OnNightCue;
     }
 
     public override void _ExitTree()
@@ -209,6 +210,7 @@ public partial class AudioDirector : Node3D, IModule
         Bus.Inspector -= OnInspector;
         UnhookLibrary();
         UnhookParty();
+        Bus.FinaleCue -= OnNightCue;
     }
 
     static void BuildBuses()
@@ -353,6 +355,7 @@ public partial class AudioDirector : Node3D, IModule
         _pub = NewLoop(null, NewFlat(AmbientBus), 1.3f, 1.8f);
         LibraryLoops();
         PartyLoops();
+        NightLoops();
         _evLoops = new[] { _phone, _crackle, _gale, _murmur, _fan, _hiss, _boil, _copier };
         _phone.Position = PhonePos;
         _crackle.Position = Layout.SpeakerPos;
@@ -454,6 +457,7 @@ public partial class AudioDirector : Node3D, IModule
         Long(SynthPitch.PubLoop, _pub);
         One(SynthPitch.Mugs, w => _mugs = w);
         RenderLibrary(Long, (make, set) => One(make, set), (n, make) => Bank(n, make));
+        RenderNight(Long, (make, set) => One(make, set), (n, make) => Bank(n, make));
 
         int next = -1;
         void Work()
@@ -1385,6 +1389,7 @@ public partial class AudioDirector : Node3D, IModule
         TickExam(s, dt);
         TickFinale(s);
         TickParty(s);
+        TickNight(dt);
         TickCues(dt);
         _teacherVoice.Tick(dt, s.TeacherHead);
         _studentVoice.Tick(dt, _studentAt);
@@ -1488,7 +1493,7 @@ public partial class AudioDirector : Node3D, IModule
         _gustT -= dt;
         if (_gustT <= 0f) { _gustGoal = R(0.3f, 1f); _gustT = R(2.5f, 6f); }
         _gust = MeshKit.Damp(_gust, _gustGoal, 0.6f, dt);
-        if (s.Phase == GamePhase.Shop || _pubOn || _rideOn)
+        if (s.Phase == GamePhase.Shop || _pubOn || _rideOn || _place != NightPlace.None)
         {
             _windIn.Target = _windOut.Target = _room.Target = _hum.Target = 0f;
             return;

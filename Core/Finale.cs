@@ -23,7 +23,7 @@ public partial class Finale : Node3D, IModule
 
     static readonly string[] PalNames = { "Kumpela", "Śpioch", "Obrończyni", "Kapuś" };   // numery jak w PubRoom.Say
 
-    static string TitleOf(EndingKind k) => k switch { EndingKind.Zastepstwo => "Zastępstwo", EndingKind.Rzucilem => "Rzuciłem", _ => "Na piwo" };
+    static string TitleOf(EndingKind k) => k switch { EndingKind.Zastepstwo => "Zastępstwo", EndingKind.Rzucilem => "Rzuciłem", EndingKind.Wytrzezwialka => "Wytrzeźwiałka", _ => "Nowy vape" };
 
     public Camera3D Cam = null!;
     internal Game G_ = null!;
@@ -87,6 +87,7 @@ public partial class Finale : Node3D, IModule
         _script = null;
         Calm();
         ComeInside();
+        NightOver();
         _choiceLeft = _wait = 0f;
         _picked = 0;
         _skip = _skipSeen = false;
@@ -226,7 +227,7 @@ public partial class Finale : Node3D, IModule
         var (yaw, pitch) = Aim(_at, _lookGoal);
         _yaw = Follow(_yaw, ref _yawV, _yaw + Mathf.Wrap(yaw - _yaw, -180f, 180f), _camRate * 1.3f, dt);
         _pitch = Follow(_pitch, ref _pitchV, pitch, _camRate * 1.3f, dt);
-        _roll = Follow(_roll, ref _rollV, 0f, 4f, dt);
+        _roll = Follow(_roll, ref _rollV, _tilt + _dizzy * 5f * Mathf.Sin(_time * 0.9f), 4f, dt);
         _fov = Follow(_fov, ref _fovV, _fovGoal, _camRate, dt);
         _sway = Mathf.MoveToward(_sway, 1f, dt);
 
@@ -235,7 +236,7 @@ public partial class Finale : Node3D, IModule
         _walked += gone;
         float bob = Mathf.Clamp(speed / 1.4f, 0f, 1f), foot = _walked / 0.62f * Mathf.Pi, zoom = _sway * _fov / 50f;
         PlaceCamera(new Vector3(0.008f * _sway * Mathf.Sin(_time * 0.61f), 0.006f * _sway * Mathf.Sin(_time * 0.87f + 1f) - 0.020f * bob * Mathf.Abs(Mathf.Sin(foot)), 0f),
-            0.22f * zoom * Mathf.Sin(_time * 0.53f), 0.16f * zoom * Mathf.Sin(_time * 0.79f + 2f), 0.35f * bob * Mathf.Sin(foot));
+            0.22f * zoom * Mathf.Sin(_time * 0.53f) + _dizzy * 2.6f * Mathf.Sin(_time * 1.3f), 0.16f * zoom * Mathf.Sin(_time * 0.79f + 2f) + _dizzy * 1.7f * Mathf.Sin(_time * 1.9f + 1f), 0.35f * bob * Mathf.Sin(foot));
     }
 
     void PlaceCamera(Vector3 shift, float yaw, float pitch, float roll)
@@ -268,7 +269,8 @@ public partial class Finale : Node3D, IModule
         _fov = _fovGoal;
         (_yaw, _pitch) = Aim(_at, _lookGoal);
         _atV = Vector3.Zero;
-        _yawV = _pitchV = _rollV = _fovV = _roll = 0f;
+        _yawV = _pitchV = _rollV = _fovV = 0f;
+        _roll = _tilt;
     }
 
     /// Kamera idzie po podłodze przez podane punkty, patrząc tam, gdzie kazał ostatni Shot.
@@ -594,7 +596,7 @@ public partial class Finale : Node3D, IModule
         foreach (float t in Table()) yield return t;
     }
 
-    /// Knajpa. Wszystko, co się przez semestr działo, wychodzi przy stole.
+    /// Knajpa. Wszystko, co się przez semestr działo, wychodzi przy stole. Potem przychodzi Gufer i reszta zależy od gracza.
     IEnumerable<float> Table()
     {
         Calm();
@@ -631,12 +633,7 @@ public partial class Finale : Node3D, IModule
         yield return 2f;
         yield return You("Idźcie. Tu nikt nie patrzy, to żadna zabawa.") + 0.2f;
         yield return Pal(3, "Ja mogę popatrzeć.");
-        _musicGoal = 1f;
-        Shot(pub.Seat + new Vector3(0f, 0.08f, 0.12f), pub.Look, 58f, 0.7f);
-        Hush();
-        yield return 2.6f;
-        foreach (float t in Dark(1.6f)) yield return t;
-        foreach (float t in Credits("Etat poczeka. Znajomi nie.")) yield return t;
+        foreach (float t in Stronger()) yield return t;
     }
 
     // ================= 3. rzuciłem =================
@@ -680,6 +677,7 @@ public partial class Finale : Node3D, IModule
         Hush();
         G_.Pub.Stage(false);
         Bus.RaiseFinaleCue("knajpa_stop");
+        NightOver();
         G_.Students.StageCast(false, false, false);
         G_.Teacher.Stage(TeacherStage.Off);
         G_.Room.SetDoor(false);

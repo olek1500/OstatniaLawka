@@ -313,7 +313,7 @@ public static class YardShop
     // ================= ropucha =================
 
     /// Siedzi przodem do +z, stopami na y = 0, szeroka na ok. 1,7. Sama rzeźba: niczym nie rusza i nic nie mówi.
-    static void Toad(ClassroomProps.Batch b, Transform3D at)
+    internal static void Toad(ClassroomProps.Batch b, Transform3D at)
     {
         const float glow = 0.16f;
         Material skin = Lit(Skin, glow), dark = Lit(SkinDark, glow), belly = Lit(Belly, glow), ink = MeshKit.Mat(new Color("1a1d18"), 0.25f);
