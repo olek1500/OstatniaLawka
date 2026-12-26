@@ -12,7 +12,7 @@ public partial class PartyRoom : Node3D, IModule
     const float SipTime = 1.7f, SipDelay = 0.25f;
     // Kubeczek w prawej dłoni: oś wzdłuż kciuka, dno po stronie małego palca.
     static readonly Transform3D CupHeld = new(new Basis(Vector3.Up, Vector3.Left, Vector3.Back), V(0.052f, -0.050f, -0.040f));
-    static readonly Vector3 PlayerFace = Layout.PlayerEye;
+    Vector3 PlayerFace => _net ? _netFace : Layout.PlayerEye;
 
     sealed class Guest
     {
@@ -174,8 +174,9 @@ public partial class PartyRoom : Node3D, IModule
 
     // ================= kubeczki =================
 
-    static bool HasCup(int who)
+    bool HasCup(int who)
     {
+        if (_net) return (_netLent >> who & 1) == 0;
         foreach (var c in G.P.Queue) if (c.On && c.Who == who) return false;
         foreach (var c in G.P.Out) if (c.On && c.Who == who) return false;
         return true;
@@ -183,6 +184,7 @@ public partial class PartyRoom : Node3D, IModule
 
     void PoseCups()
     {
+        if (_net) { NetCups(); return; }
         var p = G.P;
         for (int i = 0; i < _queue.Length; i++)
         {

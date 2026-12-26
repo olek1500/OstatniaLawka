@@ -92,10 +92,10 @@ public partial class AudioDirector
         {
             int last = 0;
             for (int i = 0; i < p.Queue.Length; i++) if (p.Queue[i].On) last = i;
-            At(Pick(_cupSlide), PartyPlan.CupAt[last], -11f, R(1.12f, 1.24f), 1f);              // pusty sunie lżej
+            At(Pick(_cupSlide), PartyPlan.Place * PartyPlan.CupAt[last], -11f, R(1.12f, 1.24f), 1f);              // pusty sunie lżej
             return;
         }
-        At(Pick(_cupSlide), PartyPlan.CupAt[0], -5f, R(0.92f, 1f), 1f);
+        At(Pick(_cupSlide), PartyPlan.Place * PartyPlan.CupAt[0], -5f, R(0.92f, 1f), 1f);
         foreach (var c in p.Out) if (c.On && c.T <= 0f) Later(0.78f, _cupTap[_rng.Next(2)], PartyPlan.GuestCup(c.Who), -5f, R(0.94f, 1.08f), 1.6f, false);
         bool line = p.Perfect > _perfectWas;
         _perfectWas = p.Perfect;
@@ -105,7 +105,7 @@ public partial class AudioDirector
     void OnCupSpilled()
     {
         if (_burst > BurstLimit || !Feasting) return;
-        At(_spill, PartyPlan.CupAt[0], -3f, R(0.96f, 1.05f), 1f);
+        At(_spill, PartyPlan.Place * PartyPlan.CupAt[0], -3f, R(0.96f, 1.05f), 1f);
     }
 
     /// Kto przy stole właśnie się odzywa: ten, kto wypił, ten, kto podaje kubeczek, albo rozmówca opiekuna.
@@ -147,15 +147,19 @@ public partial class AudioDirector
         else if (_evOn && _ev == "radiowezel") talk *= 0.6f;
         _feast.Target = FeastGain * talk;
         _pour.Target = play && p.Pouring ? 0.55f : 0f;
-        if (p.Pouring) _pour.Pitch = 0.80f + 0.70f * p.Fill;
+        if (p.Pouring)
+        {
+            _pour.Pitch = 0.80f + 0.70f * p.Fill;
+            _pour.Position = PartyPlan.Place * (PartyPlan.CupAt[0] + new Vector3(0f, PartyPlan.CupH, 0f));
+        }
         if (!play) { _thermosOut = false; _taskWas = p.Task; return; }
 
-        if (!_thermosOut && p.Raise > 0.12f) { _thermosOut = true; At(_slosh, PartyPlan.Thermos, -9f, R(0.96f, 1.05f), 1f); }
+        if (!_thermosOut && p.Raise > 0.12f) { _thermosOut = true; At(_slosh, PartyPlan.Place * PartyPlan.Thermos, -9f, R(0.96f, 1.05f), 1f); }
         else if (p.Raise < 0.05f) _thermosOut = false;
 
         if (p.Task == PartyTask.Share && _taskWas != PartyTask.Share)
         {
-            var hand = s.TeacherPos.Lerp(Layout.PlayerEye, 0.5f) with { Y = 1.15f };
+            var hand = s.TeacherPos.Lerp(PartyPlan.Place * Layout.PlayerEye, 0.5f) with { Y = 1.15f };
             Later(0.55f, _wafer, hand, -3f, 1f, 1.2f, false);                                  // łamie się z graczem
             Later(1.05f, _wafer, hand, -7f, 1.16f, 1.2f, false);
         }

@@ -201,7 +201,9 @@ public partial class OnlineRoom : Node3D
         _partner=-1;
         if (link.Match.Special)
         {
-            _game.ResetFor(Levels.All[_playingLevel] with {Online=true,Duration=LessonMatch.Duration});
+            var special = Levels.All[_playingLevel] with {Online=true,Duration=LessonMatch.Duration};
+            if (_playingLevel==LessonMatch.Eve) special = special with {Duration=LessonMatch.ETime,GainPerPuff=1f/link.Match.EPuffNeed};
+            _game.ResetFor(special);
             _game.Hud.Visible=false;
             _game.Hud.Online=true;
             _game.Hud.HideWindow();
@@ -255,7 +257,7 @@ public partial class OnlineRoom : Node3D
     void ArrangeHud(ClassLink link)
     {
         var m = link.Match;
-        bool student = !link.Teacher, library = _playingLevel == 2;
+        bool student = !link.Teacher, library = _playingLevel == 2 || _playingLevel == LessonMatch.Eve;
         static void Wrap(Label? label, float ay, float x, float bottom, float width, float height)
         {
             if (label == null) return;

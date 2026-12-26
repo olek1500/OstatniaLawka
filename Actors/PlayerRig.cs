@@ -580,7 +580,7 @@ public partial class PlayerRig : Node3D, IModule
             float part = _ventMass * dt / _ventTime;
             if (_ventT <= 0f || _lung - part < 0.01f) { part = _lung; _ventT = 0f; }
             float gone = 1f - _ventT / _ventTime;
-            Release(part, 1f, _ventTube ? _camT * TubeTip + Position + s.CameraForward * (0.5f * gone) : s.MouthPos + s.CameraForward * 0.08f);
+            Release(part, 1f, _ventTube ? Transform * (_camT * TubeTip) + s.CameraForward * (0.5f * gone) : s.MouthPos + s.CameraForward * 0.08f);
             return;
         }
 
@@ -779,7 +779,7 @@ public partial class PlayerRig : Node3D, IModule
             }
             case GamePhase.Caught:
             {
-                var a = AimAt(_camT.Origin, G.S.TeacherHead - Position);
+                var a = AimAt(_camT.Origin, Transform.AffineInverse() * G.S.TeacherHead);
                 if (_catchPhone && _phaseT < GlanceTime) a = new Vector2(Mathf.Lerp(a.X, Mathf.Clamp(a.X, -20f, 20f), 0.6f), Mathf.Min(a.Y, WritePitch));
                 if (G.B.On) a = PitchCaught(a);
                 _yaw.Step(Mathf.Clamp(a.X, -130f, 130f), 17f, 0.5f, dt);
@@ -788,7 +788,7 @@ public partial class PlayerRig : Node3D, IModule
             }
             case GamePhase.TimeUp:
             {
-                var a = AimAt(_camT.Origin, (G.B.On ? G.S.TeacherHead : ClockPos) - Position);   // na boisku koniec ogłasza trener
+                var a = AimAt(_camT.Origin, Transform.AffineInverse() * (G.B.On ? G.S.TeacherHead : ClockPos));   // na boisku koniec ogłasza trener
                 float w = _phaseT < 0.35f ? 1.5f : 5.5f;
                 _yaw.Step(a.X, w, 0.8f, dt);
                 _pitch.Step(a.Y, w, 0.75f, dt);
@@ -861,10 +861,10 @@ public partial class PlayerRig : Node3D, IModule
         Cam.Transform = _camT;
         Cam.Fov = _pose.Fov;
 
-        // Position jest zerem poza multiplayerem, gdzie cały rig stoi przy innej ławce
-        s.CameraPos = _pose.Pos + Position;
-        s.CameraForward = -rot.Z;
-        s.MouthPos = _camT * MouthLocal + Position;
+        // Transform jest jednostkowy poza multiplayerem, gdzie cały rig stoi przy innej ławce albo z innej strony stołu
+        s.CameraPos = Transform * _pose.Pos;
+        s.CameraForward = Transform.Basis * -rot.Z;
+        s.MouthPos = Transform * (_camT * MouthLocal);
     }
 
     CamPose SeatPose()

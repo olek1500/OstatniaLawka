@@ -505,7 +505,7 @@ internal sealed partial class ClassLink : IDisposable
         if (m.Stage != LessonMatch.Phase.Lobby)
         {
             if(m.Level == 2) m.StacksPack(b,SpecialAt);
-            else if(m.Level == LessonMatch.Eve) m.EvePack(b,SpecialAt);
+            else if(m.Level == LessonMatch.Eve) m.EvePack(b,SpecialAt,seat);
             else if(m.Level == 3) m.FieldPack(b,SpecialAt);
             else
             {
@@ -528,10 +528,10 @@ internal sealed partial class ClassLink : IDisposable
             bool mine = open || i == seat;
             b[k] = (byte)p.Peer;
             b[k + 1] = (byte)((p.Caught ? 1 : 0) | (p.Done ? 2 : 0));
-            b[k + 2] = p.Flags;
+            b[k + 2] = m.Level == LessonMatch.Eve ? m.EveFlags(i,seat) : p.Flags;
             Put(b, k + 3, p.Yaw * 100f);
             b[k + 5] = (byte)(sbyte)Math.Clamp(MathF.Round(p.Pitch), -90f, 90f);
-            b[k + 6] = Unit(p.Lung, 255f);
+            b[k + 6] = m.Level == LessonMatch.Eve && !open && seat == Lecturer ? (byte)0 : Unit(p.Lung, 255f);
             b[k + 7] = mine ? Unit(p.Goal, 255f) : (byte)0;
             b[k + 8] = mine ? Unit(p.Cloud, 255f) : (byte)0;
             b[k + 9] = p.Mark;
