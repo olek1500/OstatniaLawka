@@ -59,8 +59,8 @@ public sealed class Dev
 
     void Play(int level) { Keys(); Mode.Now = Difficulty.Normal; _g.StartLevel(level); Sim(3f); _g.SetPhase(GamePhase.Playing); Sim(0.5f); }
 
-    /// Numery lekcji w testach: 0 Analiza, 1 Mechanika, 2 WF, 3 Termodynamika, 4 Automatyka, 5 Egzamin.
-    const int Wf = 2, Auto = 4, Last = 5;
+    /// Numery lekcji w testach: 0 Analiza, 1 Mechanika, 2 Biblioteka, 3 WF, 4 Termodynamika, 5 Automatyka, 6 Egzamin.
+    const int Lib = 2, Wf = 3, Auto = 5, Last = 6;
 
     // ---------- egzamin ----------
     /// Trzyma telefon, aż przyjdzie odpowiedź na bieżące pytanie.
@@ -141,6 +141,20 @@ public sealed class Dev
         }
     }
 
+    /// Czytelnia: czeka, aż bibliotekarka zajmie się tym, czym trzeba; sama z siebie albo od razu.
+    void Busy(LibTask t)
+    {
+        if (t == LibTask.Look) _g.Desk.DebugForce(t);
+        for (int f = 0; f < 60 * 40 && G.L.Task != t; f++) { G.S.Suspicion = 0f; _g.Step(1f / 60f); }
+    }
+
+    /// Bierze książkę z regalika i rzuca tam, gdzie patrzy.
+    void Toss()
+    {
+        G.In.Tube = true; Sim(0.8f);
+        Keys(); _g.Step(1f / 60f);
+    }
+
     /// Obraca głowę gracza o tyle stopni w prawo od tablicy.
     void Aim(float yaw)
     {
@@ -214,6 +228,8 @@ public sealed class Dev
         G.S.Suspicion = 1f; _g.Step(1f / 60f); Sim(1f); Check("WF: zlapany", G.S.Phase == GamePhase.Caught); _g.ToMenu();
         Play(1); Check("po WF wraca sala", !G.B.On && _g.Room.Visible && _g.Students.Visible && _g.Teacher.Visible); _g.ToMenu();
 
+        RunLibrary(Check);
+
         // hospitacja
         Play(Auto); G.S.TimeLeft = Inspection.Arrive * G.Level.Duration + 1f;
         Check("hospitacja: przed jedna trzecia nikogo nie ma", !G.H.Here);
@@ -243,7 +259,69 @@ public sealed class Dev
         Keys(); for (int f = 0; f < 5; f++) Calm();
         Check($"regulator: wdech puszczony dopiero po ostrzezeniu tez sie liczy ({G.R.Level:0.00})", G.S.Teacher == TeacherState.Pausing && G.R.Level > 0.05f && G.R.Streak == 1);
         Play(Auto); Check("regulator: nowa lekcja zaczyna od zera", G.R.Level == 0f && G.R.Count < 10); _g.ToMenu();
-        Play(3); Learn(2); Check("regulator: tylko na Automatyce", !G.R.On && G.R.Level == 0f && G.R.Write == 1f && G.R.Tell == 1f && G.R.Sharp == 1f); _g.ToMenu();
+        Play(Auto - 1); Learn(2); Check("regulator: tylko na Automatyce", !G.R.On && G.R.Level == 0f && G.R.Write == 1f && G.R.Tell == 1f && G.R.Sharp == 1f); _g.ToMenu();
+    }
+
+    /// Biblioteka: hałas, wzrok zza regałów, rzuty i to, czy bibliotekarka nie wchodzi w meble.
+    void RunLibrary(Action<string, bool> check)
+    {
+        var l = G.L;
+        void Calm(float seconds) { for (float t = 0f; t < seconds; t += 1f / 60f) { G.S.Suspicion = 0f; _g.Step(1f / 60f); } }
+        bool Wait(LibTask t, float limit) { for (float x = 0f; x < limit && l.Task != t; x += 1f / 60f) { G.S.Suspicion = 0f; _g.Step(1f / 60f); } return l.Task == t; }
+
+        Play(Lib);
+        check("biblioteka: sala z regalami, prowadzacy z lekcji schowany", l.On && _g.Room.Visible && !_g.Teacher.Visible && l.Books == Mode.Books && G.S.Teacher == TeacherState.Writing);
+        Keys(inhale: true); while (G.S.Lung < 0.5f) Calm(1f / 60f); float quiet = l.Noise;
+        while (G.S.Lung < 0.95f) Calm(1f / 60f); float loud = l.Noise;
+        check($"biblioteka: pol pluc = {quiet:0.00} halasu, pelne = {loud:0.00}", quiet < 0.12f && loud is > 0.22f and < 0.5f);
+        Play(Lib); _g.Events.Force("ksero"); while (G.EventWarn > 0f) Calm(1f / 60f); Calm(0.2f); Keys(inhale: true); while (G.S.Lung < 0.95f) Calm(1f / 60f);
+        check($"biblioteka: przy ksero bulgotania nie slychac ({l.Noise:0.00})", l.Noise < 0.02f);
+        Play(Lib); Bus.RaiseNoise(1f, "cough"); bool up = Wait(LibTask.Look, 3f);
+        check($"biblioteka: na kaszel podnosi glowe (halas {l.Noise:0.00})", up && G.S.Teacher == TeacherState.Scanning);
+        Play(Lib); Bus.RaiseNoise(1f, "cough"); Bus.RaiseNoise(1f, "cough"); bool hunt = Wait(LibTask.Hunt, 0.2f), stare = Wait(LibTask.Stare, 12f);
+        float near = new Vector2(G.S.TeacherPos.X - Layout.PlayerDesk.X, G.S.TeacherPos.Z - Layout.PlayerDesk.Z).Length();
+        bool gone = Wait(LibTask.Back, 4f), work = Wait(LibTask.Stamp, 14f);
+        check($"biblioteka: dwa kaszle ja przywoluja, staje {near:0.0} m od lawki i wraca do pieczatek", hunt && stare && near < 1.2f && gone && work && G.S.Phase == GamePhase.Playing);
+
+        // rzut w regały
+        Play(Lib); Aim(38f); Toss(); int left = l.Books;
+        float worst = 0f, lured = 0f; bool fetch = Wait(LibTask.Fetch, 2f);
+        for (int f = 0; f < 60 * 20 && l.Lured; f++) { G.S.Suspicion = 0f; _g.Step(1f / 60f); worst = Mathf.Max(worst, G.S.Watch); lured += 1f / 60f; }
+        check($"biblioteka: rzut odciaga ja na {lured:0.0} s, wzrok na graczu najwyzej {worst:0.00}", fetch && left == Mode.Books - 1 && l.Tricks == 1 && lured is > 3f and < 12f && worst < 0.2f);
+        Play(Lib); _g.Desk.DebugForce(LibTask.Hunt); Calm(0.6f); Aim(38f); Toss(); check("biblioteka: rzut zawraca ja w polowie drogi", Wait(LibTask.Fetch, 2f));
+        Play(Lib); Bus.RaiseBookThrown(new Vector3(0f, 1.5f, 1f), new Vector3(0f, 2.4f, -9f)); Sim(1f);
+        check($"biblioteka: trafiona bibliotekarka idzie do gracza (podejrzenia {G.S.Suspicion:0.00})", l.Task == LibTask.Hunt && G.S.Suspicion > 0.3f);
+        Play(Lib); while (G.S.CameraForward.Y > -0.35f) { G.In.Look = new Vector2(0f, 20f); _g.Step(1f / 60f); } Keys(); Toss(); Sim(0.6f);
+        check($"biblioteka: ksiazka rzucona pod nogi nie wabi, tylko halasuje ({l.Noise:0.00})", l.Task != LibTask.Fetch && l.Noise > 0.3f);
+        Play(Lib); for (int i = 0; i < 8; i++) { Aim(0f); Toss(); Calm(0.5f); }
+        check($"biblioteka: ksiazki sie koncza ({l.Books})", l.Books == 0 && G.S.Phase == GamePhase.Playing);
+
+        // między regałami nie widzi gracza
+        int blind = 0; const int tries = 6;
+        for (int i = 0; i < tries; i++) { Play(Lib); _g.Desk.DebugForce(LibTask.Carry); if (Wait(LibTask.Shelve, 20f)) { Calm(0.6f); if (G.S.Gaze < 0.05f) blind++; } }
+        check($"biblioteka: ukladajac ksiazki nie widzi gracza ({blind} z {tries})", blind == tries);
+
+        // cała droga, jaką może przejść, omija meble
+        Play(Lib); float body = 9f; var way = new List<Vector3>(); var rng = new Random(3);
+        for (int i = 0; i < 400; i++)
+        {
+            Vector3 a = LibraryPlan.Spot(new Vector3((float)rng.NextDouble() * 7f - 3.5f, 0f, (float)rng.NextDouble() * 9f - 4.5f)), b = LibraryPlan.Spot(new Vector3((float)rng.NextDouble() * 7f - 3.5f, 0f, (float)rng.NextDouble() * 9f - 4.5f));
+            LibraryPlan.Route(a, b, way);
+            foreach (var p in way)
+            {
+                for (float t = 0f; t <= 1f; t += 0.05f)
+                {
+                    var q = a.Lerp(p, t);
+                    foreach (var k in LibraryPlan.Blocks)
+                        body = Mathf.Min(body, new Vector2(Mathf.Max(0f, Mathf.Max(k.Min.X - q.X, q.X - k.Max.X)), Mathf.Max(0f, Mathf.Max(k.Min.Z - q.Z, q.Z - k.Max.Z))).Length());
+                }
+                a = p;
+            }
+        }
+        check($"biblioteka: sciezki omijaja meble o co najmniej {body:0.00} m", body > 0.2f);
+        G.S.Suspicion = 1f; _g.Step(1f / 60f); Sim(1.6f);
+        check($"biblioteka: zlapany, bibliotekarka stoi przy lawce ({G.S.TeacherPos.DistanceTo(new Vector3(-2.28f, 0f, 2.98f)):0.00} m)", G.S.Phase == GamePhase.Caught && G.S.TeacherPos.DistanceTo(new Vector3(-2.28f, 0f, 2.98f)) < 0.05f); _g.ToMenu();
+        Play(1); check("po bibliotece wraca zwykla sala", !l.On && _g.Teacher.Visible && G.S.Gaze < 0.01f); _g.ToMenu();
     }
 
     /// Przechodzi wszystkie zakończenia do menu i drukuje, czy każde się domyka.
@@ -282,9 +360,20 @@ public sealed class Dev
         for (int i = 0; i < 5; i++) { f.SetValue("wyniki", $"rekord{i}", best[i]); f.SetValue("wyniki", $"gwiazdki{i}", stars[i]); }
         f.Save(path);
         SaveData.Load(path);
-        bool ok = SaveData.Unlocked == 5 && SaveData.Best(0) == 687 && SaveData.Best(1) == 903 && SaveData.Best(2) == 0 && SaveData.Best(3) == 914 && SaveData.Stars(3) == 3
-            && SaveData.Best(4) == 0 && Inventory.Money == 22 && SaveData.EndingsSeen == 1 && !SaveData.Seen(EndingKind.Piwo);
-        GD.Print($"{(ok ? "OK  " : "BLAD")} stary zapis: odblokowane={SaveData.Unlocked} rekordy={SaveData.Best(0)},{SaveData.Best(1)},{SaveData.Best(2)},{SaveData.Best(3)} zakonczenia={SaveData.EndingsSeen}");
+        bool ok = SaveData.Unlocked == 6 && SaveData.Best(0) == 687 && SaveData.Best(1) == 903 && SaveData.Best(2) == 0 && SaveData.Best(3) == 0 && SaveData.Best(4) == 914 && SaveData.Stars(4) == 3
+            && SaveData.Best(5) == 0 && Inventory.Money == 22 && SaveData.EndingsSeen == 1 && !SaveData.Seen(EndingKind.Piwo);
+        GD.Print($"{(ok ? "OK  " : "BLAD")} stary zapis: odblokowane={SaveData.Unlocked} rekordy={SaveData.Best(0)},{SaveData.Best(1)},{SaveData.Best(2)},{SaveData.Best(3)},{SaveData.Best(4)} zakonczenia={SaveData.EndingsSeen}");
+        DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(path));
+
+        // zapis sprzed biblioteki: 6 lekcji, zaliczony WF
+        f = new ConfigFile();
+        f.SetValue("gra", "wersja", 2);
+        f.SetValue("gra", "odblokowane", 4);
+        for (int i = 0; i < 3; i++) { f.SetValue("wyniki", $"rekord{i}", 500 + i); f.SetValue("wyniki", $"gwiazdki{i}", i + 1); }
+        f.Save(path);
+        SaveData.Load(path);
+        ok = SaveData.Unlocked == 5 && SaveData.Best(1) == 501 && SaveData.Best(2) == 0 && SaveData.Stars(2) == 0 && SaveData.Best(3) == 502 && SaveData.Stars(3) == 3 && SaveData.Best(4) == 0;
+        GD.Print($"{(ok ? "OK  " : "BLAD")} zapis sprzed biblioteki: odblokowane={SaveData.Unlocked} rekordy={SaveData.Best(0)},{SaveData.Best(1)},{SaveData.Best(2)},{SaveData.Best(3)},{SaveData.Best(4)}");
         DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(path));
 
         // reset postępu (tryb testowy nie dotyka pliku gracza) i tryby trudności
@@ -330,7 +419,7 @@ public sealed class Dev
 
     void BuildShots()
     {
-        SaveData.Unlocked = 6;
+        SaveData.Unlocked = 7;
         Inventory.Set(ItemId.Tube, 1); Inventory.Set(ItemId.Pellets, 5); Inventory.Set(ItemId.Pouches, 3); Inventory.Money = 180;
         _list.Add(("01_menu", () => { Keys(); _g.ToMenu(); }, 2.5f));
         _list.Add(("01_tryb_latwy", () => { Keys(); Mode.Now = Difficulty.Easy; _g.ToMenu(); _g.Hud.Menu.DebugMode(); }, 1.2f));
@@ -342,30 +431,30 @@ public sealed class Dev
         _list.Add(("04_wdech", () => { Play(0); Keys(inhale: true); }, 1.6f));
         _list.Add(("05_chmura", () => { Play(0); Keys(inhale: true); Sim(2.2f); Keys(exhale: true); }, 0.9f));
         _list.Add(("06_skan_dym", () => { Play(1); Keys(inhale: true); Sim(2.2f); Keys(exhale: true); Sim(0.8f); Keys(); _g.Teacher.DebugForce(TeacherState.Scanning); }, 0.9f));
-        _list.Add(("07_schylony", () => { Play(3); Keys(duck: true); }, 1.0f));
-        _list.Add(("08_macha", () => { Play(3); Keys(inhale: true); Sim(2.2f); Keys(exhale: true); Sim(0.9f); Keys(fan: true); }, 0.7f));
-        _list.Add(("09_spacer", () => { Play(4); _g.Teacher.DebugForce(TeacherState.Walking); }, 2.4f));
-        _list.Add(("10_kapus", () => { Play(4); G.In.Look = new Vector2(300, 0); _g.Step(1f / 60f); Keys(); _g.Students.DebugSnitch(); }, 1.2f));
+        _list.Add(("07_schylony", () => { Play(4); Keys(duck: true); }, 1.0f));
+        _list.Add(("08_macha", () => { Play(4); Keys(inhale: true); Sim(2.2f); Keys(exhale: true); Sim(0.9f); Keys(fan: true); }, 0.7f));
+        _list.Add(("09_spacer", () => { Play(5); _g.Teacher.DebugForce(TeacherState.Walking); }, 2.4f));
+        _list.Add(("10_kapus", () => { Play(5); G.In.Look = new Vector2(300, 0); _g.Step(1f / 60f); Keys(); _g.Students.DebugSnitch(); }, 1.2f));
         _list.Add(("11_okno", () => { Play(1); G.In.WindowPressed = true; _g.Step(1f / 60f); Keys(); G.In.Look = new Vector2(-560, 0); _g.Step(1f / 60f); Keys(); }, 1.2f));
         _list.Add(("12_zlapany", () => { Play(Last); G.S.Suspicion = 0.999f; Keys(inhale: true); Sim(0.5f); _g.Teacher.DebugForce(TeacherState.Scanning); }, 1.15f));
         _list.Add(("13_uwaga", () => { }, 2.5f));
         // Stały czas od wykrycia, bez pomijania biegu przez DebugForce(Catching).
         void Chase(int level) { Play(level); _g.SetPhase(GamePhase.Caught); }
-        _list.Add(("13a_sprint", () => Chase(5), 1.15f));
-        _list.Add(("13b_blysk", () => Chase(5), 1.5f));
-        _list.Add(("13c_bez_okularow", () => Chase(3), 1.5f));
+        _list.Add(("13a_sprint", () => Chase(6), 1.15f));
+        _list.Add(("13b_blysk", () => Chase(6), 1.5f));
+        _list.Add(("13c_bez_okularow", () => Chase(4), 1.5f));
         _list.Add(("14_wygrana", () => { Play(0); G.S.Goal = 1f; G.S.GoalReached = true; G.S.Score = 640; }, 4f));
-        _list.Add(("15_dzwonek", () => { Play(3); G.S.TimeLeft = 0.1f; }, 4f));
+        _list.Add(("15_dzwonek", () => { Play(4); G.S.TimeLeft = 0.1f; }, 4f));
         _list.Add(("16_pauza", () => { Play(1); _g.SetPhase(GamePhase.Paused); }, 0f));
-        for (int l = 1; l < 6; l++)
+        for (int l = 1; l < Levels.All.Length; l++)
         {
             int lv = l;
-            _list.Add(($"2{lv}_poziom", () => { Play(lv); _g.Teacher.DebugForce(TeacherState.Scanning); Sim(0.5f); Bus.RaiseTeacherSaid(G.Level.ScanLines[1]); }, 0.4f));
+            _list.Add(($"2{lv}_poziom", () => { Play(lv); if (G.L.On) _g.Desk.DebugForce(LibTask.Look); else _g.Teacher.DebugForce(TeacherState.Scanning); Sim(0.5f); Bus.RaiseTeacherSaid(G.Level.ScanLines[1]); }, 0.4f));
         }
         (string id, int level, float after, float look)[] ev =
         {
-            ("telefon", 0, 1.6f, 200), ("pytanie", 0, 2f, 100), ("spozniony", 0, 2.6f, 250), ("radiowezel", 3, 1.5f, 100), ("przeciag", 3, 0.7f, 0), ("prad", 4, 2f, 0),
-            ("golab", 1, 2.5f, -560), ("kartkowka", 3, 4f, 100), ("slajdy", 1, 3f, 0), ("czajnik", 3, 3f, -200), ("czujnik", 4, 2f, 0), ("odpowiedz", 4, 2f, 0),
+            ("telefon", 0, 1.6f, 200), ("pytanie", 0, 2f, 100), ("spozniony", 0, 2.6f, 250), ("radiowezel", 4, 1.5f, 100), ("przeciag", 4, 0.7f, 0), ("prad", 5, 2f, 0),
+            ("golab", 1, 2.5f, -560), ("kartkowka", 4, 4f, 100), ("slajdy", 1, 3f, 0), ("czajnik", 4, 3f, -200), ("czujnik", 5, 2f, 0), ("odpowiedz", 5, 2f, 0),
         };
         foreach (var e in ev)
         {
@@ -373,9 +462,9 @@ public sealed class Dev
             _list.Add(($"3_{x.id}", () => { Play(x.level); _g.Events.Force(x.id); while (G.EventWarn > 0f) _g.Step(1f / 60f); G.In.Look = new Vector2(x.look, 0); _g.Step(1f / 60f); Keys(); }, x.after));
         }
         _list.Add(("3_zslajdy_dym", () => { Play(1); _g.Events.Force("slajdy"); Sim(2.5f); Keys(inhale: true); Sim(2.3f); Keys(exhale: true); Sim(0.9f); Keys(); }, 0.6f));
-        _list.Add(("4_spluwka", () => { Play(4); G.In.Look = new Vector2(330, 0); _g.Step(1f / 60f); Keys(); G.In.Tube = true; }, 0.8f));
-        _list.Add(("4_ogluszony", () => { Play(4); G.In.Look = new Vector2(300, 0); _g.Step(1f / 60f); Keys(); for (int i = 0; i < 12; i++) if (_g.Students.IsSnitch(i)) { _g.Students.HitByPellet(i); break; } }, 1.6f));
-        _list.Add(("4_saszetka", () => { Play(4); G.In.PouchPressed = true; _g.Step(1f / 60f); Keys(); }, 0.5f));
+        _list.Add(("4_spluwka", () => { Play(5); G.In.Look = new Vector2(330, 0); _g.Step(1f / 60f); Keys(); G.In.Tube = true; }, 0.8f));
+        _list.Add(("4_ogluszony", () => { Play(5); G.In.Look = new Vector2(300, 0); _g.Step(1f / 60f); Keys(); for (int i = 0; i < 12; i++) if (_g.Students.IsSnitch(i)) { _g.Students.HitByPellet(i); break; } }, 1.6f));
+        _list.Add(("4_saszetka", () => { Play(5); G.In.PouchPressed = true; _g.Step(1f / 60f); Keys(); }, 0.5f));
         _list.Add(("5_sklepik", () => { Keys(); Inventory.Money = 180; _g.OpenShop(2); }, 2.5f));
         _list.Add(("5_sklepik_wybor", () => { Bus.RaiseUiShopHover(ItemId.Tube); }, 1f));
         // Zakończenia: czas liczony od początku sceny, 1 = zostaje, 2 = idzie na piwo.
@@ -427,6 +516,27 @@ public sealed class Dev
         Ours("8c_nasi_biegna", PitchPhase.OurRun, true, 1.8f); Ours("8c_nasi_strzal", PitchPhase.OurShot, true, 0.3f); Ours("8c_nasi_gol_1", PitchPhase.OurGoal, true, 0.9f); Ours("8c_nasi_gol_2", PitchPhase.OurGoal, true, 2.1f); Ours("8c_nasi_pudlo", PitchPhase.OurMiss, false, 0.7f);
         _list.Add(("8c_nasi_zoom", () => { Play(Wf); _g.Match.DebugOurs(true); Until(PitchPhase.OurGoal); }, 1.4f));
         _list.Add(("8_wygrana", () => { Play(Wf); Mode.Now = Difficulty.Hard; G.B.Saves = 5; G.B.Conceded = 1; G.B.Scored = 2; G.S.Goal = 1f; G.S.GoalReached = true; G.S.Score = 720; }, 4f));
+        // biblioteka
+        _list.Add(("b_intro", () => { Keys(); _g.StartLevel(Lib); }, 1.8f));
+        _list.Add(("b_lawka", () => Play(Lib), 1.5f));
+        _list.Add(("b_regaly", () => { Play(Lib); Aim(28f); }, 0.5f));
+        _list.Add(("b_ksero", () => { Play(Lib); _g.Events.Force("ksero"); Aim(-18f); }, 4f));
+        _list.Add(("b_buch", () => { Play(Lib); Keys(inhale: true); Sim(2.2f); Keys(exhale: true); }, 0.8f));
+        _list.Add(("b_patrzy", () => { Play(Lib); G.L.Noise = 0.6f; Busy(LibTask.Look); }, 0.6f));
+        _list.Add(("b_siega", () => { Play(Lib); G.In.Tube = true; }, 0.24f));
+        _list.Add(("b_celuje", () => { Play(Lib); Aim(34f); G.In.Tube = true; }, 1f));
+        _list.Add(("b_leci", () => { Play(Lib); Aim(34f); Toss(); }, 0.3f));
+        _list.Add(("b_idzie", () => { Play(Lib); Aim(34f); Toss(); }, 2.6f));
+        _list.Add(("b_podnosi", () => { Play(Lib); Aim(34f); Toss(); Busy(LibTask.Pick); }, 0.55f));
+        _list.Add(("b_niesie", () => { Play(Lib); _g.Desk.DebugForce(LibTask.Carry); Aim(12f); }, 1.8f));
+        _list.Add(("b_uklada", () => { Play(Lib); _g.Desk.DebugForce(LibTask.Carry); Busy(LibTask.Shelve); Aim(24f); }, 0.6f));
+        _list.Add(("b_halas", () => { Play(Lib); _g.Desk.DebugForce(LibTask.Hunt); }, 1.8f));
+        _list.Add(("b_stoi", () => { Play(Lib); _g.Desk.DebugForce(LibTask.Hunt); Busy(LibTask.Stare); }, 0.9f));
+        _list.Add(("b_obchod", () => { Play(Lib); _g.Desk.Lap(); }, 3.4f));
+        _list.Add(("b_zlapany_a", () => { Play(Lib); Keys(inhale: true); Sim(0.6f); G.S.Suspicion = 1f; _g.SetPhase(GamePhase.Caught); }, 0.9f));
+        _list.Add(("b_zlapany", () => { Play(Lib); Keys(inhale: true); Sim(0.6f); G.S.Suspicion = 1f; _g.SetPhase(GamePhase.Caught); }, 1.5f));
+        _list.Add(("b_zlapany_wynik", () => { }, 3f));
+        _list.Add(("b_wygrana", () => { Play(Lib); G.L.Tricks = 2; G.L.Books = 2; G.S.Goal = 1f; G.S.GoalReached = true; G.S.Score = 690; }, 4f));
         _list.Add(("9_wchodzi", () => { Visit(InspectStep.Enter); Aim(60f); }, 1.6f));
         _list.Add(("9_notuje", () => { Visit(InspectStep.Notes); Aim(88f); }, 0.8f));
         _list.Add(("9_patrzy", () => { Visit(InspectStep.Watch); Aim(88f); }, 0.6f));
@@ -444,7 +554,7 @@ public sealed class Dev
         _list.Add(("7_zlapany_wynik", () => { }, 3f));
         _list.Add(("7_oblany", () => Exam(4, true), 4f));
         _list.Add(("7_zdany", () => Exam(8, true), 4f));
-        _list.Add(("6_xmenu", () => { Keys(); SaveData.Endings = 1; SaveData.Unlocked = 6; _g.ToMenu(); }, 2.5f));
+        _list.Add(("6_xmenu", () => { Keys(); SaveData.Endings = 1; SaveData.Unlocked = 7; _g.ToMenu(); }, 2.5f));
         if (_only != null) _list.RemoveAll(x => !Array.Exists(_only.Split(','), o => x.name.StartsWith(o)));
         DirAccess.MakeDirRecursiveAbsolute(_shots!);
     }
@@ -559,9 +669,100 @@ public sealed class Dev
         }
     }
 
+    /// Czytelnik: wciąga po cichu, przy ksero do pełna, a gdy bibliotekarka idzie do niego albo długo siedzi za ladą, rzuca książkę w regały.
+    /// Na słabszym poziomie bulgocze, rzuca rzadziej i gorzej celuje.
+    sealed class ReaderBot
+    {
+        public float Skill;
+        readonly Game _g;
+        float _react, _hold, _target, _calm, _still;
+        bool _danger, _throwing;
+        Vector3 _aim;
+        public ReaderBot(Game g) => _g = g;
+
+        public void Think(float dt)
+        {
+            var s = G.S;
+            var l = G.L;
+            Keys();
+            bool away = s.Teacher == TeacherState.Distracted && s.Watch < 0.1f;
+            bool now = (s.Teacher != TeacherState.Writing && !away) || s.Mod.Crowd > 0f || (G.Event is { Good: false } && G.EventWarn is > 0f and < 1.2f);
+            if (now != _danger) { _react += dt; if (_react > Mathf.Lerp(0.42f, 0.2f, Skill)) { _danger = now; _react = 0f; } } else _react = 0f;
+            _calm = _danger || l.Lured ? 0f : _calm + dt;
+
+            bool masked = s.Mod.NoiseMask > 0.5f;
+            if (s.Lung <= 0.01f && !s.Inhaling) { _target = Mathf.Lerp(G.Rand(0.45f, 1f), G.Rand(0.60f, 0.78f), Skill); _hold = Skill > 0.5f ? G.Rand(0.8f, 2.2f) : G.Rand(0f, 1.2f); }
+            float full = masked && Skill > 0.3f ? 0.95f : _target;
+
+            if (_throwing || WantsThrow(s, l)) { Throw(dt); return; }
+            if (_danger)
+            {
+                if (s.BreathHeld > 3.9f) { G.In.Duck = true; G.In.Exhale = s.Duck > 0.5f; }
+                return;
+            }
+            if (s.Exhaling && s.Lung > 0.01f) { G.In.Exhale = true; return; }
+            if (s.Lung > 0.05f && !s.Inhaling && s.VapeRaise < 0.5f) { G.In.Exhale = s.BreathHeld >= _hold; return; }
+            if (s.Smoke > Mathf.Lerp(0.5f, 0.28f, Skill)) { G.In.Fan = true; return; }
+            if (!s.GoalReached && s.Lung < full && (l.Noise < Mathf.Lerp(0.95f, 0.42f, Skill) || masked)) G.In.Inhale = true;
+        }
+
+        bool WantsThrow(GameState s, LibraryState l)
+        {
+            if (l.Books == 0 || l.Lured || s.VapeRaise > 0.05f || s.Watch > 0.15f) { _still = 0f; return false; }
+            // dym wisi, a pieczątka właśnie zamilkła: ostatnia chwila, żeby ją odciągnąć
+            if (Skill > 0.3f && s.Smoke > 0.25f && l.Task == LibTask.Tell && l.Time > Mathf.Lerp(0.45f, 0.2f, Skill) && l.Time < 0.6f * l.Length && Find()) return _throwing = true;
+            if (s.Lung > 0.05f || s.GoalReached) { _still = 0f; return false; }
+            bool coming = l.Task is LibTask.Hunt or LibTask.Round;
+            bool chance = Skill > 0.3f && s.Teacher == TeacherState.Writing && _calm > Mathf.Lerp(3.2f, 1.6f, Skill) && s.TimeLeft < G.Level.Duration - 12f * (l.Lent - l.Books + 1);
+            _still = coming || chance ? _still + 1f / 60f : 0f;
+            if (_still < Mathf.Lerp(0.9f, 0.35f, Skill) || !Find()) return false;
+            _throwing = true;
+            return true;
+        }
+
+        /// Szuka rzutu, po którym książka spadnie daleko od ławki, i trochę chybia.
+        bool Find()
+        {
+            float best = -1f;
+            for (int i = 0; i < 24; i++)
+            {
+                float yaw = G.Rand(8f, 62f), pitch = G.Rand(-8f, 22f);
+                var f = Dir(yaw, pitch);
+                var hit = LibraryPlan.Fly(G.S.CameraPos, PlayerRig.BookVelocity(f), G.S.TeacherPos);
+                float far = new Vector2(hit.Rest.X - Layout.PlayerDesk.X, hit.Rest.Z - Layout.PlayerDesk.Z).Length();
+                if (hit.Kind is BookHit.Boss or BookHit.Student || far < 3f || far + hit.Rest.X < best) continue;
+                best = far + hit.Rest.X;
+                float miss = Mathf.Lerp(6f, 1.5f, Skill);
+                _aim = Dir(yaw + G.Rand(-miss, miss), pitch + G.Rand(-miss, miss) * 0.5f);
+            }
+            return best > 0f;
+        }
+
+        static Vector3 Dir(float yaw, float pitch)
+        {
+            float y = Mathf.DegToRad(yaw), p = Mathf.DegToRad(pitch);
+            return new Vector3(Mathf.Sin(y) * Mathf.Cos(p), Mathf.Sin(p), -Mathf.Cos(y) * Mathf.Cos(p));
+        }
+
+        void Throw(float dt)
+        {
+            var f = G.S.CameraForward;
+            float yaw = Mathf.RadToDeg(Mathf.Wrap(Mathf.Atan2(_aim.X, -_aim.Z) - Mathf.Atan2(f.X, -f.Z), -Mathf.Pi, Mathf.Pi)), pitch = Mathf.RadToDeg(Mathf.Asin(_aim.Y) - Mathf.Asin(f.Y));
+            float most = Mathf.Lerp(90f, 220f, Skill) * dt;
+            G.In.Look = new Vector2(Mathf.Clamp(yaw, -most, most), -Mathf.Clamp(pitch, -most, most)) / _g.Player.MouseSensitivity;
+            _still += dt;
+            if (G.S.Watch > 0.15f) { G.In.Duck = true; _throwing = false; _still = 0f; return; }      // za późno, odkłada
+            bool set = Mathf.Abs(yaw) + Mathf.Abs(pitch) < 1.5f && G.L.Raise > 0.95f;
+            G.In.Tube = !set;
+            if (!set && _still < 4f) return;
+            _throwing = false;
+            _still = 0f;
+        }
+    }
+
     readonly List<string> _log = new();
     readonly float[] _skills = { 0f, 0.5f, 1f };
-    int _si, _lv, _n, _won, _caught, _time, _puffs, _nodes0;
+    int _si, _lv, _n, _won, _caught, _time, _puffs, _nodes0, _tricks, _visits;
     float _left, _susp, _stars;
 
     /// Kilka lekcji na klatkę, żeby kolejka QueueFree miała kiedy się opróżnić.
@@ -585,10 +786,11 @@ public sealed class Dev
         var bot = new Bot { Skill = _skills[_si] };
         var student = new ExamBot { Skill = _skills[_si] };
         var keeper = new KeeperBot { Skill = _skills[_si] };
+        var reader = new ReaderBot(_g) { Skill = _skills[_si] };
         float peak = 0;
         for (int f = 0; f < 60 * 140 && G.S.Phase is GamePhase.Intro or GamePhase.Playing; f++)
         {
-            if (G.S.Phase == GamePhase.Playing) { if (G.X.On) student.Think(1f / 60f); else if (G.B.On) keeper.Think(1f / 60f); else bot.Think(1f / 60f); }
+            if (G.S.Phase == GamePhase.Playing) { if (G.X.On) student.Think(1f / 60f); else if (G.B.On) keeper.Think(1f / 60f); else if (G.L.On) reader.Think(1f / 60f); else bot.Think(1f / 60f); }
             _g.Step(1f / 60f);
             var s = G.S;
             peak = Mathf.Max(peak, s.Suspicion);
@@ -596,6 +798,7 @@ public sealed class Dev
             if (float.IsNaN(s.Smoke + s.Suspicion + s.Gaze + s.Lung) || s.Lung < -0.001f || s.Lung > 1.001f || s.Gaze is < 0 or > 1.001f || s.Smoke is < 0 or > 1.001f)
                 throw new Exception($"Zły stan: poziom {_lv} próba {_n} lung={s.Lung} gaze={s.Gaze} dym={s.Smoke}");
         }
+        if (G.L.On) { _tricks += G.L.Tricks; _visits += G.L.Visits; }
         if (G.R.On && G.S.Phase == GamePhase.Caught) _endLevel += G.R.Level;
         _susp += peak; _puffs += G.X.On ? G.X.Right : G.S.Puffs;
         if (G.S.Phase == GamePhase.Won) { _won++; _left += G.S.TimeLeft; _stars += Results.Stars; }
@@ -605,8 +808,8 @@ public sealed class Dev
         if (++_n < _bot) return;
         string why = "";
         foreach (var (r, c) in _why) why += $" [{c}x {r}]";
-        _log.Add($"skill={_skills[_si]:0.0} poziom={_lv + 1}  wygrane={100f * _won / _bot:0}%  zlapany={100f * _caught / _bot:0}%  czas={100f * _time / _bot:0}%  {(G.X.On ? "dobrych" : "buchy")}={(float)_puffs / _bot:0.0}  zapas={(_won > 0 ? _left / _won : 0):0}s  szczyt={_susp / _bot:0.00}  gwiazdki={(_won > 0 ? _stars / _won : 0):0.0}{Tuning()}{why}");
-        _n = _won = _caught = _time = _puffs = 0; _left = _susp = _stars = 0; _why.Clear();
+        _log.Add($"skill={_skills[_si]:0.0} poziom={_lv + 1}  wygrane={100f * _won / _bot:0}%  zlapany={100f * _caught / _bot:0}%  czas={100f * _time / _bot:0}%  {(G.X.On ? "dobrych" : "buchy")}={(float)_puffs / _bot:0.0}  zapas={(_won > 0 ? _left / _won : 0):0}s  szczyt={_susp / _bot:0.00}  gwiazdki={(_won > 0 ? _stars / _won : 0):0.0}{Tuning()}{(G.L.On ? $"  rzuty={(float)_tricks / _bot:0.0}  wizyty={(float)_visits / _bot:0.0}" : "")}{why}");
+        _n = _won = _caught = _time = _puffs = _tricks = _visits = 0; _left = _susp = _stars = 0; _why.Clear();
         if (_just < 0 && ++_lv < Levels.All.Length) return;
         _lv = Math.Max(0, _just); _si++;
     }

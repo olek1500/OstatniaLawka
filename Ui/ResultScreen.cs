@@ -105,6 +105,15 @@ public partial class ResultScreen : UiScreen
             ("Razem", $"{Results.Score}", true),
             ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
             ("Zarobek", $"+{Results.Money} zł", true),
+        } : cfg.Where == Place.Library ? new[]
+        {
+            ("Buchy", $"{Results.Puffs}", false),
+            ("Poszła po książkę", G.L.Tricks == 1 ? "raz" : $"{G.L.Tricks} razy", false),
+            ("Premia za ryzyko", $"{Results.RiskBonus}", false),
+            ("Premia za czas", $"{Results.TimeBonus}", false),
+            ("Razem", $"{Results.Score}", true),
+            ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
+            ("Zarobek", $"+{Results.Money} zł", true),
         } : new[]
         {
             ("Buchy", $"{Results.Puffs}", false),
@@ -139,15 +148,24 @@ public partial class ResultScreen : UiScreen
         : reason.StartsWith("Atak kaszlu") ? "Atak kaszlu, i to nie od biegania."
         : reason;
 
+    /// To samo dla biblioteki.
+    static string InLibrary(string reason) =>
+        reason.StartsWith("Urządzenie") ? "Urządzenie przy ustach na oczach bibliotekarki."
+        : reason.StartsWith("Zachmurzenie") ? "Zachmurzenie duże między regałami."
+        : reason.StartsWith("Wydech") ? "Wydech prosto w lekturę obowiązkową."
+        : reason.StartsWith("Atak kaszlu") ? "Atak kaszlu w miejscu, gdzie słychać kartki."
+        : reason;
+
     void FillFailed(Tween t, LevelConfig cfg)
     {
-        bool caught = _kind == GamePhase.Caught, pitch = cfg.Where == Place.Pitch;
+        bool caught = _kind == GamePhase.Caught, pitch = cfg.Where == Place.Pitch, library = cfg.Where == Place.Library;
         string note;
         if (caught)
         {
-            UiKit.SetFit(_title, cfg.Exam ? "Egzamin przerwany" : pitch ? "Czerwona kartka" : "Uwaga do dzienniczka", UiKit.HandBold, 40, 480f);
+            UiKit.SetFit(_title, cfg.Exam ? "Egzamin przerwany" : pitch ? "Czerwona kartka" : library ? "Zakaz wstępu do czytelni" : "Uwaga do dzienniczka", UiKit.HandBold, 40, 480f);
             note = G.S.CaughtReason.Length > 0 ? G.S.CaughtReason : G.S.CaughtLine;
             if (pitch) note = OnPitch(note);
+            if (library) note = InLibrary(note);
         }
         else if (cfg.Exam)
         {
@@ -175,8 +193,13 @@ public partial class ResultScreen : UiScreen
             _quote.Visible = true;
             _quote.Text = $"Wynik meczu {G.B.Scored}:{G.B.Conceded}, obrony: {G.B.Saves}. Najwięcej czasu na buch jest, gdy piłka jest daleko albo atakują nasi.";
         }
+        else if (library && !caught)
+        {
+            _quote.Visible = true;
+            _quote.Text = G.L.Tricks == 0 ? "Książka rzucona w regały odciąga ją od lady na dobre kilka sekund." : "Najwięcej da się wciągnąć, gdy wyje ksero albo gdy schyla się po książkę.";
+        }
         _note.VisibleRatio = 0f;
-        _sign.Fill(cfg.Look.Name, pitch ? "trenera" : "prowadzącego");
+        _sign.Fill(cfg.Look.Name, pitch ? "trenera" : library ? "bibliotekarki" : "prowadzącego");
         _foot.Text = $"{(cfg.Exam ? "Punkty z egzaminu" : "Punkty z lekcji")}: {Results.Score}\nZarobek: {Results.Money} zł";
         _grade.Fill("2,0", -1);
 

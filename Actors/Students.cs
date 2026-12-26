@@ -71,6 +71,7 @@ public partial class Students : Node3D, IModule
     float _stunT, _stunSay;                             // sekundy od trafienia
 
     // zdarzenia losowe
+    Actor[] _readerCast = Array.Empty<Actor>();          // komu dzwoni telefon w czytelni: tam nie ma prawej kolumny ławek
     Actor[] _phoneCast = Array.Empty<Actor>(), _askCast = Array.Empty<Actor>(), _late = Array.Empty<Actor>();
     Actor? _phoneBy, _askBy, _walker;
     float _phoneT, _phoneFor, _askT, _askFor, _pointLeft, _darkT;
@@ -128,6 +129,7 @@ public partial class Students : Node3D, IModule
         BuildRookie();
 
         _phoneCast = new[] { dj, plaid, curly, tour };
+        _readerCast = new[] { tour, bun };
         _askCast = new[] { plaid, dj, tour };
         tour.Screen = curly.Screen = _snitchStandIn.Screen = _buddy.Screen = true;
         plaid.Yawn = 0; bun.Yawn = 1; dj.Yawn = 2; _buddy.Yawn = 3;
@@ -182,6 +184,7 @@ public partial class Students : Node3D, IModule
         _stunT = 0f;
 
         StageCast(true, true, false);
+        if (cfg.Where == Place.Library) foreach (var a in _all) if (a.Pos.X > 1f) a.M.Visible = false;   // tam stoją regały
         _phoneBy = _askBy = _walker = null;
         _pointLeft = _darkT = 0f;
         _latePos = Layout.DoorPos;
@@ -299,7 +302,7 @@ public partial class Students : Node3D, IModule
     /// Komuś dzwoni telefon. Zwraca, gdzie jest głowa winnego.
     public Vector3 StartPhone(float seconds)
     {
-        _phoneBy ??= Draw(_phoneCast, _askBy);
+        _phoneBy ??= Draw(G.L.On ? _readerCast : _phoneCast, _askBy);
         _phoneT = 0f;
         _phoneFor = Mathf.Max(0.5f, seconds);
         return _phoneAt = _phoneBy == null ? Layout.DoorPos : HeadRest(_phoneBy);

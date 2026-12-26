@@ -161,6 +161,7 @@ public partial class AudioDirector : Node3D, IModule
         Bus.Pitch += OnPitch;
         Bus.KeeperJumped += OnKeeperJumped;
         Bus.Inspector += OnInspector;
+        HookLibrary();
     }
 
     public override void _ExitTree()
@@ -199,6 +200,7 @@ public partial class AudioDirector : Node3D, IModule
         Bus.Pitch -= OnPitch;
         Bus.KeeperJumped -= OnKeeperJumped;
         Bus.Inspector -= OnInspector;
+        UnhookLibrary();
     }
 
     static void BuildBuses()
@@ -339,7 +341,8 @@ public partial class AudioDirector : Node3D, IModule
         _whiz = NewLoop(null, NewSpace(AmbientBus, 2.5f), 16f, 20f);
         _pub = NewLoop(null, NewFlat(AmbientBus), 1.3f, 1.8f);
         _pubTune = NewLoop(null, NewFlat(MusicBus), 1f, 1.8f);
-        _evLoops = new[] { _phone, _crackle, _gale, _murmur, _fan, _hiss, _boil };
+        LibraryLoops();
+        _evLoops = new[] { _phone, _crackle, _gale, _murmur, _fan, _hiss, _boil, _copier };
         _phone.Position = PhonePos;
         _crackle.Position = Layout.SpeakerPos;
         _gale.Position = Layout.PlayerWindow;
@@ -439,6 +442,7 @@ public partial class AudioDirector : Node3D, IModule
         Long(SynthPitch.PubLoop, _pub);
         Long(SynthPitch.PubTune, _pubTune);
         One(SynthPitch.Mugs, w => _mugs = w);
+        RenderLibrary(Long, (make, set) => One(make, set), (n, make) => Bank(n, make));
 
         int next = -1;
         void Work()
@@ -623,10 +627,11 @@ public partial class AudioDirector : Node3D, IModule
     {
         if (_burst > BurstLimit || G.S.Phase == GamePhase.Shop) return;
         if (Voices.Teacher(text) is { } spoken) { _teacherVoice.Play(spoken, Field ? 6f : 4f, 0.15f); return; }
-        _teacherVoice.Say(text, BossPitch, Field ? 1f : -3f, G.S.Phase == GamePhase.Caught ? 0.55f : 0f);   // trener woła przez pół boiska
+        if (Hushed(text)) return;
+        _teacherVoice.Say(text, BossPitch, Field ? 1f : Reading && G.S.Phase != GamePhase.Caught ? LibrarianDb : -3f, G.S.Phase == GamePhase.Caught ? 0.55f : 0f);   // trener woła przez pół boiska
     }
 
-    static float BossPitch => Field ? CoachVoice : VoicePitch[Mathf.Clamp(G.Level.Set, 0, VoicePitch.Length - 1)];
+    static float BossPitch => Field ? CoachVoice : Reading ? LibrarianVoice : VoicePitch[Mathf.Clamp(G.Level.Set, 0, VoicePitch.Length - 1)];
 
     /// Skąd mówi młodzież w scenach końcowych: następca ze swojej ławki, a znajomi (przy drzwiach, w knajpie) stamtąd, gdzie patrzy kamera.
     static Vector3 StageVoice()
@@ -675,6 +680,7 @@ public partial class AudioDirector : Node3D, IModule
 
     Vector3 RandomSeat()
     {
+        if (Reading) return ReaderSeat();
         int col = _rng.Next(3);
         _seatRow = (_seatRow + 1 + _rng.Next(3)) % 4;
         if (col == Layout.PlayerCol && _seatRow == Layout.PlayerRow) col = 1;
@@ -741,6 +747,10 @@ public partial class AudioDirector : Node3D, IModule
                 _evNext = 1.14f;                                                                          // lampa zapala się, gdy ekran zjedzie
                 At(_slide, RoomFx.BeamFrom, -8f, 0.85f, 4f);                                          // rzutnik startuje
                 break;
+            case "ksero":
+                _copier.Target = 0.75f;
+                At(_slide, LibraryPlan.Copier, -3f, 0.7f, 5f);
+                break;
         }
     }
 
@@ -758,6 +768,7 @@ public partial class AudioDirector : Node3D, IModule
             case "prad": At(_powerUp, CeilingPos, -7f, 1f, 6f); break;
             case "golab": At(_wings, Layout.PigeonPos + new Vector3(-0.6f, 0.4f, 0f), -8f, R(1.05f, 1.15f), 2.2f); break;
             case "slajdy": At(_slide, RoomFx.BeamFrom, -8f, 0.8f, 4f); break;
+            case "ksero": At(_slide, LibraryPlan.Copier, -4f, 0.62f, 5f); break;
             case "czajnik": At(_kettleOff, Layout.KettlePos, -5f, R(0.97f, 1.03f), 2f); break;
         }
     }
@@ -1333,6 +1344,7 @@ public partial class AudioDirector : Node3D, IModule
         TickRoom(s, dt);
         TickField(s, dt);
         TickGuest(s, dt);
+        TickLibrary(s);
         TickTension(s, dt);
         TickEvent(s, dt);
         TickItems(s, dt);

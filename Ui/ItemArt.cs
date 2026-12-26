@@ -24,6 +24,24 @@ public static class ItemArt
         ci.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
+    /// Książka w locie: nie jest ze sklepiku, ale rysuje ją ten sam długopis.
+    public static void Book(CanvasItem ci, Vector2 c, float scale = 1f, bool faded = false)
+    {
+        var ink = faded ? new Color(UiKit.InkSoft, 0.7f) : UiKit.Ink;
+        ci.DrawSetTransform(c, -0.28f, new Vector2(scale, scale));
+        var pages = new Vector2[] { new(-15f, 19f), new(18f, 19f), new(18f, 25f), new(-15f, 25f) };
+        ci.DrawColoredPolygon(pages, UiKit.PaperWhite);
+        UiKit.Outline(ci, pages, ink, 2f);
+        var cover = new Vector2[] { new(-18f, -24f), new(18f, -24f), new(18f, 19f), new(-18f, 19f) };
+        ci.DrawColoredPolygon(cover, faded ? UiKit.PaperWhite : new Color("c9584c"));
+        ci.DrawLine(new Vector2(-12f, -24f), new Vector2(-12f, 19f), ink, 2f, true);
+        ci.DrawRect(new Rect2(-5f, -15f, 17f, 11f), UiKit.PaperWhite);
+        ci.DrawLine(new Vector2(-1f, -9.5f), new Vector2(8f, -9.5f), ink, 1.8f, true);
+        UiKit.Outline(ci, cover, ink, 2.4f);
+        foreach (float y in new[] { -14f, -2f, 10f }) ci.DrawLine(new Vector2(-33f - 0.2f * y, y), new Vector2(-24f, y - 1f), ink, 2f, true);
+        ci.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+
     static void Bar(CanvasItem ci, Vector2 a, Vector2 b, float half, Color fill, Color ink)
     {
         var n = (b - a).Normalized().Orthogonal() * half;

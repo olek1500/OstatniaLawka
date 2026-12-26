@@ -30,6 +30,9 @@ public partial class Teacher : Node3D, IModule
     static readonly string[] StruckLines = { "Kto. To. Zrobił.", "Papier jest do pisania. Nie do plucia.", "Policzę do trzech. Liczyć umiem." };
     static readonly string[] CuriousLines = { "Hm?", "Co tam stuka?", "Mysz? Na trzecim piętrze?" };
 
+    /// W czytelni zdarzenia zajmują bibliotekarkę, a nie prowadzącego. Ustawia Game.
+    public Library? Desk;
+
     TeacherModel _m = null!;
     LevelConfig _cfg = Levels.All[0];
     GamePhase _phase = GamePhase.Menu;
@@ -860,7 +863,7 @@ public partial class Teacher : Node3D, IModule
     // ------------------------------------------------------------------ odwrócona uwaga
 
     /// Można mu przerwać: zdarzenia i kulki czekają, aż przestanie zajmować się graczem.
-    public bool Interruptible => _m != null && G.S.Phase == GamePhase.Playing && !_farewell && _struck <= 0f
+    public bool Interruptible => G.L.On ? Desk?.Interruptible ?? false : _m != null && G.S.Phase == GamePhase.Playing && !_farewell && _struck <= 0f
         && _st is TeacherState.Writing or TeacherState.Pausing or TeacherState.Turning or TeacherState.Scanning or TeacherState.TurningBack or TeacherState.Walking;
 
     bool CanAct => _m != null && G.S.Phase == GamePhase.Playing && !_farewell && !_forced;
@@ -875,7 +878,10 @@ public partial class Teacher : Node3D, IModule
 
     /// Patrzy na punkt przez seconds. Bez efektu, gdy właśnie zajmuje się graczem.
     public void Focus(Vector3 point, float seconds, string? line = null)
-        => TryFocus(point, seconds, line, line != null ? Mood.Point : Mood.Listen);
+    {
+        if (G.L.On) Desk?.Focus(point, seconds, line);
+        else TryFocus(point, seconds, line, line != null ? Mood.Point : Mood.Listen);
+    }
 
     /// Jak Focus, tylko zamiast wytykać palcem kłania się gościowi.
     public void Greet(Vector3 point, float seconds, string line) => TryFocus(point, seconds, line, Mood.Greet);
@@ -889,12 +895,14 @@ public partial class Teacher : Node3D, IModule
     /// Płynnie przesuwa punkt trwającego skupienia.
     public void MoveFocus(Vector3 point)
     {
+        if (G.L.On) { Desk?.MoveFocus(point); return; }
         if (_st == TeacherState.Distracted) _focusAt = point;
     }
 
     /// Kończy skupienie i kartkówkę. W innych stanach nic nie robi.
     public void EndFocus()
     {
+        if (G.L.On) { Desk?.EndFocus(); return; }
         if (_m == null || _forced) return;
         _quizLeft = 0f;
         if (_st == TeacherState.Distracted || (_st == TeacherState.Walking && _leg == Leg.Quiz)) BackToBoard();
