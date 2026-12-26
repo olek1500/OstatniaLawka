@@ -487,7 +487,6 @@ public static class YardShop
             => shop.AddChild(new OmniLight3D { Position = at, LightColor = new Color(c), OmniRange = range, LightEnergy = energy, OmniAttenuation = 0.9f, LightSpecular = 0.15f, ShadowEnabled = false });
         Lamp(V(0f, 2.2f, -2.4f), "ffd9a0", 6.5f, 1.1f);
         Lamp(V(0f, 1.5f, 1.5f), "ffdba6", 4.6f, 0.75f);
-        Lamp(V(0.1f, 1.45f, -4.85f), "dff3ff", 2.2f, 0.8f);                       // światło z lodówki
         Lamp(V(-1.9f, 4.4f, 2.6f), "fff0d2", 5.2f, 0.95f);
     }
 }

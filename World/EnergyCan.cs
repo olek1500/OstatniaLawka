@@ -2,49 +2,39 @@ using Godot;
 
 namespace OstatniaLawka;
 
-/// Energol marki własnej sklepu Gromp: „Kumulator”, pół litra. Stoi na y = 0, oś w górę.
+/// Energol: smukła puszka 250 ml w skośne pola, na zmianę niebieskie i srebrnoszare. Bez żadnych napisów i znaczków,
+/// z każdej strony taka sama. Stoi na y = 0, oś w górę.
 public sealed class EnergyCan
 {
-    public const float H = 0.185f, R = 0.034f;
+    public const float H = 0.168f, R = 0.029f;
+    const float Neck = 0.0240f, Foot = 0.0235f, Lid = H - 0.003f;                       // promień szyjki i stopki, wysokość wieczka
+    const float Low = 0.007f, Mid = 0.080f, High = 0.158f, Zig = 0.012f, Slant = 40f;   // dół, środek i góra nadruku, ząb środkowej granicy, skos pionowych (stopnie na całą wysokość)
+    const int Fields = 4, Cols = 9;                                                     // pola na obwodzie (parzyście), słupki siatki w polu
+    static ArrayMesh? _skin;
     public readonly Node3D Root;
     readonly Node3D _tab;
 
     public EnergyCan(Node3D parent, string name)
     {
-        Color dark = new("10261c"), green = new("2fb25f"), toad = new("a9c24a"), yellow = new("ffd23c");
-        var steel = MeshKit.Mat(new Color("c9ced2"), 0.30f, 0.55f);
+        var blue = MeshKit.Mat(new Color("1d4f9e"), 0.30f, 0.25f);
+        var steel = MeshKit.Mat(new Color("d3d9df"), 0.26f, 0.30f);
         Root = MeshKit.Pivot(parent, Vector3.Zero, name);
-        void Ring(float top, float bottom, float y, float h, Material m)
-            => MeshKit.Add(Root, new CylinderMesh { TopRadius = top, BottomRadius = bottom, Height = h, RadialSegments = 28, Rings = 1 }, m, V(0f, y + 0.5f * h, 0f));
-        Ring(R * 0.93f, R * 0.78f, 0f, 0.009f, steel);
-        Ring(R, R * 0.93f, 0.009f, 0.007f, MeshKit.Mat(green, 0.35f, 0.2f));
-        Ring(R, R, 0.016f, 0.012f, MeshKit.Mat(green, 0.35f, 0.2f));
-        Ring(R, R, 0.028f, 0.122f, MeshKit.Mat(dark, 0.32f, 0.25f));
-        Ring(R, R, 0.150f, 0.010f, MeshKit.Mat(green, 0.35f, 0.2f));
-        Ring(R * 0.80f, R, 0.160f, 0.018f, steel);
-        Ring(R * 0.84f, R * 0.84f, 0.178f, 0.005f, steel);
-        MeshKit.Add(Root, new CylinderMesh { TopRadius = 0.011f, BottomRadius = 0.011f, Height = 0.0012f, RadialSegments = 14, Rings = 1 }, MeshKit.Mat(new Color("15181a"), 0.9f), V(0f, H - 0.0014f, 0.013f), null, "Otwor").Visible = false;
-        _tab = MeshKit.Pivot(Root, V(0f, H - 0.001f, 0f), "Zawleczka");
-        MeshKit.Box(_tab, V(0.013f, 0.0022f, 0.024f), green, V(0f, 0.0012f, -0.004f));
+        Root.AddChild(new MeshInstance3D { Name = "Blacha", Mesh = _skin ??= Skin(blue, MeshKit.Mat(new Color("aab4c0"), 0.30f, 0.30f), steel) });
 
-        // z obu stron to samo: ropucha i nazwa pionowo
-        foreach (float s in new[] { -1f, 1f })
-        {
-            var side = MeshKit.Pivot(Root, Vector3.Zero, s < 0f ? "Przod" : "Tyl");
-            side.RotationDegrees = V(0f, s < 0f ? 180f : 0f, 0f);
-            void Blob(Color c, Vector3 at, Vector3 size) => PitchProps.Quiet(MeshKit.Ball(side, size, c, at));
-            Blob(toad, V(0f, 0.131f, R - 0.003f), V(0.040f, 0.023f, 0.012f));
-            foreach (float e in new[] { -1f, 1f })
-            {
-                Blob(toad, V(e * 0.011f, 0.142f, R - 0.003f), V(0.014f, 0.014f, 0.012f));
-                Blob(new Color("fdf8e4"), V(e * 0.011f, 0.143f, R + 0.0015f), V(0.009f, 0.009f, 0.006f));
-                Blob(dark, V(e * 0.011f, 0.143f, R + 0.0040f), V(0.004f, 0.005f, 0.002f));
-            }
-            PitchProps.Quiet(MeshKit.Box(side, V(0.022f, 0.0016f, 0.002f), dark, V(0f, 0.127f, R + 0.0028f)));
-            var t = ClassroomProps.Text(side, "KUMULATOR", 0.0165f, yellow, V(0f, 0.068f, R + 0.0012f), V(0f, 0f, 90f));
-            t.Font = UiKit.PlainBold;
-            t.Shaded = true;
-        }
+        // stopka z wklęsłym dnem, wywinięty rant i wieczko
+        MeshKit.Add(Root, new TorusMesh { InnerRadius = Foot - 0.005f, OuterRadius = Foot, Rings = 36, RingSegments = 10 }, steel, V(0f, 0.0025f, 0f));
+        MeshKit.Add(Root, Disc(Foot - 0.003f, 0.002f), steel, V(0f, 0.004f, 0f));
+        MeshKit.Add(Root, new TorusMesh { InnerRadius = Neck - 0.0024f, OuterRadius = Neck + 0.0012f, Rings = 36, RingSegments = 10 }, steel, V(0f, H - 0.0018f, 0f));
+        MeshKit.Add(Root, Disc(Neck - 0.001f, 0.002f), steel, V(0f, Lid - 0.001f, 0f));
+        var hole = MeshKit.Add(Root, Disc(0.0075f, 0.0008f), MeshKit.Mat(new Color("15181a"), 0.9f), V(0f, Lid, 0.0125f), null, "Otwor");
+        hole.Scale = V(1.2f, 1f, 1f);
+        hole.Visible = false;
+
+        // niebieska zawleczka z uchem na palec
+        _tab = MeshKit.Pivot(Root, V(0f, Lid + 0.0004f, 0f), "Zawleczka");
+        MeshKit.Add(_tab, new BoxMesh { Size = V(0.0115f, 0.0016f, 0.011f) }, blue, V(0f, 0.0010f, 0.0005f));
+        MeshKit.Add(_tab, new TorusMesh { InnerRadius = 0.0034f, OuterRadius = 0.0064f, Rings = 20, RingSegments = 8 }, blue, V(0f, 0.0010f, -0.0095f)).Scale = V(1f, 0.6f, 1.25f);
+        MeshKit.Add(_tab, Disc(0.0022f, 0.0010f), steel, V(0f, 0.0022f, 0.0005f));
     }
 
     /// Zawleczka podniesiona i dziura w wieczku.
@@ -52,10 +42,63 @@ public sealed class EnergyCan
     {
         set
         {
-            _tab.RotationDegrees = V(value ? 14f : 0f, 0f, 0f);
+            _tab.RotationDegrees = V(value ? 16f : 0f, 0f, 0f);
             Root.GetNode<Node3D>("Otwor").Visible = value;
         }
     }
+
+    /// Ścianka w jednej siatce: osobna powierzchnia na każdy kolor, sąsiednie pola mają wspólne wierzchołki na granicy.
+    static ArrayMesh Skin(Material blue, Material silver, Material steel)
+    {
+        var mesh = new ArrayMesh();
+        for (int color = 0; color < 3; color++)
+        {
+            var st = new SurfaceTool();
+            st.Begin(Mesh.PrimitiveType.Triangles);
+            st.SetMaterial(color == 0 ? blue : color == 1 ? silver : steel);
+            for (int k = 0; k < Fields; k++)
+            {
+                float zig = k % 2 == 0 ? Zig : -Zig;
+                if (color == 2)
+                {
+                    Field(st, k, 0.0025f, Low, 0f, 4);
+                    Field(st, k, H - 0.002f, High, 0f, 4);
+                }
+                else Field(st, k, k % 2 == color ? High : Low, Mid, zig, 12);
+            }
+            st.Index();
+            st.Commit(mesh);
+        }
+        return mesh;
+    }
+
+    /// Jedno pole: od poziomego brzegu edge do granicy inner, która na szerokości pola przechodzi od -zig do +zig.
+    static void Field(SurfaceTool st, int k, float edge, float inner, float zig, int rows)
+    {
+        void Point(int i, int j)
+        {
+            // rzędy gęściej przy brzegu, bo tam ścianka się zwęża
+            float s = i / (float)Cols, t = j / (float)rows, y = Mathf.Lerp(edge, inner + zig * (2f * s - 1f), t * t);
+            float a = Mathf.DegToRad((k + s) * 360f / Fields + Slant * (Mathf.Clamp(y, Low, High) - Mid) / (High - Low));
+            float slope = (Radius(y + 0.0004f) - Radius(y - 0.0004f)) / 0.0008f;
+            var side = V(Mathf.Sin(a), 0f, Mathf.Cos(a));
+            st.SetNormal((side - Vector3.Up * slope).Normalized());
+            st.AddVertex(side * Radius(y) + Vector3.Up * y);
+        }
+        int near = edge > inner ? 0 : 1, far = 1 - near;   // przód trójkąta zawsze na zewnątrz
+        for (int i = 0; i < Cols; i++)
+            for (int j = 0; j < rows; j++)
+            {
+                Point(i, j + near); Point(i + 1, j + near); Point(i + 1, j + far);
+                Point(i, j + near); Point(i + 1, j + far); Point(i, j + far);
+            }
+    }
+
+    /// Promień ścianki na wysokości y: zaokrąglony dół, prosty walec, łagodna szyjka.
+    static float Radius(float y)
+        => y < Mid ? Mathf.Lerp(Foot, R, Mathf.Sin(Mathf.Clamp((y - 0.0025f) / 0.012f, 0f, 1f) * Mathf.Pi * 0.5f)) : Mathf.Lerp(R, Neck, Mathf.SmoothStep(0.143f, 0.163f, y));
+
+    static CylinderMesh Disc(float r, float h) => new() { TopRadius = r, BottomRadius = r, Height = h, RadialSegments = 32, Rings = 1 };
 
     static Vector3 V(float x, float y, float z) => new(x, y, z);
 }

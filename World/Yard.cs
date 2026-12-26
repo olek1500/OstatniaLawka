@@ -5,9 +5,9 @@ using Ch = OstatniaLawka.StudentModel.Ch;
 namespace OstatniaLawka;
 
 /// Co robi gracz przed uczelnią. Ride: jedzie aleją. Dodge: jedzie, a gracz omija dziury. Stop: hamuje pod sklepem i schodzi z hulajnogi.
-/// Enter: wchodzi do sklepu. Fridge: bierze energola z lodówki. Leave: wychodzi z puszką. Gulp: otwiera ją i pije. Glide: bateria padła, toczy się na plac i wpada w poślizg. Buried: tkwi głową w zaspie.
+/// Enter: wchodzi do sklepu. Leave: wychodzi z energolem. Gulp: otwiera puszkę i pije. Glide: bateria padła, toczy się na plac i wpada w poślizg. Buried: tkwi głową w zaspie.
 /// Stand: otrzepuje się ze śniegu. Walk: idzie do drzwi.
-public enum YardAct { Ride, Dodge, Stop, Enter, Fridge, Leave, Gulp, Glide, Buried, Stand, Walk }
+public enum YardAct { Ride, Dodge, Stop, Enter, Leave, Gulp, Glide, Buried, Stand, Walk }
 
 /// Plac przed uczelnią i przyjazd Kukirinem, scena otwarcia. Stoi w Layout.YardOrigin, ma własne słońce i niebo.
 /// Kamerę i kwestie prowadzi Finale, tu są tylko obrazy i drogi. Drogi liczą się też bez obrazu, żeby testy szły tym samym tempem.

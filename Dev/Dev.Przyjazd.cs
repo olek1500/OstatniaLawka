@@ -92,8 +92,8 @@ public sealed partial class Dev
             deep = Mathf.Max(deep, YardShop.DoorAt.X - me.X);
             if (_g.Yard.Stocked) back = Mathf.Min(back, me.DistanceTo(YardShop.StopAt));
         }
-        Check($"postoj trwa {n / 60f:0.0} s i jedzie dalej", n is > 60 * 10 and < 60 * 26 && G.S.Phase == GamePhase.Ending && !_g.Yard.Dodging);
-        Check($"Gromp: wchodzi bez energola {deep:0.0} m za prog, wychodzi z energolem i wraca do hulajnogi ({back:0.0} m)", empty && deep > 3f && back < 0.6f && _g.Yard.Stocked);
+        Check($"postoj trwa {n / 60f:0.0} s i jedzie dalej", n is > 60 * 8 and < 60 * 22 && G.S.Phase == GamePhase.Ending && !_g.Yard.Dodging);
+        Check($"Gromp: wchodzi bez energola {deep:0.0} m za prog, wychodzi z energolem i wraca do hulajnogi ({back:0.0} m)", empty && deep > 2f && back < 0.6f && _g.Yard.Stocked);
 
         _g.ToMenu(); SaveData.NewRun(); Bus.RaiseUiContinue(); ToDodge(); DriveFor(2f, true);
         _g.Finale.Skip(); Sim(0.1f);

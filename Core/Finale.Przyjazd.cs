@@ -120,18 +120,11 @@ public partial class Finale
         Hush();
         foreach (float t in Until(() => yard.Done, 5f)) yield return t;
         yard.Shop(false);
-        yield return 0.15f;
-
-        // w środku, oczami lodówki
-        yard.Act(YardAct.Fridge);
-        Still(Yard.FridgeEye, Yard.FridgeLook, 52f);
-        yield return 1.3f;
-        yield return Rider("Hot dog nie. Energol tak.");
+        if (yard.Done) yield return 0.6f;            // przewinięte wejście kończy się od razu, zanim gracz dojdzie do zamkniętych drzwi
         Bus.RaiseFinaleCue("kasa");
-        Hush();
-        yield return 0.4f;
+        yield return yard.Done ? 0.7f : 0.1f;
 
-        // i z powrotem na mróz
+        // i już z powrotem na mrozie, z energolem
         yard.Act(YardAct.Leave);
         Doors();
         Still(Yard.OutFrom, Yard.OutLook, 48f);
