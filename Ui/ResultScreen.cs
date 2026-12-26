@@ -65,7 +65,8 @@ public partial class ResultScreen : UiScreen
         var t = Anim();
         DropIn(t, _card, -5f, 0f);
 
-        _lesson.Text = $"{cfg.Subject}, {cfg.Look.Name}";
+        string mode = Mode.Now == Difficulty.Normal ? "" : $". Poziom {Mode.Name}.";
+        UiKit.SetFit(_lesson, $"{cfg.Subject}, {cfg.Look.Name}{mode}", UiKit.Plain, 22, 480f);
         _table.Visible = won;
         _body.Visible = _sign.Visible = _foot.Visible = !won;
         _stamp.Visible = won && Results.NewBest;
@@ -99,7 +100,7 @@ public partial class ResultScreen : UiScreen
         {
             ("Buchy", $"{Results.Puffs}", false),
             ("Obrony", $"{G.B.Saves}", false),
-            ("Wpuszczone gole", $"{G.B.Conceded}", false),
+            ("Wynik meczu", $"{G.B.Scored}:{G.B.Conceded}", false),
             ("Premia za czas", $"{Results.TimeBonus}", false),
             ("Razem", $"{Results.Score}", true),
             ("Rekord", $"{Mathf.Max(SaveData.Best(cfg.Index), Results.Score)}", false),
@@ -172,7 +173,7 @@ public partial class ResultScreen : UiScreen
         else if (pitch && !caught)
         {
             _quote.Visible = true;
-            _quote.Text = $"Obrony: {G.B.Saves}, wpuszczone gole: {G.B.Conceded}. Najwięcej czasu na buch jest, gdy piłka jest daleko.";
+            _quote.Text = $"Wynik meczu {G.B.Scored}:{G.B.Conceded}, obrony: {G.B.Saves}. Najwięcej czasu na buch jest, gdy piłka jest daleko albo atakują nasi.";
         }
         _note.VisibleRatio = 0f;
         _sign.Fill(cfg.Look.Name, pitch ? "trenera" : "prowadzącego");

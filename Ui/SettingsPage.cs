@@ -10,11 +10,15 @@ public partial class SettingsPage : VBoxContainer
     InkSlider _volume = null!, _sens = null!;
     InkCheck _full = null!;
     Label _volumeText = null!, _sensText = null!;
+    ResetBox _reset = null!;
+    Action _onWiped = null!;
     float _saveIn = -1f;
     bool _loading;
+    static readonly StringName Esc = "ui_cancel";
 
-    public void Build(Action onBack)
+    public void Build(Action onBack, Action onWiped)
     {
+        _onWiped = onWiped;
         MouseFilter = MouseFilterEnum.Ignore;
         AddThemeConstantOverride("separation", 6);
         AddChild(UiKit.Lbl("Ustawienia", 34, UiKit.Ink, UiKit.HandBold));
@@ -27,12 +31,23 @@ public partial class SettingsPage : VBoxContainer
 
         _full = new InkCheck { Caption = "Pełny ekran" };
         AddChild(_full);
-        AddChild(Gap(30f));
+        AddChild(Gap(4f));
+
+        _reset = new ResetBox();
+        AddChild(_reset);
+        _reset.Build(() => { Bus.RaiseUiClick(); Ask(); }, Wipe, () => { Bus.RaiseUiClick(); Cancel(); });
+        AddChild(Gap(4f));
 
         Back = UiKit.Btn("Gotowe", true, onBack);
         Back.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         Back.CustomMinimumSize = new Vector2(190f, 56f);
         AddChild(Back);
+        foreach (var b in new[] { _reset.Open, _reset.Yes, _reset.No })
+        {
+            b.FocusNeighborTop = b.GetPathTo(_full);
+            b.FocusNeighborBottom = b.GetPathTo(Back);
+        }
+        Rest(false);
 
         _volume.ValueChanged += v => { if (!_loading) { SaveData.Volume = (float)v; Changed(); } };
         _sens.ValueChanged += v => { if (!_loading) { SaveData.Sensitivity = (float)v; Changed(); } };
@@ -54,23 +69,75 @@ public partial class SettingsPage : VBoxContainer
         _full.QueueRedraw();
         _loading = false;
         ShowValues();
+        Rest(false);
     }
 
     public void FocusFirst() => _volume.GrabFocus();
 
     public void Tick(float dt)
     {
+        // Esc działa bez względu na to, gdzie jest fokus
+        if (_reset.Asking && Input.IsActionJustPressed(Esc)) Cancel();
         if (_saveIn < 0f) return;
         _saveIn -= dt;
         if (_saveIn < 0f) SaveData.Save();
     }
 
-    /// Dopisuje oczekującą zmianę od razu (zamknięcie strony lub menu).
+    /// Zamknięcie strony lub menu: dopisuje oczekującą zmianę od razu i porzuca pytanie o reset.
     public void Flush()
     {
+        if (_reset.Asking) Rest(false);
         if (_saveIn < 0f) return;
         _saveIn = -1f;
         SaveData.Save();
+    }
+
+    // --- reset postępu ---
+    public void Ask()
+    {
+        _reset.Ask();
+        Route(_reset.No);
+        _reset.No.GrabFocus();
+    }
+
+    void Cancel()
+    {
+        Rest(false);
+        (_reset.Open.Disabled ? Back : _reset.Open).GrabFocus();
+    }
+
+    void Wipe()
+    {
+        _saveIn = -1f;      // Wipe sam zapisuje plik, razem z niezapisaną jeszcze zmianą ustawień
+        SaveData.Wipe();
+        Bus.RaiseUiClick();
+        Rest(true);
+        Back.GrabFocus();
+        _onWiped();
+    }
+
+    void Rest(bool done)
+    {
+        _reset.Rest(Fresh(), done);
+        Route(_reset.Open);
+    }
+
+    /// Sąsiedzi strony wchodzą strzałkami na podany przycisk. Nieaktywny albo ukryty Godot przeskakuje dalej, do jego sąsiada.
+    void Route(InkButton middle)
+    {
+        _full.FocusNeighborBottom = _full.GetPathTo(middle);
+        Back.FocusNeighborTop = Back.GetPathTo(middle);
+    }
+
+    /// Świeży zapis, czyli dokładnie to, co zostawia SaveData.Wipe().
+    static bool Fresh()
+    {
+        if (SaveData.Unlocked > 1 || SaveData.EndingsSeen > 0 || Inventory.Money != SaveData.StartMoney) return false;
+        foreach (var it in Inventory.Shop)
+            if (Inventory.Has(it.Id) > 0) return false;
+        for (int i = 0; i < Levels.All.Length; i++)
+            if (SaveData.Best(i) > 0 || SaveData.Stars(i) > 0) return false;
+        return true;
     }
 
     void Changed()

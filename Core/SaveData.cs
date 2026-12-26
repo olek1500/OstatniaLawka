@@ -6,6 +6,7 @@ namespace OstatniaLawka;
 public static class SaveData
 {
     const string Path = "user://zapis.cfg";
+    public const int StartMoney = 40;
     const int Count = 6, Version = 2;   // wersja 2: doszedł WF jako trzecia lekcja
     static readonly int[] BestScore = new int[Count];
     static readonly int[] StarCount = new int[Count];
@@ -28,13 +29,14 @@ public static class SaveData
     public static void Load(string path = Path)
     {
         var f = new ConfigFile();
-        if (f.Load(path) != Error.Ok) { Inventory.Money = 40; return; }
+        if (f.Load(path) != Error.Ok) { Inventory.Money = StartMoney; return; }
         Unlocked = Mathf.Clamp(f.GetValue("gra", "odblokowane", 1).AsInt32(), 1, Count);
         Endings = f.GetValue("gra", "zakonczenia", 0).AsInt32() & EndingBits;
         Volume = Mathf.Clamp(f.GetValue("ustawienia", "glosnosc", 0.8f).AsSingle(), 0f, 1f);
         Sensitivity = Mathf.Clamp(f.GetValue("ustawienia", "czulosc", 0.12f).AsSingle(), 0.03f, 0.3f);
         Fullscreen = f.GetValue("ustawienia", "pelny_ekran", false).AsBool();
-        Inventory.Money = Mathf.Clamp(f.GetValue("sklepik", "kasa", 40).AsInt32(), 0, 9999);
+        Mode.Now = (Difficulty)Mathf.Clamp(f.GetValue("ustawienia", "trudnosc", (int)Difficulty.Normal).AsInt32(), 0, 2);
+        Inventory.Money = Mathf.Clamp(f.GetValue("sklepik", "kasa", StartMoney).AsInt32(), 0, 9999);
         foreach (var it in Inventory.Shop)
             Inventory.Set(it.Id, Mathf.Clamp(f.GetValue("sklepik", it.Id.ToString(), 0).AsInt32(), 0, it.Max));
         for (int i = 0; i < Count; i++)
@@ -63,6 +65,7 @@ public static class SaveData
         f.SetValue("ustawienia", "glosnosc", Volume);
         f.SetValue("ustawienia", "czulosc", Sensitivity);
         f.SetValue("ustawienia", "pelny_ekran", Fullscreen);
+        f.SetValue("ustawienia", "trudnosc", (int)Mode.Now);
         f.SetValue("sklepik", "kasa", Inventory.Money);
         foreach (var it in Inventory.Shop) f.SetValue("sklepik", it.Id.ToString(), Inventory.Has(it.Id));
         for (int i = 0; i < Count; i++)
@@ -72,6 +75,20 @@ public static class SaveData
         }
         var e = f.Save(Path);
         if (e != Error.Ok) GD.PushWarning($"Nie zapisano postępu: {e}");
+    }
+
+    /// Zaczyna od zera: zajęcia, rekordy, gwiazdki, zakończenia, kasa i plecak. Ustawienia i tryb trudności zostają.
+    /// Poprzedni zapis leży obok jako zapis_przed_resetem.cfg.
+    public static void Wipe()
+    {
+        if (!ReadOnly && FileAccess.FileExists(Path)) DirAccess.CopyAbsolute(ProjectSettings.GlobalizePath(Path), ProjectSettings.GlobalizePath("user://zapis_przed_resetem.cfg"));
+        Unlocked = 1;
+        Endings = 0;
+        System.Array.Clear(BestScore);
+        System.Array.Clear(StarCount);
+        Inventory.Money = StartMoney;
+        foreach (var it in Inventory.Shop) Inventory.Set(it.Id, 0);
+        Save();
     }
 
     /// Zwraca true, gdy to nowy rekord.

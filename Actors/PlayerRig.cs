@@ -438,6 +438,7 @@ public partial class PlayerRig : Node3D, IModule
         }
         else
         {
+            if (G.B.On) _keeperX = Mathf.Clamp(_keeperX + AdvanceJump(dt), -PitchState.KeeperRange, PitchState.KeeperRange);   // dolatuje także po dzwonku
             _phone = Mathf.MoveToward(_phone, 0f, dt / PhoneDown);
             _raise = Mathf.MoveToward(_raise, 0f, dt / LowerTime);
             _tube = Mathf.MoveToward(_tube, 0f, dt / LowerTime);
@@ -494,6 +495,7 @@ public partial class PlayerRig : Node3D, IModule
         s.TubeRaise = _tube;
         s.PhoneRaise = _phone;
         s.KeeperX = _keeperX;
+        if (G.B.On) { PublishReach(); LiftHold(); }
         s.BoostLeft = _boost;
         s.PouchesUsed = _pouches;
         s.Hiccups = _hiccups;
@@ -535,7 +537,7 @@ public partial class PlayerRig : Node3D, IModule
         _fanning = i.Fan && !_aiming && LeftFree;
 
         // Wdech
-        _wantRaise = i.Inhale && G.X.Writing <= 0f && !_latch && !i.Fan && !_aiming && _tube < Handover && _coughT <= 0f && _ventT <= 0f && (_inhaling ? !exhaleEdge : _lung <= 0f);
+        _wantRaise = i.Inhale && G.X.Writing <= 0f && !_latch && !i.Fan && !_aiming && _tube < Handover && _coughT <= 0f && _ventT <= 0f && !Jumping && (_inhaling ? !exhaleEdge : _lung <= 0f);
         _raise = Mathf.MoveToward(_raise, _wantRaise ? 1f : 0f, dt / (_wantRaise ? RaiseTime : LowerTime));
         if (_inhaling && !_wantRaise) EndInhale();
         else if (_wantRaise && _raise > 0.9f)
@@ -1004,10 +1006,9 @@ public partial class PlayerRig : Node3D, IModule
         UpdateLeft(dt, duck);
 
         // Ramiona łączą łokcie z barkami; tułów skręca się za głową tylko trochę.
-        var turn = new Basis(Vector3.Up, Mathf.DegToRad(-_pose.Yaw * 0.35f));
         var neck = _camT.Origin + ExamShoulder;
-        Stretch(_armR, _right.Elbow, neck + turn * new Vector3(0.19f, -0.30f, 0.10f));
-        Stretch(_armL, _left.Elbow, neck + turn * new Vector3(-0.19f, -0.30f, 0.10f));
+        Stretch(_armR, _right.Elbow, Shoulder(1f, neck));
+        Stretch(_armL, _left.Elbow, Shoulder(-1f, neck));
 
         if (G.X.On)
         {
@@ -1042,7 +1043,7 @@ public partial class PlayerRig : Node3D, IModule
             up.Origin += _camT.Basis.Y * (0.004f * Mathf.Sin(_time * 23f));
             hand = Mix(hand, up, sur);
         }
-        _right.Root.Transform = hand;
+        _right.Root.Transform = AboveTurf(hand);
 
         if (_drop > 0 || _phoneDrop > 0) _right.Grip(0.08f, 0.05f, 0.10f, 0.05f, 1f, 16f, dt);
         else if (aim > 0.25f) _right.Grip(0.55f, 0.62f, 0.80f, 0.70f, 0f, 22f, dt);
@@ -1085,7 +1086,7 @@ public partial class PlayerRig : Node3D, IModule
             up.Origin += _camT.Basis.Y * (0.004f * Mathf.Sin(_time * 21f + 1f));
             hand = Mix(hand, up, sur);
         }
-        _left.Root.Transform = hand;
+        _left.Root.Transform = AboveTurf(hand);
 
         if (_phase == GamePhase.Caught && sur > 0.05f) _left.Grip(0.08f, 0.05f, 0.10f, 0.05f, 1f, 16f, dt);
         else if (G.X.On && _phoneHand.X > 0.3f) _left.Grip(0.80f, 0.84f, 0.86f, 0.05f, 0.25f, 26f, dt);

@@ -28,6 +28,7 @@ public sealed class Dev
             if (a.StartsWith("--shots=")) shots = a[8..];
             if (a.StartsWith("--only=")) only = a[7..];
             if (a == "--final") final = true;
+            if (a.StartsWith("--poziom=")) Mode.Now = (Difficulty)Mathf.Clamp(int.Parse(a[9..], CultureInfo.InvariantCulture), 0, 2);
             if (a.StartsWith("--lekcja=")) lv = int.Parse(a[9..], CultureInfo.InvariantCulture) - 1;
             if (a.StartsWith("--bot=")) bot = int.Parse(a[6..], CultureInfo.InvariantCulture);
         }
@@ -53,9 +54,9 @@ public sealed class Dev
 
     void Sim(float seconds) { for (float t = 0; t < seconds; t += 1f / 60f) _g.Step(1f / 60f); }
     static void Keys(bool inhale = false, bool exhale = false, bool duck = false, bool fan = false, bool phone = false, float move = 0f)
-    { G.In.Inhale = inhale; G.In.Exhale = exhale; G.In.Duck = duck; G.In.Fan = fan; G.In.Look = Vector2.Zero; G.In.WindowPressed = false; G.In.Tube = false; G.In.PouchPressed = false; G.In.Answer = G.In.Mark = 0; G.In.Phone = phone; G.In.Move = move; }
+    { G.In.Inhale = inhale; G.In.Exhale = exhale; G.In.Duck = duck; G.In.Fan = fan; G.In.Look = Vector2.Zero; G.In.WindowPressed = false; G.In.Tube = false; G.In.PouchPressed = false; G.In.Answer = G.In.Mark = 0; G.In.JumpPressed = false; G.In.Phone = phone; G.In.Move = move; }
 
-    void Play(int level) { Keys(); _g.StartLevel(level); Sim(3f); _g.SetPhase(GamePhase.Playing); Sim(0.5f); }
+    void Play(int level) { Keys(); Mode.Now = Difficulty.Normal; _g.StartLevel(level); Sim(3f); _g.SetPhase(GamePhase.Playing); Sim(0.5f); }
 
     /// Numery lekcji w testach: 0 Analiza, 1 Mechanika, 2 WF, 3 Termodynamika, 4 Automatyka, 5 Egzamin.
     const int Wf = 2, Auto = 4, Last = 5;
@@ -104,6 +105,7 @@ public sealed class Dev
             G.S.Suspicion = 0f;
             float to = G.B.Phase == PitchPhase.Shot ? G.B.Target.X : 0f;
             Keys(move: save || p != PitchPhase.Goal ? Mathf.Clamp((to - G.S.KeeperX) * 6f, -1f, 1f) : to > 0f ? -1f : 1f);
+            G.In.JumpPressed = save && G.B.NeedsJump && G.B.Left < 0.36f;
             _g.Step(1f / 60f);
         }
         Keys();
@@ -164,18 +166,26 @@ public sealed class Dev
         Check("WF: boisko zamiast sali", G.B.On && !_g.Room.Visible && !_g.Students.Visible && !_g.Teacher.Visible && G.B.Phase == PitchPhase.Far);
         Keys(move: 1f); Sim(2f); float kx = G.S.KeeperX; Keys(move: -1f); Sim(2f);
         Check($"WF: bramkarz chodzi po linii ({kx:0.0} .. {G.S.KeeperX:0.0})", kx > 1.9f && G.S.KeeperX < -1.9f);
-        int saves = 0, goals = 0, misses = 0; Keys();
+        int saves = 0, goals = 0, misses = 0, jumps = 0, ours = 0; bool watched = false; Keys();
         for (int f = 0; f < 60 * 400 && G.S.Phase == GamePhase.Playing; f++)
         {
             G.S.TimeLeft = 50f; G.S.Suspicion = 0f;
             var was = G.B.Phase;
             float to = G.B.Phase == PitchPhase.Shot ? G.B.Target.X : 0f;
             Keys(move: Mathf.Clamp((to - G.S.KeeperX) * 6f, -1f, 1f));
+            if (G.B.NeedsJump && G.B.Left < 0.36f) { if (!G.S.KeeperJump) jumps++; G.In.JumpPressed = true; }
             _g.Step(1f / 60f);
             if (was == G.B.Phase) continue;
             if (G.B.Phase == PitchPhase.Saved) saves++; else if (G.B.Phase == PitchPhase.Goal) goals++; else if (G.B.Phase == PitchPhase.Miss) misses++;
+            else if (G.B.Phase == PitchPhase.OurRun) { ours++; watched |= G.S.Watch > 0.3f; }
+            if (was == PitchPhase.OurRun) watched |= G.S.Watch > 0.05f;
         }
-        Check($"WF: w 400 s obrony={saves} gole={goals} obok={misses}", saves > 15 && goals < 3 && misses > 0);
+        Check($"WF: w 400 s obrony={saves} (skoki {jumps}) gole={goals} obok={misses}", saves > 12 && goals < 4 && misses > 0 && jumps > 3);
+        Check($"WF: nasi atakowali {ours} razy i strzelili {G.B.Scored}, nikt wtedy nie patrzy na bramke", ours >= 4 && G.B.Scored > 0 && G.B.Scored < ours && !watched);
+        Play(Wf); Keys(move: 1f); G.In.JumpPressed = true; _g.Step(1f / 60f); Keys(); Sim(0.3f);
+        Check($"WF: skok w prawo siega do {G.S.KeeperX + G.S.KeeperRight:0.0} m, wdech zablokowany", G.S.KeeperJump && G.S.KeeperX + G.S.KeeperRight > 2f && G.S.KeeperTop > 2f);
+        Keys(inhale: true); Sim(0.3f); bool noVape = G.S.VapeRaise < 0.01f; Sim(1.5f);
+        Check("WF: po skoku wstaje i znowu moze wziac vape'a", noVape && !G.S.KeeperJump && G.S.VapeRaise > 0.9f && G.S.KeeperX > 0.9f);
         Play(Wf); Keys(inhale: true); Sim(0.8f); Check("WF: vape dziala", G.S.VapeRaise > 0.99f && G.S.Lung > 0.1f);
         G.S.Suspicion = 0f; Keys(); for (int f = 0; f < 60 * 60 && G.B.Phase != PitchPhase.Goal; f++) { G.S.Suspicion = 0f; Keys(move: G.B.Target.X > 0f ? -1f : 1f); _g.Step(1f / 60f); }
         Check($"WF: gol podnosi podejrzenia ({G.S.Suspicion:0.00})", G.B.Phase == PitchPhase.Goal && G.S.Suspicion > 0.15f);
@@ -237,6 +247,21 @@ public sealed class Dev
             && SaveData.Best(4) == 0 && Inventory.Money == 22 && SaveData.EndingsSeen == 1 && !SaveData.Seen(EndingKind.Piwo);
         GD.Print($"{(ok ? "OK  " : "BLAD")} stary zapis: odblokowane={SaveData.Unlocked} rekordy={SaveData.Best(0)},{SaveData.Best(1)},{SaveData.Best(2)},{SaveData.Best(3)} zakonczenia={SaveData.EndingsSeen}");
         DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(path));
+
+        // reset postępu (tryb testowy nie dotyka pliku gracza) i tryby trudności
+        Mode.Now = Difficulty.Hard;
+        SaveData.Wipe();
+        bool clean = SaveData.Unlocked == 1 && SaveData.EndingsSeen == 0 && Inventory.Money == 40 && Mode.Now == Difficulty.Hard;
+        for (int i = 0; i < Levels.All.Length; i++) clean &= SaveData.Best(i) == 0 && SaveData.Stars(i) == 0;
+        foreach (var it in Inventory.Shop) clean &= Inventory.Has(it.Id) == 0;
+        GD.Print($"{(clean ? "OK  " : "BLAD")} reset postepu czysci wszystko, tryb trudnosci zostaje");
+        var hard = Mode.Apply(Levels.All[1]);
+        bool twice = Mode.Apply(hard).SuspicionMul == hard.SuspicionMul && Mode.Apply(Levels.Later) == Levels.Later;
+        Mode.Now = Difficulty.Easy;
+        var easy = Mode.Apply(hard);
+        Mode.Now = Difficulty.Normal;
+        bool modes = twice && easy.SuspicionMul < Levels.All[1].SuspicionMul && hard.SuspicionMul > Levels.All[1].SuspicionMul && ReferenceEquals(Mode.Apply(easy), Levels.All[1]);
+        GD.Print($"{(modes ? "OK  " : "BLAD")} tryby trudnosci: podejrzenia x{easy.SuspicionMul:0.00} / {Levels.All[1].SuspicionMul:0.00} / {hard.SuspicionMul:0.00}");
     }
 
     /// Scena po egzaminie aż do wyboru i sam wybór: 1 zostaje, 2 idzie na piwo.
@@ -269,6 +294,10 @@ public sealed class Dev
         SaveData.Unlocked = 6;
         Inventory.Set(ItemId.Tube, 1); Inventory.Set(ItemId.Pellets, 5); Inventory.Set(ItemId.Pouches, 3); Inventory.Money = 180;
         _list.Add(("01_menu", () => { Keys(); _g.ToMenu(); }, 2.5f));
+        _list.Add(("01_tryb_latwy", () => { Keys(); Mode.Now = Difficulty.Easy; _g.ToMenu(); _g.Hud.Menu.DebugMode(); }, 1.2f));
+        _list.Add(("01_tryb_trudny", () => { Keys(); Mode.Now = Difficulty.Hard; _g.ToMenu(); _g.Hud.Menu.DebugMode(); }, 1.2f));
+        _list.Add(("01_ustawienia", () => { Keys(); Mode.Now = Difficulty.Normal; _g.ToMenu(); _g.Hud.Menu.DebugSettings(false); }, 1.2f));
+        _list.Add(("01_ustawienia_reset", () => { Keys(); _g.ToMenu(); _g.Hud.Menu.DebugSettings(true); }, 1.2f));
         _list.Add(("02_intro", () => { Keys(); _g.StartLevel(0); }, 1.6f));
         _list.Add(("03_pisze", () => Play(0), 2.5f));
         _list.Add(("04_wdech", () => { Play(0); Keys(inhale: true); }, 1.6f));
@@ -339,7 +368,26 @@ public sealed class Dev
         _list.Add(("8_zlapany_a", () => { Play(Wf); Keys(inhale: true); Sim(0.6f); G.S.Suspicion = 1f; _g.SetPhase(GamePhase.Caught); }, 0.9f));
         _list.Add(("8_zlapany", () => { Play(Wf); Keys(inhale: true); Sim(0.6f); G.S.Suspicion = 1f; _g.SetPhase(GamePhase.Caught); }, 1.5f));
         _list.Add(("8_zlapany_wynik", () => { }, 3f));
-        _list.Add(("8_wygrana", () => { Play(Wf); G.B.Saves = 5; G.B.Conceded = 1; G.S.Goal = 1f; G.S.GoalReached = true; G.S.Score = 720; }, 4f));
+        // skok: chwile liczone od wybicia; side 0 = w górę
+        void Leap(string name, int side, float at) => _list.Add((name, () => { Play(Wf); Keys(move: side); G.In.JumpPressed = true; _g.Step(1f / 60f); Keys(); }, at));
+        foreach (float at in new[] { 0.1f, 0.25f, 0.4f, 0.55f, 0.95f, 1.2f }) Leap($"8a_rzut_{at * 100f:000}", 1, at);
+        Leap("8a_rzut_lewo_030", -1, 0.3f);
+        // parada: rzuca się do strzału w róg albo pod poprzeczkę
+        void Save(string name, Vector3 target, float at) => _list.Add((name, () => {
+            Play(Wf); Until(PitchPhase.Shot); G.B.Target = target; _g.Match.DebugAim(target);
+            while (G.B.Left > 0.34f) _g.Step(1f / 60f);
+            Keys(move: Mathf.Abs(target.X) < 0.5f ? 0f : Mathf.Sign(target.X)); G.In.JumpPressed = true; _g.Step(1f / 60f); Keys(); }, at));
+        foreach (float at in new[] { 0.12f, 0.24f, 0.32f, 0.45f, 0.75f, 1.2f, 1.75f }) Save($"8b_parada_{at * 100f:000}", new Vector3(2.1f, 1.2f, PitchState.LineZ), at);
+        Save("8b_dol_030", new Vector3(-2f, 0.3f, PitchState.LineZ), 0.3f);
+        Save("8b_gora_020", new Vector3(0.1f, 1.9f, PitchState.LineZ), 0.2f); Save("8b_gora_040", new Vector3(0.1f, 1.9f, PitchState.LineZ), 0.4f);
+        _list.Add(("8b_strzalka_bok", () => { Play(Wf); Until(PitchPhase.Shot); G.B.Target = new Vector3(-2.2f, 1f, PitchState.LineZ); _g.Match.DebugAim(G.B.Target); }, 0.25f));
+        _list.Add(("8b_strzalka_gora", () => { Play(Wf); Until(PitchPhase.Shot); G.B.Target = new Vector3(0.1f, 1.9f, PitchState.LineZ); _g.Match.DebugAim(G.B.Target); }, 0.3f));
+        // nasi atakują
+        void Ours(string name, PitchPhase phase, bool goal, float at) => _list.Add((name, () => {
+            for (int k = 0; k < 40; k++) { Play(Wf); _g.Match.DebugOurs(goal); Until(phase); if (G.B.Phase == phase) break; } }, at));
+        Ours("8c_nasi_biegna", PitchPhase.OurRun, true, 1.8f); Ours("8c_nasi_strzal", PitchPhase.OurShot, true, 0.3f); Ours("8c_nasi_gol_1", PitchPhase.OurGoal, true, 0.9f); Ours("8c_nasi_gol_2", PitchPhase.OurGoal, true, 2.1f); Ours("8c_nasi_pudlo", PitchPhase.OurMiss, false, 0.7f);
+        _list.Add(("8c_nasi_zoom", () => { Play(Wf); _g.Match.DebugOurs(true); Until(PitchPhase.OurGoal); }, 1.4f));
+        _list.Add(("8_wygrana", () => { Play(Wf); Mode.Now = Difficulty.Hard; G.B.Saves = 5; G.B.Conceded = 1; G.B.Scored = 2; G.S.Goal = 1f; G.S.GoalReached = true; G.S.Score = 720; }, 4f));
         _list.Add(("9_wchodzi", () => { Visit(InspectStep.Enter); Aim(60f); }, 1.6f));
         _list.Add(("9_notuje", () => { Visit(InspectStep.Notes); Aim(88f); }, 0.8f));
         _list.Add(("9_patrzy", () => { Visit(InspectStep.Watch); Aim(88f); }, 0.6f));
@@ -444,18 +492,20 @@ public sealed class Dev
     sealed class KeeperBot
     {
         public float Skill;
-        float _react, _shot, _hold, _target;
+        float _react, _shot, _hold, _target, _nerve;
         bool _danger;
         public void Think(float dt)
         {
             var s = G.S;
             var b = G.B;
             Keys();
-            bool now = b.Phase != PitchPhase.Far && !(b.Phase is PitchPhase.Saved or PitchPhase.Goal or PitchPhase.Miss && b.Eyes < 0.05f) || s.Teacher != TeacherState.Writing;
+            bool now = !b.Quiet && !(b.Phase is PitchPhase.Saved or PitchPhase.Goal or PitchPhase.Miss && b.Eyes < 0.05f) || s.Teacher != TeacherState.Writing;
             if (now != _danger) { _react += dt; if (_react > Mathf.Lerp(0.5f, 0.2f, Skill)) { _danger = now; _react = 0f; } } else _react = 0f;
             _shot = b.Phase == PitchPhase.Shot ? _shot + dt : 0f;
             float to = _shot > Mathf.Lerp(0.38f, 0.2f, Skill) ? b.Target.X : 0f;
             G.In.Move = Mathf.Clamp((to - s.KeeperX) * 6f, -1f, 1f);
+            if (_shot > Mathf.Lerp(0.38f, 0.2f, Skill) && b.NeedsJump && b.Left < 0.4f && _nerve < Mathf.Lerp(0.6f, 0.97f, Skill)) G.In.JumpPressed = true;
+            if (b.Phase != PitchPhase.Shot) _nerve = G.Rand(0f, 1f);
             if (s.Lung <= 0.01f && !s.Inhaling) { _target = Mathf.Lerp(G.Rand(0.4f, 1f), G.Rand(0.75f, 0.97f), Skill); _hold = G.Rand(0f, 1f); }
             if (_danger) { if (s.BreathHeld > 3.9f) G.In.Exhale = true; return; }
             if (s.Exhaling && s.Lung > 0.01f) { G.In.Exhale = true; return; }

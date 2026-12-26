@@ -66,7 +66,7 @@ public partial class Pitch : Node3D, IModule
     {
         _on = cfg.Where == Place.Pitch;
         _time = 0f;
-        _push = _pushV = 0f;
+        _push = _pushV = _farPush = _farPushV = 0f;
         _blink = _sayT = 0f;
         _ours = _theirs = -1;
         Appear(G.S.Phase);
@@ -141,7 +141,7 @@ public partial class Pitch : Node3D, IModule
 
     const float NetSpring = 13f, NetDamp = 0.16f, NetKick = 6.4f;
     ShaderMaterial _net = null!, _farNet = null!;
-    float _push, _pushV;                                       // wychylenie siatki i jego prędkość
+    float _push, _pushV, _farPush, _farPushV;                  // wychylenie siatki i jego prędkość, osobno dla każdej bramki
     static readonly StringName PPhase = "phase", PPush = "push", PHit = "hit";
 
     void BuildNets()
@@ -158,20 +158,30 @@ public partial class Pitch : Node3D, IModule
     /// Po golu siatka wybrzusza się tam, dokąd doleciała piłka, i jeszcze chwilę się buja.
     void TickNets(float dt)
     {
-        _pushV += (-NetSpring * NetSpring * _push - 2f * NetDamp * NetSpring * _pushV) * dt;
-        _push += _pushV * dt;
+        Swing(ref _push, ref _pushV, dt);
+        Swing(ref _farPush, ref _farPushV, dt);
         _net.SetShaderParameter(PPush, _push);
         _net.SetShaderParameter(PPhase, _time);
+        _farNet.SetShaderParameter(PPush, _farPush);
         _farNet.SetShaderParameter(PPhase, _time + 7f);
     }
 
-    void HitNet()
+    static void Swing(ref float push, ref float v, float dt)
+    {
+        v += (-NetSpring * NetSpring * push - 2f * NetDamp * NetSpring * v) * dt;
+        push += v * dt;
+    }
+
+    /// far: siatka rywali. Stoi obrócona o 180 stopni, więc piłka leci w niej w lokalne +Z tak samo jak u nas, a lokalne x ma przeciwny znak.
+    void HitNet(bool far)
     {
         var b = G.B;
-        float k = b.BallVel.Z > 1f ? 1.1f / b.BallVel.Z : 0f;  // od linii do tylnej siatki
+        float into = far ? -b.BallVel.Z : b.BallVel.Z;
+        float k = into > 1f ? 1.1f / into : 0f;                // od linii do tylnej siatki
         var at = b.Target + b.BallVel * k;
-        _net.SetShaderParameter(PHit, V(Mathf.Clamp(at.X, -2.3f, 2.3f), Mathf.Clamp(at.Y, 0.25f, 1.9f), 1.1f));
-        _pushV = NetKick;
+        var hit = V(Mathf.Clamp(far ? -at.X : at.X, -2.3f, 2.3f), Mathf.Clamp(at.Y, 0.25f, 1.9f), 1.1f);
+        (far ? _farNet : _net).SetShaderParameter(PHit, hit);
+        if (far) _farPushV = NetKick; else _pushV = NetKick;
     }
 
     // ================= chorągiewki =================
@@ -201,19 +211,19 @@ public partial class Pitch : Node3D, IModule
 
     // ================= tablica wyników =================
 
-    // Nasz wynik dąży do jedności, ale jej nie osiąga. Rywale liczą zwyczajnie.
-    const string Motto = "NASI DĄŻĄ DO 1";
-    static readonly float[] Steps = { 0.10f, 0.32f, 0.62f };   // przy jakiej części lekcji dochodzi kolejna dziewiątka
+    // Zwykły wynik MY : ONI. Napisy na dolnym pasku mają najwyżej 17 znaków: najszerszy zajmuje 3,15 m z 3,8 m tablicy.
+    const string Motto = "MECZ O ZALICZENIE";
+    static readonly string[] Won = { "GOL! NASZ!", "NIE WIERZYMY", "SPRAWDŹCIE VAR", "CUD NA ORLIKU" };
     static readonly string[] Lost = { "GOL! NIE NASZ", "ZNOWU ONI", "BRAMKARZ, HALO?", "NIE LICZYMY" };
-    const float DigitH = 0.74f, DigitW = 0.40f, SegT = 0.095f, DigitY = 0.02f, FaceZ = 0.085f;
-    static readonly float[] OurX = { -1.62f, -1.06f, -0.54f, -0.02f }, TheirX = { 1.05f, 1.57f };
+    const float DigitH = 0.74f, DigitW = 0.46f, SegT = 0.10f, DigitY = 0.02f, FaceZ = 0.085f;
+    const float NearX = 0.75f, OuterX = 1.35f;                 // cyfra przy dwukropku i druga, zapalana dopiero od 10
     // Bity segmentów: góra, prawa góra, prawy dół, dół, lewy dół, lewa góra, środek.
     static readonly int[] Glyphs = { 0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f };
 
     MultiMesh _lit = null!;
     Label3D _line = null!;
     int _ours = -1, _theirs = -1, _segs;
-    bool _off;
+    bool _off, _ourBlink;                                      // mruga nasza cyfra (true) albo rywali
     float _blink, _sayT;
 
     void BuildBoard(ClassroomProps.Batch b)
@@ -234,15 +244,16 @@ public partial class Pitch : Node3D, IModule
         var root = MeshKit.Pivot(this, at, "Tablica");
         root.RotationDegrees = V(0f, yaw, 0f);
         var cream = new Color("f3efe2");
-        ClassroomProps.Text(root, "MY", 0.42f, cream, V(-0.80f, 0.70f, FaceZ), Vector3.Zero);
-        ClassroomProps.Text(root, "ONI", 0.42f, cream, V(1.31f, 0.70f, FaceZ), Vector3.Zero);
+        const float side = 0.5f * (NearX + OuterX);
+        ClassroomProps.Text(root, "MY", 0.42f, cream, V(-side, 0.70f, FaceZ), Vector3.Zero);
+        ClassroomProps.Text(root, "ONI", 0.42f, cream, V(side, 0.70f, FaceZ), Vector3.Zero);
         _line = ClassroomProps.Text(root, Motto, 0.33f, new Color("ffd27a"), V(0f, -0.70f, FaceZ), Vector3.Zero);
 
         // Zgaszone segmenty stoją zawsze, zapalone przepisuje WriteScore.
         var ghost = Segments(root, MeshKit.Mat(new Color("35211d"), 0.7f), 0f);
         _segs = 0;
-        foreach (float x in OurX) Digit(ghost, x, 8);
-        foreach (float x in TheirX) Digit(ghost, x, 8);
+        Score(ghost, 88, -1f);
+        Score(ghost, 88, 1f);
         ghost.VisibleInstanceCount = _segs;
         _lit = Segments(root, MeshKit.NewMat(new Color("ff5a34"), 0.6f, 0f, 1.3f), 0.006f);
     }
@@ -250,7 +261,7 @@ public partial class Pitch : Node3D, IModule
     static MultiMesh Segments(Node3D root, Material m, float z)
     {
         var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh { Size = Vector3.One } };
-        mm.InstanceCount = 48;                                 // 6 cyfr po 7, kropka i dwukropek
+        mm.InstanceCount = 30;                                 // 4 cyfry po 7 i dwukropek
         mm.VisibleInstanceCount = 0;
         root.AddChild(new MultiMeshInstance3D
         {
@@ -278,19 +289,21 @@ public partial class Pitch : Node3D, IModule
         if ((bits & 64) != 0) Seg(mm, x, 0f, wide, SegT);
     }
 
+    /// Liczba po jednej stronie dwukropka: side -1 z lewej, 1 z prawej. Jedna cyfra stoi zawsze tuż przy dwukropku, żeby wynik był symetryczny.
+    void Score(MultiMesh mm, int n, float side)
+    {
+        if (n < 10) { Digit(mm, side * NearX, n); return; }
+        Digit(mm, side < 0f ? -OuterX : NearX, n / 10);
+        Digit(mm, side < 0f ? -NearX : OuterX, n % 10);
+    }
+
     void WriteScore()
     {
         _segs = 0;
-        Digit(_lit, OurX[0], 0);
-        if (_ours > 0) Seg(_lit, -1.34f, -0.5f * DigitH + 0.05f, 0.09f, 0.09f);
-        for (int i = 1; i <= _ours; i++) Digit(_lit, OurX[i], 9);
-        Seg(_lit, 0.52f, 0.15f, 0.1f, 0.1f);
-        Seg(_lit, 0.52f, -0.15f, 0.1f, 0.1f);
-        if (!_off)
-        {
-            if (_theirs > 9) Digit(_lit, TheirX[0], _theirs / 10);
-            Digit(_lit, TheirX[1], _theirs % 10);
-        }
+        if (!_off || !_ourBlink) Score(_lit, _ours, -1f);
+        if (!_off || _ourBlink) Score(_lit, _theirs, 1f);
+        Seg(_lit, 0f, 0.15f, 0.1f, 0.1f);
+        Seg(_lit, 0f, -0.15f, 0.1f, 0.1f);
         _lit.VisibleInstanceCount = _segs;
     }
 
@@ -306,14 +319,19 @@ public partial class Pitch : Node3D, IModule
         _blink = Mathf.Max(0f, _blink - dt);
         bool off = _blink * 3f % 1f > 0.5f;
 
-        float part = 1f - G.S.TimeLeft / Mathf.Max(G.Level.Duration, 1f);
-        int ours = 0, theirs = Mathf.Min(G.B.Conceded, 99);
-        foreach (float s in Steps) if (part >= s) ours++;
+        int ours = Mathf.Min(G.B.Scored, 99), theirs = Mathf.Min(G.B.Conceded, 99);
         if (ours == _ours && theirs == _theirs && off == _off) return;
         _ours = ours;
         _theirs = theirs;
         _off = off;
         WriteScore();
+    }
+
+    void Blink(bool ours)
+    {
+        _blink = 2.4f;
+        _ourBlink = ours;
+        _ours = _theirs = -1;                                  // napisz od nowa, gdyby poprzednia cyfra była właśnie zgaszona
     }
 
     void OnPitch(PitchPhase p)
@@ -322,9 +340,15 @@ public partial class Pitch : Node3D, IModule
         switch (p)
         {
             case PitchPhase.Goal:
-                HitNet();
-                _blink = 2.4f;
+                HitNet(false);
+                Blink(false);
                 Say(Lost[Mathf.Max(0, G.B.Conceded - 1) % Lost.Length], 3f);
+                break;
+            case PitchPhase.OurGoal:
+                HitNet(true);
+                if (G.S.Phase != GamePhase.Playing) break;     // gol po dzwonku nie liczy się do wyniku
+                Blink(true);
+                Say(Won[Mathf.Max(0, G.B.Scored - 1) % Won.Length], 3.6f);
                 break;
             case PitchPhase.Saved: Say("OBRONA!", 2f); break;
             case PitchPhase.Miss: Say("OBOK!", 1.8f); break;

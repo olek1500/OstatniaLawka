@@ -2,7 +2,7 @@ using Godot;
 
 namespace OstatniaLawka;
 
-/// Boisko z góry: nasza bramka na dole, piłka, zawodnicy i bramkarz. Odświeża się co klatkę, więc rysuje samymi prostymi kształtami.
+/// Boisko z góry: nasza bramka na dole, piłka, zawodnicy i bramkarz z zasięgiem rąk. Odświeża się co klatkę, więc rysuje samymi prostymi kształtami.
 public partial class PitchMap : Control
 {
     public const float H = 192f, W = H * 2f * PitchState.HalfW / (PitchState.LineZ - PitchState.FarZ);
@@ -23,8 +23,9 @@ public partial class PitchMap : Control
 
         // linie: brzeg, środek, pola karne i obie bramki
         const float goal = PitchState.HalfGoal * Px, box = 4.6f * Px, deep = 5f * Px, mid = W * 0.5f;
+        if (b.Ours) DrawRect(new Rect2(mid - goal - 4f, -9f, 2f * goal + 8f, 12f), Ours);      // teraz to my atakujemy tamtą bramkę
         DrawRect(new Rect2(mid - goal, -5f, 2f * goal, 5f), UiKit.PaperWhite);
-        DrawRect(new Rect2(mid - goal, -5f, 2f * goal, 5f), UiKit.InkSoft, false, 1.6f);
+        if (!b.Ours) DrawRect(new Rect2(mid - goal, -5f, 2f * goal, 5f), UiKit.InkSoft, false, 1.6f);
         DrawRect(new Rect2(mid - goal, H, 2f * goal, 8f), UiKit.PaperWhite);
         DrawRect(new Rect2(mid - goal, H, 2f * goal, 8f), UiKit.Ink, false, 2.6f);
         DrawLine(new Vector2(0f, H * 0.5f), new Vector2(W, H * 0.5f), UiKit.PaperWhite, 2f);
@@ -40,17 +41,19 @@ public partial class PitchMap : Control
             DrawCircle(p, 4.4f, b.Men[i].Team == 0 ? UiKit.RedPen : Ours);
         }
 
-        // bramkarz z zasięgiem rąk
+        // bramkarz, a w naszej bramce kreska: tyle z niej teraz zasłaniają ręce (w skoku dalej w jedną stronę)
         var me = At(new Vector3(G.S.KeeperX, 0f, PitchState.KeeperZ));
-        const float reach = PitchState.Reach * Px;
-        DrawLine(me - new Vector2(reach, 0f), me + new Vector2(reach, 0f), UiKit.Ink, 4f, true);
+        float left = Mathf.Max(me.X - G.S.KeeperLeft * Px, mid - goal), right = Mathf.Min(me.X + G.S.KeeperRight * Px, mid + goal);
+        DrawRect(new Rect2(left, H + 1f, right - left, 6f), UiKit.Ink);
+        DrawRect(new Rect2(left + 1.5f, H + 2.5f, right - left - 3f, 3f), Keeper);
+        me.Y -= 4f;                                  // krok przed linią, żeby nie zasłaniał kreski
         DrawCircle(me, 6.4f, UiKit.Ink);
         DrawCircle(me, 4.6f, Keeper);
 
         var ball = At(b.Ball);
         bool hot = b.Phase is PitchPhase.Attack or PitchPhase.Shot;
-        if (b.Phase == PitchPhase.Shot) DrawLine(ball, At(b.Target), UiKit.RedPen, 3f, true);
-        if (hot) DrawArc(ball, 10f, 0f, Mathf.Tau, 18, UiKit.RedPen, 2.6f, true);
+        if (b.Phase is PitchPhase.Shot or PitchPhase.OurShot) DrawLine(ball, At(b.Target), hot ? UiKit.RedPen : Ours, 3f, true);
+        if (hot || b.Ours) DrawArc(ball, 10f, 0f, Mathf.Tau, 18, hot ? UiKit.RedPen : Ours, 2.6f, true);
         DrawCircle(ball, 5.8f, UiKit.Ink);
         DrawCircle(ball, 4f, Colors.White);
     }

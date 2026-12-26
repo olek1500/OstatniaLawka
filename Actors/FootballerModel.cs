@@ -7,7 +7,8 @@ namespace OstatniaLawka;
 public enum KitHair { Short, Slick, Curly, Bun, Pony, Beanie, Hood }
 
 /// Co zawodnik robi rękami, tułowiem i miną, niezależnie od biegu.
-public enum KitAct { None, Cheer, Fist, HeadHold, Blame, Clap, Thumb, Slump, Call, Hips }
+/// Plane = samolot z rozłożonymi rękami, Bounce = podskoki w grupie w rytmie Beat, Grab = obie dłonie do punktu Reach.
+public enum KitAct { None, Cheer, Fist, HeadHold, Blame, Clap, Thumb, Slump, Call, Hips, Plane, Bounce, Grab }
 
 public sealed record KitLook
 {
@@ -35,12 +36,17 @@ public partial class FootballerModel : Node3D
     public float Guard;                  // 0..1 pozycja bramkarza
     public bool Dribble;
     public KitAct Act;
+    public Vector3 Reach;                // świat: środek piłki, po którą sięga przy Grab
+    public float Beat;                   // sekundy, wspólny zegar podskoków przy Bounce
+    public float Square;                 // 0..1 nie obraca się w stronę ruchu, tylko drepcze bokiem
+    public float Showy;                  // 0..1 kciuk ma być widać z drugiego końca boiska: ręka wyżej i dalej od ciała
     public float Phase => _phase;        // 0..1 cykl kroku, 0 = lewa stopa dotyka murawy z przodu
 
     const float Big = 1.12f;             // głowa odrobinę większa niż w sali, bo ogląda się ją z daleka
     const float Ankle = 0.085f, Instep = 0.11f;   // wysokość kostki i odległość od niej do śródstopia: tam stopa stoi i tam się zgina
     const float Bone = 0.425f, UpperLen = 0.275f, ForeLen = 0.250f;
     const float ShoulderY = 0.405f, NeckY = 0.5f, SkullY = 0.128f;
+    const float HopRate = 2.1f, HopHigh = 0.28f;  // podskoki przy Bounce: ile na sekundę i jak wysoko
     const float Travel = 0.76f;          // tyle ciało przesuwa się nad stojącą stopą
     static readonly Vector3 SkullR = new(0.108f, 0.138f, 0.120f);
 
@@ -61,7 +67,7 @@ public partial class FootballerModel : Node3D
 
     // ręce i głowa
     KitAct _act;
-    float _actK, _actT, _ready, _lean, _hop, _heave;
+    float _actK, _actT, _ready, _lean, _hop, _heave, _bob, _bank;
     readonly Vector3[] _gp = new Vector3[2];
     readonly float[] _gk = new float[2];
     float _hy, _hp, _px, _py, _stare, _blinkIn = 2f, _blink, _dartIn = 1f, _dartX, _dartY;
@@ -116,11 +122,12 @@ public partial class FootballerModel : Node3D
         _duty = 0.6f;
         _marchIn = 1f + 3f * (float)_rng.NextDouble();
         _turning = false;
-        Kick = Wind = Guard = Stare = 0f;
+        Kick = Wind = Guard = Stare = Beat = Square = Showy = 0f;
+        Reach = pos;
         Power = 1f;
         Dribble = false;
         Act = _act = KitAct.None;
-        _actK = _actT = _ready = _lean = _hop = _heave = 0f;
+        _actK = _actT = _ready = _lean = _hop = _heave = _bob = _bank = 0f;
         _kickWas = _kw = _kw0 = _thighDeg = _flexDeg = _thigh0 = _flex0 = 0f;
         _hy = _hp = _px = _py = _stare = _blink = _dartX = _dartY = _tailA = 0f;
         _blinkIn = 1f + 3f * (float)_rng.NextDouble();
@@ -172,7 +179,7 @@ public partial class FootballerModel : Node3D
         var look = Spot - Pos;
         look.Y = 0f;
         float want = look.LengthSquared() > 0.01f ? YawOf(look) : _yaw;
-        float move = Mathf.SmoothStep(0.9f, 2.3f, _speed);
+        float move = Mathf.SmoothStep(0.9f, 2.3f, _speed) * (1f - Square);
         if (move > 0f) want += Turn(want, YawOf(_vel)) * move;
         float off = Turn(_yaw, want);
         if (_speed > 0.3f || Mathf.Abs(off) > 0.5f) _turning = true;
@@ -306,6 +313,9 @@ public partial class FootballerModel : Node3D
 
         float hop = 0f;
         if (_act == KitAct.Cheer) hop = 0.17f * _actK * (1f - _run) * Mathf.Abs(Mathf.Sin(Mathf.Pi * 2.1f * _actT));
+        _bob = MeshKit.Damp(_bob, _act == KitAct.Bounce ? _actK : 0f, 9f, dt);
+        float leap = Mathf.PosMod(Beat * HopRate, 1f);
+        hop += HopHigh * _bob * (1f - _run) * 4f * leap * (1f - leap);
         _hop = hop;
         float crouch = 0.008f + 0.020f * _walk + 0.058f * _run + 0.10f * _ready + 0.02f * _kw;
         float bob = (0.008f * _walk * (1f - _run) - 0.034f * _run) * mid;
@@ -316,11 +326,15 @@ public partial class FootballerModel : Node3D
         if (_act is KitAct.HeadHold) want -= 5f * _actK;
         else if (_act is KitAct.Slump) want += 15f * _actK;
         else if (_act is KitAct.Blame) want += 5f * _actK;
-        else if (_act is KitAct.Cheer) want -= 7f * _actK;
+        else if (_act is KitAct.Cheer or KitAct.Bounce) want -= 7f * _actK;
+        else if (_act is KitAct.Plane) want += 9f * _actK;
         if (Kick > 0f) want += Mathf.Lerp(-4f, 11f, Mathf.SmoothStep(0.05f, 0.5f, 1f - Kick)) * _kw * _power;
         else want -= 7f * _kw;
         _lean = MeshKit.Damp(_lean, want, 13f, dt);
-        float roll = Mathf.Clamp(-acc.X * 0.7f, -9f, 9f) + 2.5f * (1f - _walk) * Mathf.Sin(_time * 0.7f);
+        // samolot kładzie się na skrzydła, bramkarz wychyla się całym ciałem za piłką
+        float side = _act == KitAct.Grab ? (Spin(-_yaw) * (Reach - Pos)).X : 0f;
+        _bank = MeshKit.Damp(_bank, _act == KitAct.Plane ? 19f * _actK * Mathf.Sin(3.6f * _actT) : -30f * _actK * Mathf.Clamp(side - Mathf.Clamp(side, -0.2f, 0.2f), -0.9f, 0.9f), 10f, dt);
+        float roll = _bank + Mathf.Clamp(-acc.X * 0.7f, -9f, 9f) + 2.5f * (1f - _walk) * Mathf.Sin(_time * 0.7f);
         float twist = 11f * _walk * gait * (0.5f + 0.5f * _run) + (1f - _run) * 0.3f * _hy - Side(_kickLeg) * 16f * _kw * (Kick > 0f ? -1f : 1f);
 
         // lewa stopa z przodu = lewe biodro z przodu, barki odwrotnie
@@ -375,7 +389,7 @@ public partial class FootballerModel : Node3D
     {
         float s = Side(k);
         var hip = _hipsT * new Vector3(s * _hipX, 0f, 0f);
-        var foot = Spin(_footYaw[k] - _yaw) * Rot(Vector3.Right, -_pitch[k] - 260f * _hop);
+        var foot = Spin(_footYaw[k] - _yaw) * Rot(Vector3.Right, -_pitch[k] - Mathf.Min(260f * _hop, 46f));
         var ankle = Spin(-_yaw) * (_toe[k] - Pos) + foot * new Vector3(0f, Ankle, Instep);
         float len = Bone * _tall;
         if (k == _kickLeg && _kw > 0f)
@@ -507,7 +521,7 @@ public partial class FootballerModel : Node3D
                 palm = new Vector3(-s, 0f, 0f);
                 return true;
             case KitAct.Thumb when k == 1:
-                p = _trunkT * new Vector3(0.34f, (0.45f + 0.012f * Mathf.Sin(t * 7f)) * _tall, -0.36f);
+                p = _trunkT * new Vector3(0.34f + 0.10f * Showy, (0.45f + 0.21f * Showy + 0.012f * Mathf.Sin(t * 7f)) * _tall, -0.36f + 0.12f * Showy);
                 pole = new Vector3(0.6f, -1f, 0.1f);
                 finger = new Vector3(-0.35f, 0f, -1f);
                 palm = new Vector3(-1f, 0f, 0.35f);
@@ -518,6 +532,28 @@ public partial class FootballerModel : Node3D
                 pole = new Vector3(1f, -0.1f, 0.2f);
                 finger = new Vector3(0.1f + 0.3f * Mathf.Sin(t * 10f), 1f, 0f);
                 palm = new Vector3(0f, 0f, -1f);
+                return true;
+            case KitAct.Plane:
+                p = _trunkT * new Vector3(s * (_shoulderX + 0.51f * _tall), (ShoulderY + 0.03f) * _tall, 0.04f);
+                pole = new Vector3(0f, -0.4f, 1f);
+                finger = _trunkT.Basis * new Vector3(s, 0.08f, 0f);
+                palm = Vector3.Down;
+                return true;
+            case KitAct.Bounce:
+                float pump = Mathf.Abs(Mathf.Sin(Mathf.Pi * HopRate * Beat));
+                p = _trunkT * new Vector3(s * (_shoulderX + 0.20f), (ShoulderY + 0.36f + 0.11f * pump) * _tall, -0.06f);
+                pole = new Vector3(s, -0.1f, 0.25f);
+                finger = new Vector3(s * 0.35f, 1f, 0f);
+                palm = new Vector3(-s * 0.2f, 0f, -1f);
+                shape = 1;
+                return true;
+            case KitAct.Grab:
+                // cel nie dalej niż długość ręki, inaczej dłoń przeskakuje tam w jednej klatce
+                var arm = _trunkT * new Vector3(s * _shoulderX, ShoulderY * _tall, 0.005f);
+                p = arm + (Spin(-_yaw) * (Reach - Pos) + new Vector3(s * 0.15f, -0.02f, 0.07f) - arm).LimitLength((UpperLen + ForeLen) * _tall);
+                pole = new Vector3(s * 0.7f, -1f, 0.2f);
+                finger = new Vector3(-s * 0.15f, 0.35f, -1f);
+                palm = new Vector3(-s, 0f, 0f);
                 return true;
             case KitAct.Hips:
                 p = _trunkT * new Vector3(s * (0.215f * _wide), 0.075f, 0.030f);
@@ -536,7 +572,7 @@ public partial class FootballerModel : Node3D
         if (_blinkIn <= 0f) { _blinkIn = 2f + 3.5f * (float)_rng.NextDouble(); _blink = 1f; }
         _blink = Mathf.Max(0f, _blink - 8f * dt);
 
-        bool glad = _act is KitAct.Cheer or KitAct.Fist or KitAct.Clap or KitAct.Thumb, cross = _act is KitAct.HeadHold or KitAct.Blame or KitAct.Slump;
+        bool glad = _act is KitAct.Cheer or KitAct.Fist or KitAct.Clap or KitAct.Thumb or KitAct.Plane or KitAct.Bounce, cross = _act is KitAct.HeadHold or KitAct.Blame or KitAct.Slump;
         float k = _actK, up = 0.35f * _stare, tilt = -0.25f * _stare;   // brwi: up w górę, tilt + smutne, - złe
         if (glad) { up += 0.7f * k; tilt = Mathf.Lerp(tilt, 0.2f, k); }
         else if (_act == KitAct.HeadHold) { up += 0.8f * k; tilt = Mathf.Lerp(tilt, 0.9f, k); }

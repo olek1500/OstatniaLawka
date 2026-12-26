@@ -95,6 +95,10 @@ public sealed class GameState
     public Vector3 CameraForward = Vector3.Forward;
     public float TubeRaise;           // 0 = schowana, 1 = spluwka przy ustach, można celować
     public float KeeperX;             // WF: gdzie na linii bramki stoi gracz, -2.1..2.1
+    public bool KeeperJump;           // WF: skacze, leży albo wstaje po skoku
+    public float KeeperLeft = PitchState.Reach, KeeperRight = PitchState.Reach;   // WF: jak daleko od KeeperX sięga teraz w lewo i w prawo
+    public float KeeperTop = PitchState.TopStand;   // WF: jak wysoko sięga teraz
+    public Vector3 KeeperHold = new(0f, 1.05f, PitchState.KeeperZ - 0.42f);       // WF: gdzie są dłonie ze złapaną piłką
     public float PhoneRaise;          // egzamin: 0 = telefon schowany, 1 = na kolanach i widać ekran
     public float BoostLeft;           // sekundy działania saszetki
     public int PouchesUsed;           // saszetki zużyte na tej lekcji
@@ -163,6 +167,7 @@ public static class Bus
     public static event Action<int, int>? ExamMarked;                      // (nr pytania, litera 1..4) krzyżyk postawiony
     public static event Action<PitchPhase>? Pitch;                         // WF: zaczęła się nowa faza akcji
     public static event Action<Vector3, float>? BallKicked;                // WF: (skąd, siła 0..1)
+    public static event Action<int, bool>? KeeperJumped;                   // WF: (-1 w lewo, 0 w górę, 1 w prawo; false = wybicie, true = lądowanie)
     public static event Action<InspectStep, InspectStep>? Inspector;       // hospitant: (z, do)
     public static event Action<string, string>? FinaleSaid;                // (kto, co) napis w scenie końcowej
     public static event Action<Question?, float>? FinaleChoice;            // wybór A/D w scenie końcowej; null = schowaj
@@ -200,6 +205,7 @@ public static class Bus
     public static void RaiseExamMarked(int at, int mark) => ExamMarked?.Invoke(at, mark);
     public static void RaisePitch(PitchPhase p) => Pitch?.Invoke(p);
     public static void RaiseBallKicked(Vector3 at, float power) => BallKicked?.Invoke(at, power);
+    public static void RaiseKeeperJumped(int side, bool landed) => KeeperJumped?.Invoke(side, landed);
     public static void RaiseInspector(InspectStep a, InspectStep b) => Inspector?.Invoke(a, b);
     public static void RaiseFinaleSaid(string who, string what) => FinaleSaid?.Invoke(who, what);
     public static void RaiseFinaleChoice(Question? q, float time) => FinaleChoice?.Invoke(q, time);
@@ -234,7 +240,7 @@ public static class Bus
 /// Wejście gracza na tę klatkę. Wypełnia je Game (klawiatura/mysz) albo bot testowy. PlayerRig tylko czyta.
 public sealed class PlayerInput
 {
-    public bool Inhale;        // LPM / spacja, trzymane
+    public bool Inhale;        // LPM / spacja, trzymane (spacja nie na egzaminie i nie na WF)
     public bool Exhale;        // PPM / E, trzymane
     public bool Duck;          // Ctrl / S, trzymane
     public bool Fan;           // F, trzymane
@@ -245,6 +251,7 @@ public sealed class PlayerInput
     public int Mark;           // egzamin: 0 brak, 1..4 = klawisze A, B, C, D, tylko w klatce wciśnięcia
     public bool Phone;         // egzamin: spacja, trzymana = telefon pod ławką (na egzaminie wdech jest tylko pod LPM)
     public float Move;         // WF: -1 w lewo (A / strzałka), 1 w prawo (D / strzałka), trzymane
+    public bool JumpPressed;   // WF: spacja, tylko w klatce wciśnięcia. Kierunek skoku daje Move, a bez niego sama piłka
     public Vector2 Look;       // ruch myszy w pikselach od poprzedniej klatki
 }
 
