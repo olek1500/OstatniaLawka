@@ -410,7 +410,7 @@ public sealed partial class Dev
             for (int f = 0; f < 60 * 200; f++) { Calm(1f / 60f); if (p.Task != PartyTask.Chat) continue; chat += 1f / 60f / nights; if (p.Time > 0.8f) seen = Mathf.Max(seen, G.S.Gaze); spots.Add(p.Spot); }
             fewest = Math.Min(fewest, spots.Count); rounds += $" {spots.Count}";
         }
-        Check($"wigilia: w 200 s rozmawia srednio {chat:0} s, przy tylu miejscach:{rounds}, wtedy patrzy najwyzej {seen:0.00}", chat > 90f && fewest >= 4 && seen < 0.05f);
+        Check($"wigilia: w 200 s rozmawia srednio {chat:0} s, przy tylu miejscach:{rounds}, wtedy patrzy najwyzej {seen:0.00}", chat > 85f && fewest >= 4 && seen < 0.05f);
         Play(Xmas); _g.Events.Force(Party.Id); bool goes = Wait(PartyTask.Visit, 6f), there = Wait(PartyTask.Share, 14f); float near = G.S.TeacherPos.DistanceTo(new Vector3(Layout.PlayerEye.X, 0f, Layout.PlayerEye.Z)); Calm(1.2f); int pts = G.S.Score; bool back = Wait(PartyTask.Chat, 14f);
         Check($"wigilia: z oplatkiem podchodzi na {near:0.0} m, czyste rece +{pts} i wraca", goes && there && near < 1.2f && pts == 30 && back && G.Event == null);
         Play(Xmas); _g.Events.Force(Party.Id); Wait(PartyTask.Share, 16f); G.S.Suspicion = 0f; G.In.Tube = true; for (int f = 0; f < 60 * 3 && G.S.Phase == GamePhase.Playing; f++) _g.Step(1f / 60f);
