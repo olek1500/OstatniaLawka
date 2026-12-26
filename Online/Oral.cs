@@ -12,13 +12,20 @@ internal sealed partial class LessonMatch
 
     public void Action(int seat, byte code, byte value)
     {
-        if (Over || Stage != Phase.Playing || (uint)seat > Seats || seat < Seats && !Class[seat].Active) return;
+        if (Over || Stage != Phase.Playing || (uint)seat > Seats) return;
+        if (Level==2) { if (code is >=90 and <120) StacksAct(seat,code,value); return; }
+        if (Level==3) { if (code is >=90 and <120) FieldAct(seat,code,value); return; }
+        if (seat < Seats && !Class[seat].Active) return;
+        if (code is >=120 and <=121) { SocialAct(seat,code,value); return; }
+        if (Coop && code is >=70 and <80) { CoopAct(seat,code,value); return; }
+        if (Course!=0 && code is >=80 and <90) { CoursesAct(seat,code,value); return; }
         if (code is >= 10 and < 30) JobsAct(seat, code, value);
         else if (ExamMode && code is >= 30 and < 50) ExamAct(seat, code, value);
         else if (!ExamMode && code is >= 50 and < 70) ToolsAct(seat, code, value);
         else if (code == 1 && seat == Seats && value < Seats && AskWait <= 0 && !Busy &&
             State is Pose.Stand or Pose.Walk && Class[value].Active && Miss(value, Head, LookDir(Yaw, Pitch)) < 0.6f)
         {
+            if (RollCall) FinishJob();
             Asked = value;
             QuestionId = (byte)_rng.Next(256);
             AnswerTime = 7f;

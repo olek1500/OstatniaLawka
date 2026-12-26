@@ -144,7 +144,32 @@ public partial class PlayerRig : Node3D, IModule
     Vector3 _dropPos, _dropVel;
     Quaternion _dropFrom = Quaternion.Identity, _dropTo = Quaternion.Identity;
 
-    // ==============================================================        AddChild(_fx);
+    // =====================================================================
+    public void Build()
+    {
+        Cam = new Camera3D { Name = "Kamera", Fov = BaseFov, Near = 0.03f, Far = 80f, Position = Layout.PlayerEye };
+        AddChild(Cam);
+        Cam.Current = true;
+
+        BuildNotebook();
+        _body = MeshKit.Pivot(this, Vector3.Zero, "Cialo");
+        var skin = Palette.Skin[0];
+        var sleeve = Palette.Clothes[1];
+        var cuff = sleeve.Darkened(0.28f);
+        _right = new HandModel(_body, 1f, skin, sleeve, cuff, "PrawaDlon");
+        _left = new HandModel(_body, -1f, skin, sleeve, cuff, "LewaDlon");
+        _armR = MeshKit.Cyl(_body, 0.060f, 0.046f, 1f, sleeve, Vector3.Zero, null, 20, "PraweRamie");
+        _armL = MeshKit.Cyl(_body, 0.060f, 0.046f, 1f, sleeve, Vector3.Zero, null, 20, "LeweRamie");
+        BuildLegs();
+        BuildDevice();
+        BuildUpgrades();
+        BuildTube();
+        BuildTin();
+        BuildExam();
+        BuildPitch();
+        BuildLibrary();
+        _fx = new PelletFx { Name = "Kulki", Landed = OnPelletLanded };
+        AddChild(_fx);
         _fx.Build();
 
         Bus.PhaseChanged += OnPhaseChanged;

@@ -82,7 +82,7 @@ internal sealed partial class LessonMatch
 
     public bool Over => End != Ending.None;
     public int Count { get { int n = 0; foreach (var p in Class) if (p.Peer != 0) n++; return n; } }
-    public int Need => (Count + 1) / 2;
+    public int Need => Rival ? 1 : Coop ? Count : (Count + 1) / 2;
     public int Passed { get { int n = 0; foreach (var p in Class) if (p.Peer != 0 && p.Done) n++; return n; } }
 
     float Rand(float a, float b) => a + (float)_rng.NextDouble() * (b - a);
@@ -106,8 +106,13 @@ internal sealed partial class LessonMatch
         End = Ending.None;
         Asked = -1;
         AnswerTime = AskWait = Verdict = 0;
+        if (Level==2) { StacksStart(); return; }
+        if (Level==3) { FieldStart(); return; }
         JobsStart();
         if (ExamMode) ExamStart(); else ToolsStart();
+        SocialStart();
+        if (Course!=0) CoursesStart();
+        if (Coop) CoopStart();
     }
 
     // ---------- sala ----------
@@ -174,6 +179,9 @@ internal sealed partial class LessonMatch
         }
         Left = MathF.Max(0f, Left - dt);
         Cooldown = MathF.Max(0f, Cooldown - dt);
+        if (Level==2) { StacksStep(dt); return; }
+        if (Level==3) { FieldStep(dt); return; }
+        if (Coop) CoopStep(dt);
         Lecture(dt);
         JobsStep(dt);
         // Prowadzący nie może zablokować testu, zostawiając ostatnie pytanie na sekundę przed dzwonkiem.
@@ -196,10 +204,13 @@ internal sealed partial class LessonMatch
             else if (p.Active && (!ExamMode || !XFail[i])) active++;
         }
         if (n == 0) return;
+        if (Course!=0) CoursesStep(dt);
+        SocialStep(dt);
         if (!ExamMode && SnitchDisabled) { Snitch = 0; Target = -1; Seen = 0; StepT = 3f; }
         else Snitching(dt);
 
-        int need = (n + 1) / 2;
+        int need = Need;
+        if (Rival && passed>0) Winner=Array.FindIndex(Class,p=>p.Peer!=0 && p.Done);
         if (passed >= need) Finish(Ending.Passed, false);
         else if (passed + active < need) Finish(Ending.Caught, true);
         else if (Left <= 0f) Finish(Ending.Bell, Board >= BoardSeconds);
@@ -298,7 +309,7 @@ internal sealed partial class LessonMatch
         Calls++;
         CallTime = 2.5f;
         Correct = p.Hot > 0f || told;
-        if (Correct) p.Caught = true;
+        if (Correct) { p.Caught = true; RewardTip(i); }
         else Cooldown = Penalty;
     }
 

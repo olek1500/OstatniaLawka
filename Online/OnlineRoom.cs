@@ -19,7 +19,19 @@ public partial class OnlineRoom : Node3D
     InkButton _copy = null!;
     float _copied;
     HBoxContainer _options = null!;
-    InkButton _mode = null!, _map = null!;
+    InkButton _mode = null!, _map = null!, _teams = null!;
+    byte _playingLevel;
+    bool _wasCoop;
+    static readonly string[] Subjects = {"Analiza","Mechanika","Biblioteka","WF","Termodynamika","Automatyka","Egzamin"};
+    static readonly string[] Brief = {
+        "Wykorzystaj moment, gdy prowadzący pisze.",
+        "Uważaj na snop światła rzutnika.",
+        "Bibliotekarz nasłuchuje. Studenci muszą działać po cichu.",
+        "Trener kontra bramkarze. Czytaj kierunek strzału i broń.",
+        "Obserwuj czajnik i kłęby pary.",
+        "Pilnuj czujnika i kontroli w sali.",
+        "PPM telefon, LPM przepisz, 1–4 odpowiedź. Zdaj 6 z 10."
+    };
 
     // Runda: celownik, czas i krótkie podpowiedzi. Student ma do tego zwykły HUD z gry solo.
     Control _hud = null!;
@@ -75,14 +87,26 @@ public partial class OnlineRoom : Node3D
         _options = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         box.AddChild(_options);
         _mode = UiKit.Btn("", false, () => {
-            if (_link is { Host: true } l && !_playing) l.Match.ExamMode = !l.Match.ExamMode;
+            if (_link is { Host: true } l && !_playing)
+            {
+                int next=(l.Match.Level+1)%Subjects.Length;
+                if(l.Match.Coop && next==2) next=4;
+                l.SelectLesson(next,l.Match.Coop);
+            }
         }, 21);
         _map = UiKit.Btn("", false, () => {
             if (_link is { Host: true } l && !_playing) l.Match.Aula = !l.Match.Aula;
         }, 21);
-        foreach (var b in new[] { _mode, _map })
+        _teams = UiKit.Btn("", false, () => {
+            if (_link is not { Host:true } l || _playing || l.Match.Special) return;
+            var m=l.Match;
+            bool nextRival = m.Coop || (!m.Rival && m.Count==4 && l.Occupied(4));
+            l.SelectLesson(m.Level,!m.Rival && !nextRival);
+            m.Rival=nextRival;
+        },20);
+        foreach (var b in new[] { _mode, _teams, _map })
         {
-            b.CustomMinimumSize = new Vector2(310, 52);
+            b.CustomMinimumSize = new Vector2(240, 52);
             _options.AddChild(b);
         }
         _row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
@@ -163,8 +187,25 @@ public partial class OnlineRoom : Node3D
         _noteT = 0f;
         _playing = true;
         _round = link.Round;
+        _playingLevel=link.Match.Level;
+        _wasCoop=link.Match.Coop;
+        _partner=-1;
+        if (link.Match.Special)
+        {
+            _game.ResetFor(Levels.All[_playingLevel] with {Duration=LessonMatch.Duration});
+            _game.Hud.Visible=false;
+            _game.Hud.Online=true;
+            _game.SetPhase(GamePhase.Playing);
+            _paper.GetParent<Control>().Visible=false;
+            _hud.Visible=true;
+            _tag.GetParent<Control>().Visible=_note.GetParent<Control>().Visible=_aim.Visible=_hint.Visible=_oral.Visible=false;
+            GetViewport().GuiReleaseFocus();
+            if (_playingLevel==2) StacksBegin(link); else FieldBegin(link);
+            VoiceBegin(link);
+            return;
+        }
         // Sala z wybranej lekcji, z kapusiem i bez prowadzącego AI.
-        var cfg = Levels.All[link.Match.ExamMode ? 6 : 0] with { Board = Array.Empty<string>(), Duration = LessonMatch.Duration, GainPerPuff = LessonMatch.Gain, Snitch = true };
+        var cfg = Levels.All[_playingLevel] with { Inspector=false, Adaptive=false, Board = Array.Empty<string>(), Duration = LessonMatch.Duration, GainPerPuff = LessonMatch.Gain, Snitch = true };
         _game.ResetFor(cfg);
         _game.Teacher.Visible = false;
         SeatClass(link);
@@ -180,6 +221,9 @@ public partial class OnlineRoom : Node3D
         _cam.Environment = _game.Player.Cam.Environment;
         _cam.Attributes = _game.Player.Cam.Attributes;
         if (!student) _cam.Current = true;
+        if (link.Match.Course!=0) CoursesBegin(link);
+        if (_wasCoop) CoopBegin(link);
+        VoiceBegin(link);
 
         _paper.GetParent<Control>().Visible = false;
         _hud.Visible = true;
@@ -200,7 +244,15 @@ public partial class OnlineRoom : Node3D
     void EndRound()
     {
         _playing = false;
-        ClearClass();
+        VoiceClear();
+        if (_playingLevel==2) StacksClear();
+        else if (_playingLevel==3) FieldClear();
+        else
+        {
+            if (_wasCoop) CoopClear();
+            if (_playingLevel is 1 or 4 or 5) CoursesClear();
+            ClearClass();
+        }
         _game.Hud.Online = false;
         _game.Hud.Visible = false;
         _game.Player.Visible = true;
@@ -226,7 +278,7 @@ public partial class OnlineRoom : Node3D
         _link = null;
         if (_playing) EndRound();
         _title.Text = "Ostatnia ławka  /  Multiplayer";
-        _help.Text = "2–5 osób   •   Palenie lub Ściąganie, do 6 min   •   Kapuś AI\nZałóż pokój i wyślij znajomym kod albo wklej ich zaproszenie.\nGra testowa przez tymczasowy tunel Cloudflare.";
+        _help.Text = "2–5 osób   •   7 lekcji   •   drużyny, rywalizacja i kooperacja   •   Kapuś AI\nZałóż pokój i wyślij znajomym kod albo wklej ich zaproszenie.\nGra testowa przez tymczasowy tunel Cloudflare.";
         _options.Visible = _copy.Visible = _row.Visible = false;
         _copied = 0;
         _host.Visible = _ip.Visible = _join.Visible = true;
@@ -270,6 +322,7 @@ public partial class OnlineRoom : Node3D
 
     public override void _ExitTree()
     {
+        if (_playing) VoiceClear();
         ToolsClear();
         _link?.Dispose();
         if (!_stashed) return;
@@ -289,38 +342,46 @@ public partial class OnlineRoom : Node3D
         _copy.Disabled = link.Invite == "";
         _copy.Text = _copy.Disabled ? "Czekam na tunel…" : _copied > 0 ? "Kod skopiowany!" : "Kopiuj zaproszenie";
         _options.Visible = _row.Visible = link.Seat >= 0;
-        _map.Disabled = _mode.Disabled = !link.Host;
-        _mode.Text = (m.ExamMode ? "Tryb  ·  Ściąganie" : "Tryb  ·  Palenie") + (link.Host ? "   ↔" : "");
-        _map.Text = (m.Aula ? "Mapa  ·  Aula" : "Mapa  ·  Sala") + (link.Host ? "   ↔" : "");
+        _map.Disabled = _teams.Disabled = !link.Host || m.Special;
+        _mode.Disabled = !link.Host;
+        _teams.Text = m.Special ? "Drużyny" : m.Coop ? "Wspólnie kontra AI" : m.Rival ? "Każdy na siebie" : "Drużyny";
+        _mode.Text = Subjects[m.Level] + (link.Host ? "   ↔" : "");
+        _map.Text = m.Special ? (m.Level==2 ? "Czytelnia" : "Boisko") : (m.Aula ? "Mapa  ·  Aula" : "Mapa  ·  Sala") + (link.Host ? "   ↔" : "");
         for (int i = 0; i < _places.Length; i++)
         {
             var b = _places[i];
-            b.Disabled = !link.Host && link.Occupied(i);
+            b.Disabled = m.Coop && i==4 || !link.Host && link.Occupied(i);
             b.Primary = link.Seat == i;
-            b.Text = (i == 4 ? "Prowadzący" : $"Ł. {i + 1}") + (b.Primary ? " • Ty" : link.Occupied(i) ? " •" : "");
+            b.Text = (i == 4 ? (m.Coop ? "AI" : m.Level==2 ? "Bibliotekarz" : m.Level==3 ? "Trener" : "Prowadzący") : $"Gracz {i + 1}") + (b.Primary ? " • Ty" : link.Occupied(i) ? " •" : "");
         }
         _title.Text = results ? (m.TeacherWon ? "Wygrywa prowadzący!" : "Wygrywają studenci!")
-            : link.Seat < 0 ? "Łączenie…" : $"Lobby   •   {m.Count + (link.Occupied(4) ? 1 : 0)}/5 graczy";
+            : link.Seat < 0 ? "Łączenie…" : $"Lobby   •   {m.Count + (!m.Coop && link.Occupied(4) ? 1 : 0)}/{(m.Coop ? 4 : 5)} graczy";
         if (results)
         {
             string why = m.End switch
             {
                 LessonMatch.Ending.Bell => m.TeacherWon ? "Dzwonek. Tablica zapisana, a zaliczeń za mało." : "Dzwonek. Prowadzący nie zdążył zapisać tablicy.",
-                LessonMatch.Ending.Passed => "Połowa sali zrobiła swoje pod nosem prowadzącego.",
+                LessonMatch.Ending.Passed => "Udało się osiągnąć cel przed dzwonkiem.",
                 LessonMatch.Ending.Caught => "Za dużo wpadek, żeby sala mogła jeszcze zaliczyć.",
                 _ => "",
             };
             _help.Text = $"{why}\nTablica  {m.Board / LessonMatch.BoardSeconds:P0}\n" + string.Join("\n", m.Class.Select((p, i) =>
-                p.Peer == 0 ? "" : m.ExamMode ? m.ExamLine(i) : $"Ławka {i + 1}   ·   {(p.Done ? "zaliczone" : p.Caught ? "wpadka" : "bez zaliczenia")}   ·   cel {p.Goal:P0}").Where(s => s != ""));
+                p.Peer == 0 ? "" : (m.ExamMode ? m.ExamLine(i) : $"Ławka {i + 1}   ·   {(p.Done ? "zaliczone" : p.Caught ? "wpadka" : "bez zaliczenia")}   ·   cel {p.Goal:P0}") + (m.Rival ? $" · trafne donosy {m.Tips[i]}" : $" · pomoc {m.Assists[i]}")).Where(s => s != ""));
         }
-        else
+        else _help.Text = link.Joining;
+        if (results)
         {
-            _help.Text = link.Seat < 0 ? link.Joining : link.Teacher
-                ? "Masz 6 minut. Wykonuj zadania w sali i zapisz tablicę. WASD ruch, E interakcja, LPM i ruch myszy po wzorze, PPM przyłapanie, Q odpytanie. " +
-                  (m.ExamMode ? "Szukaj telefonów." : "Szukaj dymu. Spójrz na okno i wciśnij F, żeby kazać je zamknąć.")
-                : (m.ExamMode ? "Ściągnij odpowiedzi z telefonu i uzupełnij test." :
-                  "LPM wdech, PPM wydech, Ctrl pod ławkę, F zeszyt, W okno, 1 spluwka. Cel to 15 pełnych buchów.") +
-                  " Na pytanie odpowiedz Z lub X. Wygrywacie, jeśli zaliczy połowa studentów lub do dzwonka prowadzący nie zapisze tablicy.";
+            if (m.Level==2) _help.Text=m.StacksResult();
+            if (m.Level==3) _help.Text=m.FieldResult();
+            if (m.Rival && m.Winner>=0) _title.Text=$"Wygrywa gracz {m.Winner+1}!";
+        }
+        else if (link.Seat>=0)
+        {
+            string team = m.Special ? "" : m.Coop ? "Wszyscy zdają. H zagadaj · Y ucisz · G pomóż." :
+                m.Rival ? "Pierwsze zaliczenie wygrywa. T wybór, N donos." : "Cel grupy: połowa zalicza. T wybór, G pomoc.";
+            string controls = m.Level==2 ? (link.Teacher ? "LPM stempluj · PPM przyłap · E podnieś książkę" : "1 przytrzymaj i puść, by rzucić książką · Ctrl schowaj się") : m.Special ? "" : link.Teacher ? "WASD ruch · LPM + mysz pisz · E zadanie · PPM złap · Q odpytaj" :
+                m.ExamMode ? "Z / X odpowiedz na pytanie." : "LPM wdech · PPM wydech · Ctrl schowaj · F zeszyt · W okno · 1 spluwka";
+            _help.Text=Brief[m.Level]+(m.Course!=0 ? " R akcja. " : " ")+team+"\n"+controls+"\nV mów w pobliżu   ·   F1–F5 wycisz gracza   ·   Esc wyjdź";
         }
         _status.Text = link.Host ? (link.CanStart ? "Kliknij zajęte miejsce, by zamienić się rolami. Kropka oznacza gracza."
             : "Potrzeba prowadzącego i studenta. Zaproszenie wyślij tylko znajomym.")
@@ -333,7 +394,18 @@ public partial class OnlineRoom : Node3D
 
     public void Handle(InputEvent e)
     {
-        if (_playing && LaptopInput(e)) return;
+        if (_playing && _link is {} live)
+        {
+            if (_playingLevel is 2 or 3)
+            {
+                if(e is InputEventKey { Pressed:true, Echo:false, PhysicalKeycode:Key.Escape }) Back();
+                else if (_playingLevel==2) StacksInput(e); else FieldInput(e);
+                return;
+            }
+            if (LaptopInput(e)) return;
+            if (!live.Teacher && e is InputEventKey {Pressed:true,Echo:false} k && k.PhysicalKeycode is Key.T or Key.N or Key.G)
+                SocialKey(live,k.PhysicalKeycode);
+        }
         if (_playing && e is InputEventMouseMotion motion)
         {
             if (Input.MouseMode == Input.MouseModeEnum.Captured) _look += motion.Relative;
@@ -366,7 +438,7 @@ public partial class OnlineRoom : Node3D
         _copied -= dt;
         if (_link != null)
         {
-            _link.Tick(dt, _playing ? Pad() : default);
+            _link.Tick(dt, !_playing ? default : _playingLevel==2 ? StacksPad() : _playingLevel==3 ? FieldPad() : Pad());
             if (_link.ErrorText != "") ResetLobby(_link.ErrorText);
         }
         var link = _link;
@@ -377,7 +449,14 @@ public partial class OnlineRoom : Node3D
             BeginRound();
         }
         else if (!running && _playing) EndRound();
-        if (running) { Play(link!, step); return; }
+        if (running)
+        {
+            if(_playingLevel==2) StacksView(link!,step);
+            else if(_playingLevel==3) FieldView(link!,step);
+            else Play(link!,step);
+            VoiceView(link!,step);
+            return;
+        }
         if (link != null) Lobby();
         Backdrop(step);
     }
@@ -392,6 +471,13 @@ public partial class OnlineRoom : Node3D
         _game.Teacher.Tick(dt);
         _game.Sound.Tick(dt);
     }
+
+    Vector3 VoicePosition(ClassLink link,int seat) => _playingLevel switch
+    {
+        2 => StacksVoice(seat),
+        3 => FieldVoice(seat),
+        _ => seat==Seats ? link.Match.Head : link.Match.Eye(seat)
+    };
 
     void DrawHud(ClassLink link, float dt)
     {

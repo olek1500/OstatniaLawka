@@ -13,7 +13,7 @@ public partial class OnlineRoom
     const int Seats = LessonMatch.Seats;
 
     readonly Camera3D _cam = new() { Fov = 68f, Near = 0.05f, Far = 80f };
-    readonly TeacherModel _teacher = new();
+    TeacherModel _teacher = new();
     readonly StudentModel[] _pupils = new StudentModel[Seats];
     readonly Node3D[] _vapes = new Node3D[Seats];
     readonly byte[] _mark = new byte[Seats];
@@ -71,6 +71,10 @@ public partial class OnlineRoom
     {
         var m = link.Match;
         bool student = !link.Teacher;
+        _teacher.QueueFree();
+        _teacher = new TeacherModel();
+        AddChild(_teacher);
+        _teacher.Construct(Levels.All[m.Level].Look);
         var taken = new List<Vector3>();
         for (int i = 0; i < Seats; i++)
         {
@@ -172,6 +176,9 @@ public partial class OnlineRoom
         HallView(link, dt);
         JobsView(link, dt);
         if (m.ExamMode) ExamView(link, dt);
+        if (m.Course!=0) CoursesView(link,dt);
+        if (m.Coop) CoopView(link,dt);
+        SocialView(link,dt);
         OralView(link);
     }
 
@@ -186,7 +193,7 @@ public partial class OnlineRoom
             _point = 1.8f;
             if (m.Correct)
             {
-                Bus.RaiseTeacherSaid(G.Level.CaughtLine);
+                Bus.RaiseTeacherSaid(G.Level.CaughtLines.Length == 0 ? G.S.CaughtLine : G.Level.CaughtLines[(m.Calls-1+256)%G.Level.CaughtLines.Length]);
                 if (teacher) Note("Przyłapany na gorącym uczynku!", 3.5f);
                 else if (m.LastCall != link.Seat) Note("Ktoś z sali właśnie wpadł.", 3.5f);
             }
@@ -584,6 +591,11 @@ public partial class OnlineRoom
                 }
             }
             if (m.ExamMode && p.Active) ExamPose(i, model);
+            if (playing && Array.IndexOf(m.Helpers,(byte)(i+1))>=0)
+            {
+                model.HandR(new Vector3(0.31f,1.56f,-0.16f),new Vector3(-85f,0f,0f),0.15f);
+                model.Put(S.LookYaw,0);
+            }
             model.Animate(dt);
 
             // usta idą za obrotem głowy, żeby dym leciał z nich, a nie z ucha

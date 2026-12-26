@@ -16,7 +16,7 @@ internal sealed partial class LessonMatch
     };
     public byte Job, Visitor, Formula, InitialChalk;
     public float JobT, Refill, Trace, Bonus;
-    public bool Mini, Refilled;
+    public bool Mini, Refilled, RollCall;
     public bool Dark => Job == JobLight;
     public float BoardLimit => Refilled ? BoardSeconds : Stick * InitialChalk / 100f;
     public float Chalk => Math.Max(0, InitialChalk / 100f + (Refilled ? 1f : 0f) - Board / Stick);
@@ -33,6 +33,7 @@ internal sealed partial class LessonMatch
         InitialChalk = (byte)_rng.Next(50,101);
         Visitor = new byte[] {1,4,5,6}[_rng.Next(4)];
         Formula = (byte)_rng.Next(256);
+        RollCall = false;
         Job = JobDone;
         Refilled = Mini = false;
         JobT = Trace = Bonus = Refill = 0;
@@ -44,6 +45,7 @@ internal sealed partial class LessonMatch
 
     void FinishJob()
     {
+        RollCall = false;
         Job = JobDone;
         JobT = 0;
         Mini = false;
@@ -58,7 +60,17 @@ internal sealed partial class LessonMatch
             if (Refill == 0) Refilled = true;
             return;
         }
-        if (JobT > 0) { if ((JobT -= dt) <= 0) FinishJob(); return; }
+        if (JobT > 0) { if ((JobT -= dt) <= 0)
+            {
+                if (Job == JobDesk && !Coop)
+                {
+                    JobT = 0;
+                    RollCall = true;
+                    AskWait = Math.Min(AskWait, Math.Max(0, AnswerTime));
+                    _remaining = 32;
+                }
+                else FinishJob();
+            } return; }
         if (Mini || Empty) return;
         if (Job != JobDone)
         {
@@ -74,7 +86,7 @@ internal sealed partial class LessonMatch
     {
         if (seat != Seats || Stage != Phase.Playing || Over) return;
         if (code == ActRefill && Empty && AtDesk && !Busy) Refill = 1.1f;
-        else if (code == ActUse && !Busy && !Empty && JobNear && value == Job)
+        else if (code == ActUse && !Busy && !RollCall && !Empty && JobNear && value == Job)
         {
             if (Job == JobBeam) Mini = true;
             else JobT = JobTime[Job];
@@ -85,6 +97,7 @@ internal sealed partial class LessonMatch
 
     public void JobsPack(byte[] b,int at)
     {
+        b[at+8] = (byte)(RollCall ? 1 : 0);
         b[at] = Job;
         b[at+1] = (byte)((Refilled ? 1 : 0) | (Mini ? 2 : 0));
         b[at+2] = (byte)Mathf.CeilToInt(JobT*50);
@@ -97,6 +110,7 @@ internal sealed partial class LessonMatch
 
     public void JobsRead(byte[] b,int at)
     {
+        RollCall = b[at+8] == 1;
         Job = Math.Clamp(b[at], JobDoor, JobDone);
         Refilled = (b[at+1]&1) != 0;
         Mini = (b[at+1]&2) != 0;
@@ -125,14 +139,14 @@ public partial class OnlineRoom
     bool _eDown;
     static readonly string[] JTask =
     {
-        "Brak kredy. Podejdź do szuflady przy biurku.", "Ktoś puka. Podejdź do drzwi.", "Zabierz kartkówki z biurka.",
+        "Brak kredy. Podejdź do szuflady przy biurku.", "Ktoś puka. Podejdź do drzwi.", "Weź listę obecności z biurka.",
         "Zaloguj się na laptopie i napraw rzutnik.", "Zgasło światło! Włącznik jest przy drzwiach.", "",
     };
-    static readonly string[] JUse = { "weź kredę", "porozmawiaj", "zbierz materiały", "otwórz laptop", "włącz światło" };
-    static readonly string[] JDoing = { "Szukasz całego kawałka kredy…", "— Masz listę obecności?  — Nie mam!", "Zbierasz kartkówki…", "", "Pstryk!" };
+    static readonly string[] JUse = { "weź kredę", "porozmawiaj", "weź listę", "otwórz laptop", "włącz światło" };
+    static readonly string[] JDoing = { "Szukasz całego kawałka kredy…", "— Masz listę obecności?  — Nie mam!", "Sprawdzasz listę…", "", "Pstryk!" };
     static readonly string[] JSeen =
     {
-        "Skończyła się kreda", "Ktoś puka do drzwi", "Prowadzący szuka kartkówek", "Prowadzący walczy z rzutnikiem",
+        "Skończyła się kreda", "Ktoś puka do drzwi", "Prowadzący sprawdza obecność", "Prowadzący walczy z rzutnikiem",
         "Zgasło światło!", "",
     };
     void JobsBegin(ClassLink link)
@@ -225,7 +239,7 @@ public partial class OnlineRoom
         _eDown = pressed;
         float hw = Layout.HalfW;
         _jChalk.Position = new Vector3(Layout.TeacherDesk.X - 0.77f - 0.36f * Mathf.Sin(Mathf.Pi * m.Refill / 1.1f),0.58f,Layout.TeacherDesk.Z);
-        _jPapers.Visible = job == LessonMatch.JobDesk;
+        _jPapers.Visible = job == LessonMatch.JobDesk && !m.RollCall;
         GuestView(live && job == LessonMatch.JobDoor, m.JobT > 0 && job == LessonMatch.JobDoor, dt);
         var screen = job != LessonMatch.JobBeam ? new Color("3fd27a") : _jClock % 1f < 0.5f ? new Color("d23a2e") : new Color("7a1f18");
         _jScreen.AlbedoColor = _jScreen.Emission = screen;
@@ -254,7 +268,7 @@ public partial class OnlineRoom
         int target = refill ? 0 : job;
         bool near = refill ? m.AtDesk : m.JobNear;
         bool active = live && target < LessonMatch.JobDone;
-        _jMark.Visible = active && boss && !m.Busy;
+        _jMark.Visible = active && boss && !m.Busy && (!m.RollCall || refill);
         _jMark.Position = (target switch
         {
             LessonMatch.JobDoor => new Vector3(hw-0.3f,2.3f,-4f),
@@ -266,6 +280,7 @@ public partial class OnlineRoom
         if (boss) LaptopView(link,live && m.Mini,dt);
         _jTask.Text = !active || m.Mini ? "" : !boss ? JSeen[target]
             : m.Refill > 0 ? "Wyciągasz kredę…" : m.JobT > 0 ? JDoing[job]
+            : m.RollCall && !refill ? "Lista obecności • wyceluj w ucznia i odpytaj [Q]"
             : JTask[target] + (near ? "\n[E] " + JUse[target] : "");
         _jTask.Modulate = near && boss ? new Color("ffe27a") : Colors.White;
         if (_jMark.Visible && near && interact && !_held)

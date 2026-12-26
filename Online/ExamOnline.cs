@@ -72,13 +72,13 @@ internal sealed partial class LessonMatch
     }
 
     // 4 x 8 bajtów na ławkę (stan, pytanie, dobre, klucz 20 bitów) + bajt odsłoniętych pytań
-    public void ExamPack(byte[] b, int at)
+    public void ExamPack(byte[] b, int at,int owner)
     {
         Array.Clear(b, at, XSlice);
         for (int i = 0; i < Seats; i++)
         {
             int o = at + i * 8, key = 0;
-            for (int k = 0; k < XCount; k++) key |= (XKey[i, k] - 1 & 3) << 2 * k;
+            if (owner == i && Stage == Phase.Playing) for (int k = 0; k < XCount; k++) key |= (XKey[i, k] - 1 & 3) << 2 * k;
             b[o] = (byte)((XPhone[i] ? 1 : 0) | (XWrite[i] ? 2 : 0) | (XFail[i] ? 4 : 0));
             b[o + 1] = XAt[i];
             b[o + 2] = XRight[i];

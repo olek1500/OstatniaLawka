@@ -15,10 +15,10 @@ internal struct ClassPad
 }
 
 // Gospodarz symuluje rundę niezależnie od wybranej roli. Klient wysyła tylko gesty, wzrok i wybór miejsca.
-internal sealed class ClassLink : IDisposable
+internal sealed partial class ClassLink : IDisposable
 {
-    const byte Version = 6;
-    const int InSize = 19, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, Head = ToolsAt + 48, Per = 10, Size = Head + Per * LessonMatch.Seats;
+    const byte Version = 7;
+    const int InSize = 19, JobsAt = 39, ExamAt = JobsAt + 48, ToolsAt = ExamAt + 48, CoopAt = ToolsAt + 48, CourseAt = CoopAt + 24, SocialAt = CourseAt + 32, SpecialAt = JobsAt, Head = SocialAt + 32, Per = 10, Size = Head + Per * LessonMatch.Seats;
     public const int Lecturer = LessonMatch.Seats;
     readonly TcpServer _server = new();
     readonly ClassTunnel _tunnel = new();
@@ -45,7 +45,8 @@ internal sealed class ClassLink : IDisposable
 
     sealed class Connection : IDisposable
     {
-        public readonly WebSocketPeer Socket = new() { InboundBufferSize = 16384, MaxQueuedPackets = 64 };
+        public readonly WebSocketPeer Socket = new() { InboundBufferSize = 65536, MaxQueuedPackets = 192 };
+        public float VoiceBudget = 6;
         public int Id;
         public float Silence;
         public bool SentKey;
@@ -92,6 +93,7 @@ internal sealed class ClassLink : IDisposable
 
     public void Choose(int role)
     {
+        if (Match.Coop && role == Lecturer) return;
         if ((uint)role > Lecturer || Match.Stage == LessonMatch.Phase.Playing || role == Seat) return;
         if (Host) Move(1, role);
         else _choice = role;
@@ -99,6 +101,7 @@ internal sealed class ClassLink : IDisposable
 
     void Move(int id, int role)
     {
+        if (Match.Coop && role == Lecturer) return;
         int old = Array.IndexOf(_roles, id);
         if (old < 0 || (Occupied(role) && id != 1)) return;
         (_roles[role], _roles[old]) = (id, _roles[role]);
@@ -153,6 +156,11 @@ internal sealed class ClassLink : IDisposable
 
     bool Receive(Connection c, byte[] data)
     {
+        if ((!Host || c.Id != 0) && data.Length > 0 && data[0] == VoiceTag)
+        {
+            Hear(c,data);
+            return true;
+        }
         if (!Host) return ReadState(data);
         if (c.Id == 0)
         {
@@ -187,7 +195,7 @@ internal sealed class ClassLink : IDisposable
         if (data[12] != c.Call)
         {
             c.Call = data[12];
-            if (role == Lecturer && data[13] != 0)
+            if (!Match.Special && role == Lecturer && data[13] != 0)
             {
                 Feed();                 // wskazanie liczy się dla wzroku z tego samego pakietu
                 Match.Accuse(data[13] - 1);
@@ -208,6 +216,15 @@ internal sealed class ClassLink : IDisposable
             p.Yaw = pad.Yaw;
             p.Pitch = pad.Pitch;
         }
+        if (Match.Special)
+        {
+            for(int i=0;i<=Lecturer;i++) if (Occupied(i))
+            {
+                if (Match.Level == 2) Match.StacksFeed(i,_pads[i]); else Match.FieldFeed(i,_pads[i]);
+            }
+            if (Match.Level==3) return;
+        }
+        if (Match.Coop) return;
         var t = _pads[Lecturer];
         Match.InPos = t.Pos;
         Match.InYaw = Mathf.DegToRad(t.Yaw);
@@ -221,6 +238,7 @@ internal sealed class ClassLink : IDisposable
 
     bool Poll(Connection c, float dt)
     {
+        c.VoiceBudget = Math.Min(Host ? 8 : 32, c.VoiceBudget + dt * (Host ? 32 : 128));
         c.Silence += dt;
         var ws = c.Socket;
         ws.Poll();
@@ -232,7 +250,7 @@ internal sealed class ClassLink : IDisposable
             c.SentKey = true;
             ws.Send(Encoding.ASCII.GetBytes(_secret));
         }
-        if (ws.GetAvailablePacketCount() > 48) return false;
+        if (ws.GetAvailablePacketCount() > 160) return false;
         while (ws.GetAvailablePacketCount() > 0)
         {
             if (!Receive(c, ws.GetPacket())) return false;
@@ -369,11 +387,25 @@ internal sealed class ClassLink : IDisposable
         b[32] = Unit(m.AnswerTime, 20f);
         b[33] = Unit(m.AskWait, 5f);
         b[34] = m.Verdict;
-        if (open && m.ExamMode && m.Stage == LessonMatch.Phase.Results) m.ExamPack(b, ExamAt);
-        if (!open)
+        b[37] = (byte)(m.Rival ? 1 : 0);
+        b[35] = m.Level;
+        b[36] = (byte)(m.Coop ? 1 : 0);
+        if (m.Stage != LessonMatch.Phase.Lobby)
+        {
+            if(m.Level == 2) m.StacksPack(b,SpecialAt);
+            else if(m.Level == 3) m.FieldPack(b,SpecialAt);
+            else
+            {
+                if(m.Coop) m.CoopPack(b,CoopAt);
+                if(m.Course != 0) m.CoursesPack(b,CourseAt);
+                m.SocialPack(b,SocialAt,seat);
+            }
+        }
+        if (open && m.ExamMode && m.Stage == LessonMatch.Phase.Results) m.ExamPack(b, ExamAt,seat);
+        if (!open && !m.Special)
         {
             m.JobsPack(b, JobsAt);
-            if (m.ExamMode) m.ExamPack(b, ExamAt);
+            if (m.ExamMode) m.ExamPack(b, ExamAt,seat);
             else m.ToolsPack(b, ToolsAt);
         }
         for (int i = 0; i < m.Class.Length; i++)
@@ -419,7 +451,9 @@ internal sealed class ClassLink : IDisposable
         m.StepT = b[26] / 50f;
         m.Seen = b[27] / 100f;
         m.Said = b[28];
-        m.ExamMode = (b[29] & 1) != 0;
+        if (b[35] >= Levels.All.Length) return false;
+        m.SetLesson(b[35],b[36] != 0);
+        m.Rival = b[37] != 0 && !m.Coop && !m.Special;
         m.Aula = (b[29] & 2) != 0;
         m.Asked = Math.Min(Lecturer, (int)b[30]) - 1;
         m.QuestionId = b[31];
@@ -427,7 +461,7 @@ internal sealed class ClassLink : IDisposable
         m.AskWait = b[33] / 5f;
         m.Verdict = b[34];
         if (m.Stage == LessonMatch.Phase.Results && m.ExamMode) m.ExamRead(b, ExamAt);
-        if (m.Stage == LessonMatch.Phase.Playing)
+        if (!m.Special && m.Stage == LessonMatch.Phase.Playing)
         {
             m.JobsRead(b, JobsAt);
             if (m.ExamMode) m.ExamRead(b, ExamAt);
@@ -447,6 +481,17 @@ internal sealed class ClassLink : IDisposable
             p.Goal = b[k + 7] / 255f;
             p.Cloud = b[k + 8] / 255f;
             p.Mark = b[k + 9];
+        }
+        if (m.Stage != LessonMatch.Phase.Lobby)
+        {
+            if(m.Level == 2) m.StacksRead(b,SpecialAt);
+            else if(m.Level == 3) m.FieldRead(b,SpecialAt);
+            else
+            {
+                if(m.Coop) m.CoopRead(b,CoopAt);
+                if(m.Course != 0) m.CoursesRead(b,CourseAt);
+                m.SocialRead(b,SocialAt);
+            }
         }
         return true;
     }
